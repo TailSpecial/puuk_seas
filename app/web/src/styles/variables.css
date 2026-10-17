@@ -1,0 +1,82 @@
+:root {
+  /* Surface & Background Palette */
+  --bg-app: #111116;
+  --bg-surface: #19171c;
+  --bg-surface-elevated: #211b20;
+  --bg-surface-hover: #292328;
+  --bg-surface-active: #332b31;
+
+  /* Glass Surfaces Tint */
+  --bg-glass: rgba(25, 23, 28, 0.72);
+  --bg-glass-card: rgba(25, 23, 28, 0.60);
+  --bg-glass-dock: rgba(25, 23, 28, 0.82);
+
+  /* Primary Accent — Warm Peach (#FF9B76) */
+  --accent-color: #ff9b76;
+  --accent-hover: #ffb596;
+  --accent-active: #e87958;
+  --accent-subtle: rgba(255, 155, 118, 0.15);
+  --accent-glow: rgba(255, 155, 118, 0.25);
+  --accent-terracotta: #e87958;
+  --accent-contrast: #201311;
+
+  /* AI Accent — Punchy Bright Orange (#FF4A0A) */
+  --accent-ai: #ff4a0a;
+  --accent-ai-hover: #ff632b;
+  --accent-ai-active: #e03b00;
+  --accent-ai-glow: rgba(255, 74, 10, 0.35);
+  --accent-ai-subtle: rgba(255, 74, 10, 0.16);
+
+  /* Typography & Contrast */
+  --text-primary: #f5ece8;
+  --text-secondary: #9f9290;
+  --text-muted: #6e6463;
+  --text-disabled: #4a4241;
+
+  /* Borders & Dividers */
+  --border-subtle: rgba(58, 48, 51, 0.65);
+  --border-medium: #3a3033;
+  --border-focus: rgba(255, 155, 118, 0.65);
+  --border-glass-top: rgba(245, 236, 232, 0.18);
+
+  /* Anti-UI Slop: Dark Mode Image Outline (prevents cover bleeds into dark background) */
+  --image-outline: 1px solid rgba(245, 236, 232, 0.09);
+  --image-outline-offset: -1px;
+
+  /* Concentric Border Radii: R_outer = R_inner + padding */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-pill: 9999px;
+
+  /* Emil Kowalski Animation Easing Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Durations */
+  --duration-instant: 100ms;
+  --duration-press: 120ms;
+  --duration-quick: 180ms;
+  --duration-base: 260ms;
+  --duration-smooth: 380ms;
+  --duration-modal: 420ms;
+
+  /* Shadows */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.75);
+  --shadow-glow: 0 0 32px var(--accent-glow);
+
+  /* Layout Spacing per WEB_CLIENT_ARCH */
+  --sidebar-width: 240px;
+  --right-panel-width: 340px;
+  --player-bar-height: 84px;
+  --header-height: 64px;
+
+  /* Apple Music Lyrics Depth of Field */
+  --lyrics-blur: blur(2.5px);
+}

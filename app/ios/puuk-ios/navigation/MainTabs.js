@@ -1,0 +1,375 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  View,
+  StyleSheet,
+  DeviceEventEmitter,
+  Platform,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
+import { SymbolView } from 'expo-symbols';
+import * as Haptics from 'expo-haptics';
+import { createBottomTabNavigator, BottomTabBar } from '@react-navigation/bottom-tabs';
+import Animated, {
+  useAnimatedStyle,
+  interpolate,
+  Extrapolation,
+  withSpring,
+  withTiming,
+  runOnJS,
+  Easing,
+} from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+
+import AppHeader from '../components/AppHeader';
+import HomeScreen from '../components/HomeScreen';
+import SearchScreen from '../components/SearchScreen';
+import LibraryScreen from '../components/LibraryScreen';
+import { getSettings, addSettingsListener } from '../utils/settings';
+
+const Tab = createBottomTabNavigator();
+
+const MainTabsScreen = React.memo(function MainTabsScreen({
+  tracks,
+  isPlaying,
+  currentTrack,
+  playTrack,
+  playTrackList,
+  startWave,
+  setTrackToManage,
+  currentUser,
+  onOpenAuthModal,
+  expandProgress,
+  isPlayerVisible,
+  onExpand,
+  dismissProgress,
+  dismissDragY,
+  onDismiss,
+  onLoadMoreTracks,
+  hasMoreTracks,
+  isLoadingMoreTracks,
+  onRefreshTracks,
+  onToggleLike,
+}) {
+  const [activeTab, setActiveTab] = useState('Home');
+  const [accentColor, setAccentColor] = useState(() => getSettings().accentColor || '#FFCC00');
+  const [language, setLanguage] = useState(() => getSettings().language || 'ru');
+  const [hapticsEnabled, setHapticsEnabled] = useState(() => getSettings().hapticsEnabled ?? true);
+
+  useEffect(() => {
+    const unsub = addSettingsListener((s) => {
+      if (s.accentColor) setAccentColor(s.accentColor);
+      if (s.language) setLanguage(s.language);
+      if (typeof s.hapticsEnabled === 'boolean') setHapticsEnabled(s.hapticsEnabled);
+    });
+    return unsub;
+  }, []);
+
+  const handleTabPress = useCallback((tabName) => {
+    if (hapticsEnabled) {
+      Haptics.selectionAsync().catch(() => {});
+    }
+    if (activeTab === tabName) {
+      DeviceEventEmitter.emit(`PUUK_SCROLL_TO_TOP_${tabName.toUpperCase()}`);
+    }
+    setActiveTab(tabName);
+  }, [activeTab, hapticsEnabled]);
+
+  const renderHome = useCallback(
+    tabProps => (
+      <HomeScreen
+        {...tabProps}
+        tracks={tracks}
+        isPlaying={isPlaying}
+        currentTrack={currentTrack}
+        onPlayTrack={playTrack}
+        onStartWave={startWave}
+        onPressEllipsis={setTrackToManage}
+        onToggleLike={onToggleLike}
+        currentUser={currentUser}
+        onOpenAuthModal={onOpenAuthModal}
+        onLoadMoreTracks={onLoadMoreTracks}
+        hasMoreTracks={hasMoreTracks}
+        isLoadingMoreTracks={isLoadingMoreTracks}
+        onRefreshTracks={onRefreshTracks}
+      />
+    ),
+    [
+      tracks,
+      isPlaying,
+      currentTrack,
+      playTrack,
+      startWave,
+      setTrackToManage,
+      onToggleLike,
+      currentUser,
+      onOpenAuthModal,
+      onLoadMoreTracks,
+      hasMoreTracks,
+      isLoadingMoreTracks,
+      onRefreshTracks,
+    ]
+  );
+
+  const renderSearch = useCallback(
+    tabProps => (
+      <SearchScreen
+        {...tabProps}
+        isPlaying={isPlaying}
+        currentTrack={currentTrack}
+        onPlayTrack={playTrack}
+        onAddToPlaylist={setTrackToManage}
+        onPressEllipsis={setTrackToManage}
+        currentUser={currentUser}
+        onOpenAuthModal={onOpenAuthModal}
+      />
+    ),
+    [isPlaying, currentTrack, playTrack, setTrackToManage, currentUser, onOpenAuthModal]
+  );
+
+  const renderLibrary = useCallback(
+    tabProps => (
+      <LibraryScreen
+        {...tabProps}
+        isPlaying={isPlaying}
+        currentTrack={currentTrack}
+        onPlayTrack={playTrack}
+        onPlayTrackList={playTrackList}
+        onPressEllipsis={setTrackToManage}
+        currentUser={currentUser}
+        onOpenAuthModal={onOpenAuthModal}
+      />
+    ),
+    [isPlaying, currentTrack, playTrack, playTrackList, setTrackToManage, currentUser, onOpenAuthModal]
+  );
+
+  const animatedTabBarStyle = useAnimatedStyle(() => {
+    if (!expandProgress) return {};
+    const opacity = interpolate(expandProgress.value, [0, 0.15], [1, 0], Extrapolation.CLAMP);
+    const translateY = interpolate(expandProgress.value, [0, 0.15], [0, 15], Extrapolation.CLAMP);
+    return {
+      opacity,
+      transform: [{ translateY }],
+    };
+  });
+
+  const insets = useSafeAreaInsets();
+
+  const tabBarSwipeGesture = useMemo(() => {
+    return Gesture.Pan()
+      .activeOffsetY([-8, 8])
+      .onUpdate((event) => {
+        'worklet';
+        if (!currentTrack) return;
+        if (event.translationY <= 0) {
+          if (dismissDragY) dismissDragY.value = 0;
+          if (expandProgress) {
+            const prog = Math.min(1, Math.max(0, -event.translationY / 300));
+            expandProgress.value = prog;
+          }
+        } else {
+          if (expandProgress) expandProgress.value = 0;
+          if (dismissDragY) {
+            dismissDragY.value = Math.max(0, event.translationY);
+          }
+        }
+      })
+      .onEnd((event) => {
+        'worklet';
+        if (!currentTrack) return;
+        if (event.translationY < -35 || event.velocityY < -200) {
+          if (dismissDragY) dismissDragY.value = 0;
+          if (expandProgress) {
+            expandProgress.value = withSpring(1, {
+              damping: 28,
+              stiffness: 220,
+              mass: 0.8,
+            });
+          }
+          if (onExpand) {
+            runOnJS(onExpand)();
+          }
+        } else if (event.translationY > 40 || event.velocityY > 200) {
+          if (dismissDragY) dismissDragY.value = 0;
+          if (dismissProgress) {
+            dismissProgress.value = withTiming(1, {
+              duration: 250,
+              easing: Easing.bezier(0.25, 1, 0.5, 1),
+            });
+          }
+          if (onDismiss) {
+            runOnJS(onDismiss)();
+          }
+        } else {
+          if (expandProgress) {
+            expandProgress.value = withTiming(0, {
+              duration: 250,
+              easing: Easing.bezier(0.25, 1, 0.5, 1),
+            });
+          }
+          if (dismissDragY) {
+            dismissDragY.value = withSpring(0, {
+              damping: 24,
+              stiffness: 240,
+            });
+          }
+        }
+      });
+  }, [currentTrack, expandProgress, onExpand, dismissProgress, dismissDragY, onDismiss]);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: '#000' }}>
+      <SafeAreaView edges={['top']} style={{ backgroundColor: '#000' }}>
+        <AppHeader
+          activeTab={activeTab}
+          currentUser={currentUser}
+          onOpenAuthModal={onOpenAuthModal}
+          onAddPlaylist={() => DeviceEventEmitter.emit('PUUK_CREATE_PLAYLIST')}
+        />
+      </SafeAreaView>
+      <Tab.Navigator
+        tabBar={props => (
+          <Animated.View
+            style={[
+              animatedTabBarStyle,
+              {
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                right: 0,
+              },
+            ]}
+            pointerEvents={isPlayerVisible ? 'none' : 'auto'}
+          >
+            <GestureDetector gesture={tabBarSwipeGesture}>
+              <View>
+                <BottomTabBar {...props} />
+              </View>
+            </GestureDetector>
+          </Animated.View>
+        )}
+        screenOptions={{
+          lazy: false,
+          detachInactiveScreens: false,
+          headerShown: false,
+          safeAreaInsets: { bottom: currentTrack ? 6 : (insets?.bottom || 16) },
+          tabBarStyle: {
+            borderTopColor: 'rgba(255, 255, 255, 0.15)',
+            borderTopWidth: StyleSheet.hairlineWidth,
+            backgroundColor: 'transparent',
+            elevation: 0,
+          },
+          tabBarBackground: () => (
+            <View style={StyleSheet.absoluteFill}>
+              <BlurView
+                tint={Platform.OS === 'ios' ? 'systemChromeMaterialDark' : 'dark'}
+                intensity={95}
+                style={StyleSheet.absoluteFill}
+              />
+              <View
+                style={[
+                  StyleSheet.absoluteFill,
+                  { backgroundColor: 'rgba(0, 0, 0, 0.35)' },
+                ]}
+              />
+            </View>
+          ),
+          tabBarActiveTintColor: accentColor,
+          tabBarInactiveTintColor: '#8E8E93',
+          tabBarLabelStyle: {
+            fontSize: 10,
+            fontWeight: '500',
+            letterSpacing: 0.12,
+            marginBottom: Platform.OS === 'ios' ? 0 : 3,
+          },
+          tabBarIconStyle: {
+            marginTop: 4,
+          },
+        }}
+      >
+        <Tab.Screen 
+          name="Home" 
+          listeners={{
+            tabPress: () => handleTabPress('Home'),
+            focus: () => setActiveTab('Home'),
+          }}
+          options={{ 
+            tabBarLabel: language === 'ru' ? 'Главное' : 'Home', 
+            tabBarIcon: ({ focused, color }) => (
+              <SymbolView
+                name={focused ? 'sparkles' : 'sparkle'}
+                size={23}
+                tintColor={color}
+                fallback={
+                  <Ionicons
+                    name={focused ? 'sparkles' : 'sparkles-outline'}
+                    color={color}
+                    size={23}
+                  />
+                }
+              />
+            ),
+          }}
+        >
+          {renderHome}
+        </Tab.Screen>
+        <Tab.Screen 
+          name="Search" 
+          listeners={{
+            tabPress: () => handleTabPress('Search'),
+            focus: () => setActiveTab('Search'),
+          }}
+          options={{ 
+            tabBarLabel: language === 'ru' ? 'Поиск' : 'Search', 
+            tabBarIcon: ({ focused, color }) => (
+              <SymbolView
+                name="magnifyingglass"
+                size={23}
+                weight={focused ? 'semibold' : 'regular'}
+                tintColor={color}
+                fallback={
+                  <Ionicons
+                    name={focused ? 'search' : 'search-outline'}
+                    color={color}
+                    size={23}
+                  />
+                }
+              />
+            ),
+          }}
+        >
+          {renderSearch}
+        </Tab.Screen>
+        <Tab.Screen 
+          name="Library" 
+          listeners={{
+            tabPress: () => handleTabPress('Library'),
+            focus: () => setActiveTab('Library'),
+          }}
+          options={{ 
+            tabBarLabel: language === 'ru' ? 'Коллекция' : 'Collection', 
+            tabBarIcon: ({ focused, color }) => (
+              <SymbolView
+                name={focused ? 'heart.fill' : 'heart'}
+                size={23}
+                tintColor={color}
+                fallback={
+                  <Ionicons
+                    name={focused ? 'heart' : 'heart-outline'}
+                    color={color}
+                    size={23}
+                  />
+                }
+              />
+            ),
+          }}
+        >
+          {renderLibrary}
+        </Tab.Screen>
+      </Tab.Navigator>
+    </View>
+  );
+});
+
+export default MainTabsScreen;

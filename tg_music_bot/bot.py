@@ -1,0 +1,501 @@
+import os
+import sys
+import time
+import logging
+import asyncio
+import uuid
+import shutil
+import random
+from datetime import datetime, timezone, timedelta
+from dotenv import load_dotenv
+from aiogram import Bot, Dispatcher, types, F
+from aiogram.filters import CommandStart, Command
+from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.exceptions import TelegramNetworkError
+from aiogram.methods import TelegramMethod
+from aiogram.methods.base import TelegramType
+
+# Добавляем brain в sys.path для работы с базой данных
+brain_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '../brain'))
+if brain_dir not in sys.path:
+    sys.path.insert(0, brain_dir)
+
+import db
+from downloader import download_audio, download_spotify, search_youtube
+
+# Load environment variables
+env_path = os.path.join(os.path.dirname(__file__), '.env')
+if os.path.exists(env_path):
+    load_dotenv(dotenv_path=env_path)
+load_dotenv()
+
+BOT_TOKEN = os.getenv('BOT_TOKEN')
+ALLOWED_USERS_STR = os.getenv('ALLOWED_USERS', '')
+POLLING_TIMEOUT = int(os.getenv('TG_POLLING_TIMEOUT', '3'))
+
+# Parse allowed users (comma separated IDs)
+try:
+    ALLOWED_USERS = [int(uid.strip()) for uid in ALLOWED_USERS_STR.split(',') if uid.strip()]
+except ValueError:
+    print("Warning: Error parsing ALLOWED_USERS. Make sure they are comma-separated integers.")
+    ALLOWED_USERS = []
+
+class ResilientAiohttpSession(AiohttpSession):
+    """
+    Сессия с автоматическим прозрачным ретраем при сбросе TCP-сессии
+    прозрачным прокси или DPI (ServerDisconnectedError / ClientConnectorError).
+    """
+    async def make_request(
+        self,
+        bot: Bot,
+        method: TelegramMethod[TelegramType],
+        timeout: int | None = None,
+    ) -> TelegramType:
+        for attempt in range(3):
+            try:
+                return await super().make_request(bot, method, timeout)
+            except TelegramNetworkError as e:
+                err_msg = str(e)
+                if attempt < 2 and any(k in err_msg for k in ("ServerDisconnectedError", "ClientConnectorError", "ClientOSError", "ConnectionResetError")):
+                    logging.debug("Transient Telegram network drop (%s), reconnecting (attempt %d/3)...", err_msg, attempt + 1)
+                    self._should_reset_connector = True
+                    await asyncio.sleep(0.5)
+                    continue
+                raise
+
+class NetworkDropFilter(logging.Filter):
+    """Фильтрует штатные разрывы соединения прокси во время long-polling, не засоряя journalctl."""
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        if "ServerDisconnectedError" in msg or "ConnectionResetError" in msg:
+            return False
+        return True
+
+# Initialize bot and dispatcher
+effective_token = BOT_TOKEN if (BOT_TOKEN and BOT_TOKEN != 'your_bot_token_here') else "1234567890:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+session = ResilientAiohttpSession()
+bot = Bot(token=effective_token, session=session)
+dp = Dispatcher()
+
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("aiogram.dispatcher").addFilter(NetworkDropFilter())
+
+user_modes = {} # user_id -> 'server' or 'chat'
+MUSIC_DIR = os.getenv('MUSIC_DIR', '/mnt/data/projects/puuk/music')
+
+def get_puuk_user(tg_id: int) -> dict | None:
+    """Ищет пользователя Puuk по Telegram ID или fallback в ALLOWED_USERS."""
+    user = db.get_user_by_telegram_id(tg_id)
+    if user:
+        return dict(user)
+    if tg_id in ALLOWED_USERS:
+        admin_user = db.get_user_by_id(1)
+        if admin_user:
+            return dict(admin_user)
+    return None
+
+def is_user_allowed(user_id: int) -> bool:
+    return get_puuk_user(user_id) is not None
+
+def generate_otp_code(user_id: int) -> str:
+    """Генерирует 6-значный одноразовый код со сроком жизни 5 минут."""
+    code = f"{random.randint(100000, 999999)}"
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    db.create_auth_code(user_id, code, expires_at)
+    return code
+
+@dp.message(CommandStart())
+async def cmd_start(message: Message):
+    if not is_user_allowed(message.from_user.id):
+        await message.answer(
+            f"❌ <b>Доступ ограничен.</b>\n\nВаш Telegram ID: <code>{message.from_user.id}</code> не привязан к аккаунту Puuk.\n"
+            f"Администратор может привязать ваш ID командой:\n"
+            f"<code>brain/venv/bin/python3 brain/manage_users.py link-tg --username ВАШ_ЛОГИН --tg-id {message.from_user.id}</code>",
+            parse_mode='HTML'
+        )
+        return
+        
+    puuk_user = get_puuk_user(message.from_user.id)
+    username = puuk_user.get("username", "пользователь")
+    
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💾 1. Сохранять на сервер", callback_data="mode_server")],
+        [InlineKeyboardButton(text="💬 2. Отправлять в чат", callback_data="mode_chat")],
+        [InlineKeyboardButton(text="🔑 3. Получить код для входа (OTP)", callback_data="get_otp")]
+    ])
+    await message.answer(
+        f"Привет, <b>{username}</b>! Выбери действие или режим работы бота:", 
+        reply_markup=keyboard,
+        parse_mode='HTML'
+    )
+
+AUTH_KEYWORDS = {
+    "код", "code", "логин", "login", "otp", "войти", "получить код",
+    "авторизация", "пароль", "вход", "getcode", "токен", "token"
+}
+
+@dp.message(Command("login", "code", "otp", "auth", "getcode", "token", "код", "логин", ignore_case=True))
+@dp.message(F.text.func(lambda text: text and text.strip().lower() in AUTH_KEYWORDS))
+async def cmd_login(message: Message):
+    puuk_user = get_puuk_user(message.from_user.id)
+    if not puuk_user:
+        await message.answer(
+            f"❌ <b>Доступ ограничен.</b>\n\n"
+            f"Ваш Telegram ID: <code>{message.from_user.id}</code> не привязан к аккаунту Puuk.\n"
+            f"Администратор может привязать ваш ID командой:\n"
+            f"<code>python3 brain/manage_users.py link-tg --username ВАШ_ЛОГИН --tg-id {message.from_user.id}</code>",
+            parse_mode='HTML'
+        )
+        return
+        
+    code = generate_otp_code(puuk_user["id"])
+    import html
+    username = puuk_user.get("username", "пользователь")
+    await message.answer(
+        f"🔑 <b>Ваш одноразовый код для входа в Puuk ({html.escape(username)}):</b>\n\n"
+        f"<code>{code}</code>\n\n"
+        f"⏳ Срок действия: <b>5 минут</b>.\n"
+        f"<i>Нажмите на код, чтобы скопировать его, и введите в приложении на телефоне или в веб-интерфейсе.</i>",
+        parse_mode='HTML'
+    )
+
+@dp.message(Command("help", "помощь", ignore_case=True))
+async def cmd_help(message: Message):
+    await message.answer(
+        "👋 <b>Puuk Music Bot — Справка</b>\n\n"
+        "🔑 <b>Вход в приложение (iOS / Web):</b>\n"
+        "• Отправьте команду <code>/code</code> или напишите слово <b>код</b>, чтобы получить 6-значный одноразовый код (OTP) для авторизации.\n\n"
+        "🎵 <b>Поиск и скачивание музыки:</b>\n"
+        "• Отправьте ссылку на трек или плейлист (YouTube, Spotify, VK, SoundCloud)\n"
+        "• Или отправьте название песни текстом для поиска по YouTube\n\n"
+        "⚙️ <b>Режим работы:</b>\n"
+        "• Команда <code>/start</code> открывает главное меню:\n"
+        "  1. <i>Сохранять на сервер</i> (трек добавляется в медиатеку Puuk и в ваши Лайки)\n"
+        "  2. <i>Отправлять в чат</i> (mp3 файл отправляется прямо в чат Telegram)\n"
+        "  3. <i>Получить код для входа (OTP)</i>",
+        parse_mode='HTML'
+    )
+
+@dp.callback_query(F.data == 'get_otp')
+async def process_get_otp(callback: types.CallbackQuery):
+    puuk_user = get_puuk_user(callback.from_user.id)
+    if not puuk_user:
+        await callback.answer("У вас нет доступа.", show_alert=True)
+        return
+        
+    code = generate_otp_code(puuk_user["id"])
+    import html
+    username = puuk_user.get("username", "пользователь")
+    await callback.message.answer(
+        f"🔑 <b>Ваш одноразовый код для входа в Puuk ({html.escape(username)}):</b>\n\n"
+        f"<code>{code}</code>\n\n"
+        f"⏳ Срок действия: <b>5 минут</b>.\n"
+        f"<i>Нажмите на код, чтобы скопировать его, и введите в приложении на телефоне или в веб-интерфейсе.</i>",
+        parse_mode='HTML'
+    )
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith('mode_'))
+async def process_mode_selection(callback: types.CallbackQuery):
+    if not is_user_allowed(callback.from_user.id):
+        await callback.answer("У вас нет доступа.", show_alert=True)
+        return
+        
+    mode = callback.data.split('_')[1]
+    user_modes[callback.from_user.id] = mode
+    mode_text = f"Сохранять на сервер ({MUSIC_DIR})" if mode == 'server' else "Отправлять в чат"
+    await callback.message.edit_text(
+        f"✅ Установлен режим: <b>{mode_text}</b>\n\n"
+        f"Теперь отправь мне ссылку на трек (VK, Яндекс, Spotify, YouTube, SoundCloud) или напиши название песни для поиска.", 
+        parse_mode='HTML'
+    )
+    await callback.answer()
+
+def enqueue_embedding_tasks(track_records: list[dict], music_dir: str = MUSIC_DIR) -> dict | None:
+    """Best-effort: ставит скачанные треки в ML-очередь Qdrant.
+
+    Сюда попадают только подтверждённые файлы внутри MUSIC_DIR (см.
+    index_downloaded_tracks): fallback-имя несуществующего файла задание не
+    создаёт. Сбой Qdrant логируется и не должен превращать успешную загрузку в
+    неуспешную — повторную доставку выполнит периодическая сверка.
+    """
+    if not track_records:
+        return None
+    try:
+        from services.embedding_queue_service import (
+            enqueue_missing_tracks,
+            get_qdrant_client,
+            is_queue_delivery_enabled,
+        )
+        if not is_queue_delivery_enabled():
+            return None
+        counters = enqueue_missing_tracks(get_qdrant_client(), track_records, music_dir)
+        logging.info(f"Embedding queue (bot): {counters}")
+        return counters
+    except Exception as ex:
+        logging.error(f"Не удалось поставить задания ML для скачанных треков: {ex}")
+        return None
+
+
+def index_downloaded_tracks(track_info: dict, puuk_user: dict | None, music_dir: str = MUSIC_DIR) -> int:
+    """Индексирует скачанные треки в SQLite и добавляет их в Лайки пользователя.
+
+    Для Spotify обрабатывает каждый трек из track_info['tracks'] с реальными
+    метаданными (title/artist/album), для остальных — сам track_info.
+    Плейлисты Spotify индексируются, но в Лайки не добавляются — только
+    одиночные треки.
+    """
+    if not puuk_user:
+        return 0
+
+    is_playlist = track_info.get('is_spotify') and track_info.get('total_tracks', 0) > 1
+    candidates = track_info.get('tracks', []) if track_info.get('is_spotify') else [track_info]
+    indexed = 0
+    real_files: list[dict] = []
+    for meta in candidates:
+        try:
+            title = meta.get('title') or 'Unknown Title'
+            artist = meta.get('artist') or 'Unknown Artist'
+            album = meta.get('album') or ''
+            filepath = meta.get('filepath')
+            has_real_file = False
+            if filepath and os.path.exists(filepath):
+                real_music_dir = os.path.realpath(music_dir)
+                real_file = os.path.realpath(filepath)
+                if real_file != real_music_dir and not real_file.startswith(real_music_dir + os.sep):
+                    logging.warning(f"Skipping index for path outside MUSIC_DIR: {filepath}")
+                    continue
+                rel_path = os.path.relpath(real_file, real_music_dir)
+                has_real_file = True
+            else:
+                rel_path = f"{title} - {artist}.mp3"
+
+            album_id = None
+            if album:
+                try:
+                    album_id = db.resolve_album(
+                        album,
+                        album_artist=meta.get('album_artist') or artist,
+                    )
+                except Exception as ex:
+                    logging.warning(f"Error resolving album for {rel_path}: {ex}")
+
+            track_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, rel_path))
+            db.add_or_update_track(
+                track_id=track_uuid,
+                file_path=rel_path,
+                title=title,
+                album_id=album_id,
+                artist=artist,
+                added_by_user_id=puuk_user['id'],
+                duration=meta.get('duration'),
+            )
+            if not is_playlist:
+                db.add_favorite(puuk_user['id'], track_uuid)
+            if has_real_file:
+                real_files.append({
+                    'id': track_uuid,
+                    'file_path': rel_path,
+                    'title': title,
+                    'artist': artist,
+                    'duration': meta.get('duration'),
+                })
+            indexed += 1
+        except Exception as ex:
+            logging.error(f"Error indexing track {meta.get('filepath')}: {ex}")
+    enqueue_embedding_tasks(real_files, music_dir)
+    return indexed
+
+
+async def process_download(user_id: int, chat_id: int, url: str, status_msg: Message):
+    loop = asyncio.get_running_loop()
+    last_edit_time = 0
+
+    async def update_progress_async(text: str):
+        nonlocal last_edit_time
+        now = time.time()
+        if now - last_edit_time > 2.0:
+            try:
+                import html
+                await status_msg.edit_text(f"⏳ {html.escape(text)}", parse_mode='HTML')
+                last_edit_time = now
+            except Exception:
+                pass
+
+    def update_progress_sync(text: str):
+        asyncio.run_coroutine_threadsafe(update_progress_async(text), loop)
+
+    mode = user_modes.get(user_id, 'server')
+    output_dir = MUSIC_DIR if mode == 'server' else f'/tmp/music_req_{uuid.uuid4()}'
+
+    try:
+        if 'spotify.com' in url:
+            track_info = await download_spotify(url, output_dir=output_dir, progress_cb=update_progress_async)
+        else:
+            track_info = await loop.run_in_executor(None, download_audio, url, output_dir, update_progress_sync)
+        
+        if mode == 'chat':
+            await status_msg.edit_text("📤 Отправка файлов в чат...")
+            
+            files = []
+            if os.path.exists(output_dir):
+                files = [os.path.join(output_dir, f) for f in os.listdir(output_dir) if os.path.isfile(os.path.join(output_dir, f))]
+            
+            if files:
+                for file_path in files:
+                    try:
+                        audio = FSInputFile(file_path)
+                        await bot.send_audio(chat_id, audio)
+                    except Exception as e:
+                        logging.error(f"Error sending audio {file_path}: {e}")
+                await status_msg.delete()
+            else:
+                await status_msg.edit_text("❌ Не удалось найти скачанные файлы.")
+                
+            if os.path.exists(output_dir):
+                shutil.rmtree(output_dir, ignore_errors=True)
+                
+        else:
+            import html
+            puuk_user = get_puuk_user(user_id)
+            liked_note = ""
+            
+            # Автоматическая индексация; в Лайки попадают только одиночные треки (7.1)
+            indexed_count = index_downloaded_tracks(track_info, puuk_user)
+            is_playlist = track_info.get('is_spotify') and track_info.get('total_tracks', 0) > 1
+            if indexed_count and not is_playlist:
+                liked_note = f"\n❤️ <b>Добавлено в ваши Лайки в Puuk: {indexed_count}</b>"
+            elif indexed_count and is_playlist:
+                liked_note = f"\n📚 <b>Проиндексировано треков: {indexed_count}</b>"
+
+            if track_info.get('is_spotify'):
+                total_dl = track_info.get('total_tracks', 0)
+                if total_dl > 1:
+                    response_text = f"✅ <b>Плейлист Spotify успешно скачан!</b>\nЗагружено треков: {total_dl}\n\n📁 Сохранен в: <code>{MUSIC_DIR}</code>{liked_note}"
+                elif total_dl == 1:
+                    response_text = f"✅ <b>Трек Spotify успешно скачан!</b>\n\n📁 Сохранен в: <code>{MUSIC_DIR}</code>{liked_note}"
+                else:
+                    response_text = f"❌ <b>Не удалось загрузить трек Spotify.</b>"
+            else:
+                duration_val = track_info.get('duration') or 0
+                minutes = int(duration_val // 60)
+                seconds = int(duration_val % 60)
+                duration_str = f"{minutes}:{seconds:02d}"
+
+                response_text = (
+                    f"✅ <b>Трек успешно скачан!</b>\n\n"
+                    f"🎵 <b>Название:</b> {html.escape(str(track_info['title']))}\n"
+                    f"👤 <b>Исполнитель:</b> {html.escape(str(track_info['artist']))}\n"
+                    f"⏱ <b>Длительность:</b> {duration_str}\n\n"
+                    f"📁 Сохранен в: <code>{MUSIC_DIR}</code>"
+                    f"{liked_note}"
+                )
+                
+            await status_msg.edit_text(response_text, parse_mode='HTML')
+        
+    except Exception as e:
+        import html
+        logging.error(f"Download failed: {e}")
+        try:
+            await status_msg.edit_text(f"❌ Ошибка при скачивании:\n<code>{html.escape(str(e))}</code>", parse_mode='HTML')
+        except Exception:
+            pass
+        if 'output_dir' in locals() and mode == 'chat' and os.path.exists(output_dir):
+            shutil.rmtree(output_dir, ignore_errors=True)
+
+
+@dp.callback_query(F.data.startswith('dl_yt_'))
+async def process_yt_selection(callback: types.CallbackQuery):
+    if not is_user_allowed(callback.from_user.id):
+        await callback.answer("У вас нет доступа.", show_alert=True)
+        return
+        
+    video_id = callback.data[6:]
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    
+    await callback.message.edit_text("⏳ Начинаю обработку...", reply_markup=None)
+    await callback.answer()
+    
+    await process_download(callback.from_user.id, callback.message.chat.id, url, callback.message)
+
+
+@dp.message(F.text)
+async def handle_message(message: Message):
+    if not is_user_allowed(message.from_user.id):
+        await message.answer(
+            f"❌ <b>У вас нет доступа.</b>\nВаш ID: <code>{message.from_user.id}</code>", 
+            parse_mode='HTML'
+        )
+        return
+
+    query_or_url = message.text.strip()
+    
+    # Защита: если пользователь ввел неизвестную слэш-команду, не ищем ее как песню!
+    if query_or_url.startswith('/'):
+        import html
+        await message.answer(
+            f"❓ Неизвестная команда: <code>{html.escape(query_or_url)}</code>\n\n"
+            f"<b>Доступные команды:</b>\n"
+            f"🔑 <code>/code</code> или <code>/login</code> — получить 6-значный код для входа (OTP)\n"
+            f"🏠 <code>/start</code> — главное меню и выбор режима\n"
+            f"ℹ️ <code>/help</code> — справка по боту\n\n"
+            f"<i>Для поиска музыки отправьте название трека или ссылку без знака «/».</i>",
+            parse_mode='HTML'
+        )
+        return
+    
+    if query_or_url.startswith('http'):
+        status_msg = await message.answer("⏳ Начинаю обработку...")
+        await process_download(message.from_user.id, message.chat.id, query_or_url, status_msg)
+    else:
+        status_msg = await message.answer("🔍 Ищу трек...")
+        
+        loop = asyncio.get_running_loop()
+        try:
+            results = await loop.run_in_executor(None, search_youtube, query_or_url, 5)
+        except Exception as e:
+            import html
+            await status_msg.edit_text(f"❌ Ошибка поиска:\n<code>{html.escape(str(e))}</code>", parse_mode='HTML')
+            return
+            
+        if not results:
+            await status_msg.edit_text("❌ Ничего не найдено по вашему запросу.")
+            return
+            
+        builder = []
+        for res in results:
+            title = res.get('title', 'Unknown')
+            artist = res.get('uploader', 'Unknown')
+            dur = res.get('duration') or 0
+            mins = int(dur // 60)
+            secs = int(dur % 60)
+            label = f"{title} - {artist} ({mins}:{secs:02d})"
+            if len(label) > 64:
+                label = label[:61] + "..."
+            builder.append([InlineKeyboardButton(text=label, callback_data=f"dl_yt_{res['id']}")])
+        
+        keyboard = InlineKeyboardMarkup(inline_keyboard=builder)
+        await status_msg.edit_text("Выберите трек для скачивания:", reply_markup=keyboard)
+
+async def main():
+    if not BOT_TOKEN or BOT_TOKEN == 'your_bot_token_here':
+        logging.error("BOT_TOKEN is not set correctly in .env file!")
+        return
+        
+    logging.info("Starting bot...")
+    try:
+        await bot.set_my_commands([
+            types.BotCommand(command="code", description="🔑 Получить код для входа (OTP)"),
+            types.BotCommand(command="login", description="🔑 Войти в приложение Puuk"),
+            types.BotCommand(command="start", description="🏠 Главное меню и режимы"),
+            types.BotCommand(command="help", description="ℹ️ Справка и команды"),
+        ])
+    except Exception as e:
+        logging.warning(f"Failed to set bot commands: {e}")
+        
+    logging.info(f"Starting polling (polling_timeout={POLLING_TIMEOUT}s)...")
+    await dp.start_polling(bot, polling_timeout=POLLING_TIMEOUT)
+
+if __name__ == "__main__":
+    asyncio.run(main())

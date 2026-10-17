@@ -1,0 +1,73 @@
+import React from 'react';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+
+import MainTabsScreen from './MainTabs';
+import AlbumScreen from '../components/AlbumScreen';
+import AlbumEditScreen from '../components/AlbumEditScreen';
+import PlaylistScreen from '../components/PlaylistScreen';
+import TrackEditScreen from '../components/TrackEditScreen';
+
+const Stack = createNativeStackNavigator();
+
+export default function RootNavigator({
+  tracks,
+  isPlaying,
+  currentTrack,
+  playTrack,
+  playTrackList,
+  startWave,
+  setTrackToManage,
+  currentUser,
+  onOpenAuthModal,
+  expandProgress,
+  isPlayerVisible,
+  onExpand,
+  dismissProgress,
+  dismissDragY,
+  onDismiss,
+  onLoadMoreTracks,
+  hasMoreTracks,
+  isLoadingMoreTracks,
+  onRefreshTracks,
+  onToggleLike,
+}) {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="MainTabs">
+        {props => (
+          <MainTabsScreen
+            {...props}
+            tracks={tracks}
+            isPlaying={isPlaying}
+            currentTrack={currentTrack}
+            playTrack={playTrack}
+            playTrackList={playTrackList}
+            startWave={startWave}
+            setTrackToManage={setTrackToManage}
+            currentUser={currentUser}
+            onOpenAuthModal={onOpenAuthModal}
+            expandProgress={expandProgress}
+            isPlayerVisible={isPlayerVisible}
+            onExpand={onExpand}
+            dismissProgress={dismissProgress}
+            dismissDragY={dismissDragY}
+            onDismiss={onDismiss}
+            onLoadMoreTracks={onLoadMoreTracks}
+            hasMoreTracks={hasMoreTracks}
+            isLoadingMoreTracks={isLoadingMoreTracks}
+            onRefreshTracks={onRefreshTracks}
+            onToggleLike={onToggleLike}
+          />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="Album">
+        {props => <AlbumScreen {...props} onPlayTrack={playTrack} onPressEllipsis={(track) => setTrackToManage(track)} />}
+      </Stack.Screen>
+      <Stack.Screen name="AlbumEdit" component={AlbumEditScreen} />
+      <Stack.Screen name="Playlist">
+        {props => <PlaylistScreen {...props} onPlayTrack={playTrack} />}
+      </Stack.Screen>
+      <Stack.Screen name="TrackEdit" component={TrackEditScreen} />
+    </Stack.Navigator>
+  );
+}
