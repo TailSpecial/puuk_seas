@@ -34,6 +34,8 @@ import PlayerControls from './fullplayer/PlayerControls';
 import PlayerNetworkBanner from './fullplayer/PlayerNetworkBanner';
 import { MenuView } from '@react-native-menu/menu';
 import TrackLoadingBadge from './fullplayer/TrackLoadingBadge';
+import WaveAuraBackground from './fullplayer/WaveAuraBackground';
+import WaveAIQuote from './fullplayer/WaveAIQuote';
 import styles from './fullplayer/playerStyles';
 
 const { width, height } = Dimensions.get('window');
@@ -392,7 +394,7 @@ const FullPlayerModal = ({
     };
   });
 
-  const BIG_ART_SIZE = width - 60;
+  const BIG_ART_SIZE = 136;
   const MINI_ART_SIZE = 44;
   const TARGET_SCALE = MINI_ART_SIZE / BIG_ART_SIZE;
   const TARGET_DELTA_X = 52 - (width / 2);
@@ -403,7 +405,7 @@ const FullPlayerModal = ({
   const fullCenterX = width / 2;
   const expandDeltaX = miniCenterX - fullCenterX;
 
-  const fullArtTopY = effectiveTopInset + 71; // safeArea paddingTop (effectiveTopInset + 6) + grabber 19 + header 40 + marginTop 6
+  const fullArtTopY = effectiveTopInset + 120; // safeArea paddingTop + header + artist title
   const fullArtCenterY = fullArtTopY + BIG_ART_SIZE / 2;
   const TARGET_DELTA_Y = (effectiveTopInset + 32) - fullArtCenterY;
 
@@ -803,32 +805,10 @@ const FullPlayerModal = ({
           {/* Плавно меняющийся сплошной цветной фон */}
           <Animated.View style={[StyleSheet.absoluteFill, animatedBgStyle]} />
 
-          {/* Dynamic ambient cover art background for expanded player */}
-          {activeTrack?.coverArt && (
-            <Animated.View style={[StyleSheet.absoluteFill, ambientCoverAnimatedStyle]} pointerEvents="none">
-              <CoverImage
-                source={activeTrack.coverArt}
-                style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.4 }] }]}
-                blurRadius={40}
-                resizeMode="cover"
-              />
-              <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-              <LinearGradient
-                colors={['rgba(0,0,0,0.2)', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.85)']}
-                locations={[0, 0.45, 1]}
-                style={StyleSheet.absoluteFill}
-              />
-            </Animated.View>
-          )}
-
-          {!activeTrack?.coverArt && (
-            <Animated.View style={[StyleSheet.absoluteFill, gradientOverlayAnimatedStyle]} pointerEvents="none">
-              <LinearGradient
-                colors={['#120d1400', '#120d14']}
-                style={StyleSheet.absoluteFill}
-              />
-            </Animated.View>
-          )}
+          {/* Glowing fluid aurora wave background */}
+          <Animated.View style={[StyleSheet.absoluteFill, ambientCoverAnimatedStyle]} pointerEvents="none">
+            <WaveAuraBackground isPlaying={isPlaying} accentColor="#FFCC00" />
+          </Animated.View>
 
           <AppleLyricsView
             isLyricsView={isLyricsView}
@@ -902,6 +882,9 @@ const FullPlayerModal = ({
                       </TouchableOpacity>
 
                       <View style={styles.topHeaderRow}>
+                        <View style={styles.topHeaderCenter} pointerEvents="none">
+                          <Text style={styles.waveTopTitle}>Моя волна</Text>
+                        </View>
                         <View style={{ flex: 1 }} />
                         <View style={styles.topHeaderRight}>
                           <TrackLoadingBadge
@@ -929,6 +912,21 @@ const FullPlayerModal = ({
                       </View>
                     </Animated.View>
 
+                    {/* ─── Yandex Music «Моя волна» Center Stage ─── */}
+                    {/* Big Artist Name */}
+                    <Animated.View style={trackInfoAnimatedStyle}>
+                      <Text
+                        style={[
+                          styles.yandexArtistName,
+                          displayArtist.length > 12 && styles.yandexArtistNameLong,
+                        ]}
+                        numberOfLines={2}
+                      >
+                        {displayArtist}
+                      </Text>
+                    </Animated.View>
+
+                    {/* Centered Album Art */}
                     <Animated.View style={[styles.artContainer, albumArtFlipStyle]}>
                       <Animated.View style={[{ width: '100%', height: '100%', overflow: 'hidden' }, albumArtRadiusStyle]}>
                         <CoverImage
@@ -946,46 +944,71 @@ const FullPlayerModal = ({
                       </Animated.View>
                     </Animated.View>
 
-                    <Animated.View style={[styles.trackInfoContainer, trackInfoAnimatedStyle]}>
-                      <View style={styles.titleRow}>
-                        <Animated.View style={[styles.textContainer, trackInfoTextAnimatedStyle]}>
-                          <Text style={styles.titleText} numberOfLines={1}>{displayTitle}</Text>
-                          <Text style={styles.artistText} numberOfLines={1}>{displayArtist}</Text>
-                        </Animated.View>
-                        <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', gap: 6 }, trackInfoHeartAnimatedStyle]}>
-                          <TouchableOpacity
-                            onPress={() => {
-                              try {
-                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                              } catch {}
-                              if (fetchNextTrack) fetchNextTrack();
-                            }}
-                            hitSlop={{ top: 15, bottom: 15, left: 10, right: 10 }}
-                            style={styles.heartBtn}
-                          >
-                            <Ionicons
-                              name="heart-dislike-outline"
-                              size={26}
-                              color="rgba(255, 255, 255, 0.45)"
-                            />
-                          </TouchableOpacity>
+                    {/* The Signature Yandex Track Capsule & Actions Bar */}
+                    <Animated.View style={[styles.yandexTrackBarRow, trackInfoHeartAnimatedStyle]}>
+                      {/* Volume / Speaker / Queue toggle */}
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={toggleQueue}
+                        style={styles.yandexCircleBtn}
+                        accessibilityLabel="Очередь"
+                      >
+                        <Ionicons name={isQueueVisible ? "list" : "volume-high-outline"} size={20} color={isQueueVisible ? "#FFCC00" : "#ffffff"} />
+                      </TouchableOpacity>
 
-                          <TouchableOpacity
-                            onPress={() => onToggleLike && onToggleLike()}
-                            hitSlop={{ top: 15, bottom: 15, left: 10, right: 15 }}
-                            style={styles.heartBtn}
-                          >
-                            <Ionicons
-                              name={trackIsLiked ? "heart" : "heart-outline"}
-                              size={28}
-                              color={trackIsLiked ? "#FFCC00" : "#e5e5ea"}
-                            />
-                          </TouchableOpacity>
-                        </Animated.View>
-                      </View>
+                      {/* Dislike button */}
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => {
+                          try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+                          if (fetchNextTrack) fetchNextTrack();
+                        }}
+                        style={styles.yandexCircleBtn}
+                        accessibilityLabel="Не нравится"
+                      >
+                        <Ionicons name="heart-dislike-outline" size={20} color="rgba(255, 255, 255, 0.75)" />
+                      </TouchableOpacity>
+
+                      {/* Center Pill with Track Title (tap to open lyrics) */}
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={handleToggleLyrics}
+                        style={styles.yandexTrackPill}
+                        accessibilityLabel="Текст песни"
+                      >
+                        <Text style={styles.yandexTrackPillText} numberOfLines={1}>
+                          {displayTitle}
+                        </Text>
+                      </TouchableOpacity>
+
+                      {/* Like button */}
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => onToggleLike && onToggleLike()}
+                        style={styles.yandexCircleBtn}
+                        accessibilityLabel="Нравится"
+                      >
+                        <Ionicons
+                          name={trackIsLiked ? "heart" : "heart-outline"}
+                          size={22}
+                          color={trackIsLiked ? "#FFCC00" : "#ffffff"}
+                        />
+                      </TouchableOpacity>
+
+                      {/* Menu options button */}
+                      <MenuView
+                        title={displayTitle}
+                        onPressAction={handleMenuAction}
+                        actions={menuActions}
+                        shouldOpenOnLongPress={false}
+                      >
+                        <View style={styles.yandexCircleBtn} accessibilityLabel="Опции">
+                          <Ionicons name="ellipsis-horizontal" size={20} color="#ffffff" />
+                        </View>
+                      </MenuView>
                     </Animated.View>
 
-                    {/* Spacer view covering the entire empty space between trackInfo and progress bar */}
+                    {/* Spacer view covering the space between track bar and controls */}
                     <View style={{ flex: 1, width: '100%', backgroundColor: 'transparent' }} />
                   </Animated.View>
                 </GestureDetector>
@@ -1040,6 +1063,15 @@ const FullPlayerModal = ({
                 onToggleQueue={toggleQueue}
                 onToggleLyrics={handleToggleLyrics}
               />
+
+              {/* Iconic Yandex Music AI quote */}
+              {!isEffectivelyCompact && <WaveAIQuote />}
+
+              {/* Version badge in corner as in screenshot */}
+              <View style={styles.yandexVersionBadge} pointerEvents="none">
+                <Text style={styles.yandexVersionText}>5.121.2</Text>
+              </View>
+
               <GestureDetector gesture={bottomSwipeGesture}>
                 <View
                   style={{

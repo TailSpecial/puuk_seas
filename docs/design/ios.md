@@ -9,9 +9,11 @@
 | Задача | Где смотреть |
 |---|---|
 | Вкладки, акцент навигации, связь с раскрытием плеера | `navigation/MainTabs.js` |
-| Раскрытие плеера, жест закрытия, получение цвета | `components/FullPlayerModal.js` |
+| Раскрытие плеера, жест закрытия, аура «Моей волны» | `components/FullPlayerModal.js` |
+| Живая анимированная аура плеера | `components/fullplayer/WaveAuraBackground.js` |
+| AI-цитаты и бейджи алгоритмов | `components/fullplayer/WaveAIQuote.js` |
 | Элементы управления и press feedback | `components/fullplayer/PlayerControls.js` |
-| Стили полного плеера | `components/fullplayer/playerStyles.js` |
+| Стили полного плеера (включая стиль «Моей волны») | `components/fullplayer/playerStyles.js` |
 | Blur и маски | `components/fullplayer/BlurOverlays.js` |
 | Очередь | `components/fullplayer/QueuePanel.js` |
 | Тексты и движение строк | `components/fullplayer/lyrics/AppleLyricsView.js`, `AnimatedLyricLine.js` |

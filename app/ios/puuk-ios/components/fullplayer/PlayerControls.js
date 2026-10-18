@@ -228,8 +228,8 @@ const PlayerControls = ({
                   <View style={isEffectivelyCompact ? styles.playPauseCircleCompact : styles.playPauseCircle}>
                     <Ionicons
                       name={renderedPlayIcon}
-                      size={isEffectivelyCompact ? 22 : 30}
-                      color="#121214"
+                      size={isEffectivelyCompact ? 22 : 32}
+                      color="#ffffff"
                       style={{ marginLeft: renderedPlayIcon === 'play' ? 3 : 0 }}
                     />
                   </View>
@@ -256,7 +256,7 @@ const PlayerControls = ({
             <Animated.View layout={LinearTransition.springify()} style={isEffectivelyCompact ? styles.compactRightControls : styles.bottomControls}>
               <Animated.View layout={LinearTransition.springify()}>
                 <TouchableOpacity onPress={onToggleLyrics} style={styles.compactBtn}>
-                  <Ionicons name={isLyricsView ? "text" : "text-outline"} size={isEffectivelyCompact ? 26 : 26} color={isLyricsView ? "#6C3AED" : "#e5e5ea"} />
+                  <Ionicons name={isLyricsView ? "text" : "text-outline"} size={isEffectivelyCompact ? 26 : 26} color={isLyricsView ? "#FFCC00" : "rgba(255, 255, 255, 0.7)"} />
                 </TouchableOpacity>
               </Animated.View>
 
@@ -267,7 +267,7 @@ const PlayerControls = ({
                   entering={FadeIn.duration(300)}
                 >
                   <TouchableOpacity onPress={onToggleQueue} style={styles.compactBtn}>
-                    <Ionicons name="list" size={26} color={isQueueVisible ? "#ff2d55" : "#e5e5ea"} />
+                    <Ionicons name="list" size={26} color={isQueueVisible ? "#FFCC00" : "rgba(255, 255, 255, 0.7)"} />
                   </TouchableOpacity>
                 </Animated.View>
               )}
