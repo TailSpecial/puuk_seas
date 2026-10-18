@@ -88,7 +88,7 @@ const WaveGradientBar = ({ index, isActive, accentColor }) => {
 
 const WaveVisualizer = ({ isActive, accentColor }) => (
   <View style={styles.waveVisualizerContainer}>
-    {Array.from({ length: 14 }).map((_, i) => (
+    {Array.from({ length: 8 }).map((_, i) => (
       <WaveGradientBar key={i} index={i} isActive={isActive} accentColor={accentColor} />
     ))}
   </View>
@@ -448,6 +448,27 @@ export default function HomeScreen({
     if (onStartWave) onStartWave();
   }, [onStartWave]);
 
+  const quickAccessItems = useMemo(() => {
+    const items = [];
+    playlists.forEach(pl => {
+      items.push({
+        id: `pl-${pl.id}`,
+        title: pl.name,
+        coverArt: pl.coverArt,
+        onPress: () => navigation.navigate('Playlist', { playlistId: pl.id, playlistName: pl.name }),
+      });
+    });
+    albums.forEach(al => {
+      items.push({
+        id: `al-${al.id}`,
+        title: al.title,
+        coverArt: al.coverArt,
+        onPress: () => navigation.navigate('Album', { albumId: al.id, albumTitle: al.title, coverArt: al.coverArt }),
+      });
+    });
+    return items;
+  }, [playlists, albums, navigation]);
+
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener('PUUK_SCROLL_TO_TOP_HOME', () => {
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
@@ -467,11 +488,34 @@ export default function HomeScreen({
         onScroll={handleScroll}
         scrollEventThrottle={32}
       >
+        {/* ─── Spotify Category Chips ─── */}
+        <View style={styles.topChipsRow}>
+          {['Все', 'Музыка', 'Подкасты'].map((chip, idx) => (
+            <TouchableOpacity
+              key={chip}
+              activeOpacity={0.8}
+              style={[
+                styles.topChip,
+                idx === 0 && { backgroundColor: accentColor || '#FFCC00' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.topChipText,
+                  idx === 0 && { color: '#121214', fontWeight: '700' },
+                ]}
+              >
+                {chip}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         {/* ─── Yandex Music «Моя волна» (My Wave) Card ─── */}
         <Animated.View entering={FadeInDown.duration(600).springify()}>
           <View style={styles.waveCardOuter}>
             <LinearGradient
-              colors={['#1F0A38', '#420E4E', '#6B1B36', '#1E0E29']}
+              colors={['#2A0845', '#581A8C', '#320B58', '#16052B']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.waveGradientBg}
@@ -498,6 +542,7 @@ export default function HomeScreen({
 
               {/* Center Play Button with signature Yandex styling */}
               <View style={styles.waveCenterSection}>
+                <View style={[styles.wavePlayBtnHalo, isWaveActive && styles.wavePlayBtnHaloActive]} />
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={handleStartWave}
@@ -508,7 +553,7 @@ export default function HomeScreen({
                 >
                   <Ionicons
                     name={isWaveActive ? "pause" : "play"}
-                    size={30}
+                    size={32}
                     color="#121214"
                     style={{ marginLeft: isWaveActive ? 0 : 3 }}
                   />
@@ -555,8 +600,50 @@ export default function HomeScreen({
           </View>
         </Animated.View>
 
-        {/* ─── Section: Playlists / Quick Access ─── */}
-        <Animated.View entering={FadeInDown.delay(100).duration(500)}>
+        {/* ─── Spotify 2-Column Quick Access Grid ─── */}
+        <Animated.View entering={FadeInDown.delay(80).duration(500)}>
+          <View style={styles.quickGridContainer}>
+            {/* Favorites Hero Tile */}
+            <TouchableOpacity
+              activeOpacity={0.7}
+              style={styles.quickGridTile}
+              onPress={() =>
+                navigation.navigate('Playlist', {
+                  playlistId: 'favorites',
+                  playlistName: language === 'ru' ? 'Мне нравится' : 'Favorites',
+                })
+              }
+            >
+              <LinearGradient
+                colors={['#50155A', '#801A45']}
+                style={styles.quickGridCover}
+              >
+                <Ionicons name="heart" size={20} color="#FFCC00" />
+              </LinearGradient>
+              <Text style={styles.quickGridText} numberOfLines={2}>
+                {language === 'ru' ? 'Мне нравится' : 'Favorites'}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Quick access tiles from user's music */}
+            {quickAccessItems.slice(0, 5).map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                activeOpacity={0.7}
+                style={styles.quickGridTile}
+                onPress={item.onPress}
+              >
+                <CoverImage source={item.coverArt} style={styles.quickGridCover} />
+                <Text style={styles.quickGridText} numberOfLines={2}>
+                  {item.title}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Animated.View>
+
+        {/* ─── Section: Playlists ─── */}
+        <Animated.View entering={FadeInDown.delay(120).duration(500)}>
           <SectionHeader
             title={language === 'ru' ? 'Плейлисты' : 'Playlists'}
             onPress={handleCreatePlaylist}
@@ -934,5 +1021,66 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  topChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 16,
+    gap: 8,
+  },
+  topChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  topChipText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  quickGridContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 20,
+    justifyContent: 'space-between',
+    marginBottom: 20,
+    rowGap: 8,
+  },
+  quickGridTile: {
+    width: '48.5%',
+    height: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  quickGridCover: {
+    width: 54,
+    height: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#222226',
+  },
+  quickGridText: {
+    flex: 1,
+    paddingHorizontal: 8,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ffffff',
+    lineHeight: 15,
+  },
+  wavePlayBtnHalo: {
+    position: 'absolute',
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    backgroundColor: 'rgba(255, 204, 0, 0.15)',
+  },
+  wavePlayBtnHaloActive: {
+    backgroundColor: 'rgba(255, 204, 0, 0.28)',
   },
 });

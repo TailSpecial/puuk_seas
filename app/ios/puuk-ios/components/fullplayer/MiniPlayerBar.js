@@ -32,6 +32,8 @@ const MiniPlayerBar = ({
   insets,
   expandProgress,
   hideMediaInfo = false,
+  currentTime = 0,
+  duration = 0,
 }) => {
   const styles = propStyles || defaultStyles;
   const title = displayTitle || currentTrack?.title || 'Puuk Music';
@@ -136,6 +138,21 @@ const MiniPlayerBar = ({
           <Ionicons name="play-skip-forward" size={20} color="#ffffff" />
         </TouchableOpacity>
       </Animated.View>
+
+      {/* Slim Spotify-style progress bar at the bottom */}
+      {duration > 0 && (
+        <View style={styles.miniProgressBarTrack}>
+          <View
+            style={[
+              styles.miniProgressBarFill,
+              {
+                width: `${Math.min(100, Math.max(0, (currentTime / duration) * 100))}%`,
+                backgroundColor: accentColor || '#FFCC00',
+              },
+            ]}
+          />
+        </View>
+      )}
     </Animated.View>
   );
 

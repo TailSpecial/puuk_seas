@@ -28,62 +28,9 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
     return () => sub.remove();
   }, []);
 
-  // Плавный интерполированный прогресс (0..1)
-  const [displayProgress, setDisplayProgress] = useState(() => {
-    if (!duration || duration <= 0) return 0;
-    return Math.max(0, Math.min(1, currentTime / duration));
-  });
-
-  const playheadRef = useRef({
-    time: currentTime,
-    ts: Date.now(),
-    isPlaying,
-    duration,
-  });
-
-  // Синхронизация при приходе дискретных тиков времени от нативного плеера
-  useEffect(() => {
-    playheadRef.current = {
-      time: currentTime,
-      ts: Date.now(),
-      isPlaying,
-      duration,
-    };
-  }, [currentTime, isPlaying, duration]);
-
-  // Непрерывная 60fps интерполяция прогресса между дискретными тиками expo-audio (только при активном экране)
-  useEffect(() => {
-    let animId;
-
-    const tick = () => {
-      const { time, ts, isPlaying: playing, duration: dur } = playheadRef.current;
-      if (dur > 0) {
-        if (playing) {
-          const deltaSec = (Date.now() - ts) / 1000;
-          const current = Math.min(dur, Math.max(0, time + deltaSec));
-          setDisplayProgress(current / dur);
-        } else {
-          setDisplayProgress(Math.min(1, Math.max(0, time / dur)));
-        }
-      } else {
-        setDisplayProgress(0);
-      }
-
-      if (playing && isAppActive) {
-        animId = requestAnimationFrame(tick);
-      }
-    };
-
-    if (isPlaying && duration > 0 && isAppActive) {
-      animId = requestAnimationFrame(tick);
-    } else {
-      tick();
-    }
-
-    return () => {
-      if (animId) cancelAnimationFrame(animId);
-    };
-  }, [isPlaying, duration, isAppActive]);
+  // Плавный расчет прогресса напрямую из currentTime без тяжелого 60fps JS-цикла
+  const displayProgress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
+  const yBottom = CORNER_RADIUS + SVG_PAD_TOP;
 
   const totalLength = useMemo(() => {
     return getBoundaryTotalLength(width, CORNER_RADIUS);
@@ -93,11 +40,9 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
     return getBoundaryPathD(width, CORNER_RADIUS, SVG_PAD_TOP);
   }, [width]);
 
-  const dashOffset = useMemo(() => {
-    return totalLength * (1 - displayProgress);
-  }, [totalLength, displayProgress]);
+  const dashOffset = totalLength * (1 - displayProgress);
 
-  const yBottom = CORNER_RADIUS + SVG_PAD_TOP;
+  if (!isPlaying && displayProgress <= 0) return null;
 
   return (
     <View style={styles.container} pointerEvents="none">
@@ -109,16 +54,6 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
         pointerEvents="none"
       >
         <Defs>
-          {/* Физический фильтр размытия по Гауссу для широкого атмосферного свечения */}
-          <Filter id="ambientBlur" x="-30%" y="-30%" width="160%" height="160%">
-            <FeGaussianBlur stdDeviation="12" />
-          </Filter>
-
-          {/* Фильтр размытия средней дальности для мягкого ореола */}
-          <Filter id="midBlur" x="-30%" y="-30%" width="160%" height="160%">
-            <FeGaussianBlur stdDeviation="5" />
-          </Filter>
-
           {/* Сверхширокое высокое рассеянное свечение вверх */}
           <LinearGradient
             id="neonTallAmbientDiffuse"
@@ -173,28 +108,26 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
           strokeWidth={1}
         />
 
-        {/* СЛОЙ 1: Высокое атмосферное рассеянное свечение с истинным Gaussian Blur (яркий градиент вверх) */}
+        {/* СЛОЙ 1: Высокое атмосферное рассеянное свечение */}
         {displayProgress > 0 ? (
           <Path
             d={pathD}
             fill="none"
             stroke="url(#neonTallAmbientDiffuse)"
-            strokeWidth={30}
-            filter="url(#ambientBlur)"
+            strokeWidth={16}
             strokeDasharray={`${totalLength} ${totalLength}`}
             strokeDashoffset={dashOffset}
             strokeLinecap="round"
           />
         ) : null}
 
-        {/* СЛОЙ 2: Мягкий неоновый ореол средней дальности с Gaussian Blur (яркий насыщенный свет) */}
+        {/* СЛОЙ 2: Мягкий неоновый ореол средней дальности */}
         {displayProgress > 0 ? (
           <Path
             d={pathD}
             fill="none"
             stroke="url(#neonMidHalo)"
-            strokeWidth={14}
-            filter="url(#midBlur)"
+            strokeWidth={8}
             strokeDasharray={`${totalLength} ${totalLength}`}
             strokeDashoffset={dashOffset}
             strokeLinecap="round"

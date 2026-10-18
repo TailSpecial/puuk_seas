@@ -511,7 +511,9 @@ function AppContent() {
           bottomBarHeight={bottomBarHeight}
           insets={insets}
           expandProgress={expandProgress}
-          hideMediaInfo={true}
+          hideMediaInfo={false}
+          currentTime={status.currentTime}
+          duration={status.duration}
         />
       </Animated.View>
 

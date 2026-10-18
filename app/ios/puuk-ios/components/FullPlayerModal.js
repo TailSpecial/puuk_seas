@@ -806,9 +806,11 @@ const FullPlayerModal = ({
           <Animated.View style={[StyleSheet.absoluteFill, animatedBgStyle]} />
 
           {/* Glowing fluid aurora wave background */}
-          <Animated.View style={[StyleSheet.absoluteFill, ambientCoverAnimatedStyle]} pointerEvents="none">
-            <WaveAuraBackground isPlaying={isPlaying} accentColor="#FFCC00" />
-          </Animated.View>
+          {isPlayerVisible && (
+            <Animated.View style={[StyleSheet.absoluteFill, ambientCoverAnimatedStyle]} pointerEvents="none">
+              <WaveAuraBackground isPlaying={isPlaying} accentColor="#FFCC00" />
+            </Animated.View>
+          )}
 
           <AppleLyricsView
             isLyricsView={isLyricsView}
@@ -1065,7 +1067,7 @@ const FullPlayerModal = ({
               />
 
               {/* Iconic Yandex Music AI quote */}
-              {!isEffectivelyCompact && <WaveAIQuote />}
+              {!isEffectivelyCompact && isPlayerVisible && <WaveAIQuote />}
 
               {/* Version badge in corner as in screenshot */}
               <View style={styles.yandexVersionBadge} pointerEvents="none">
