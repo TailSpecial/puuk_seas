@@ -1,9 +1,5 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-} from 'react-native';
+import { View, Text, TouchableOpacity, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   useAnimatedStyle,
@@ -11,8 +7,10 @@ import Animated, {
   Extrapolation,
 } from 'react-native-reanimated';
 import { GestureDetector } from 'react-native-gesture-handler';
-import CoverImage from '../CoverImage';
+import MiniPlayerTrackCard from './MiniPlayerTrackCard';
 import defaultStyles from './playerStyles';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const MiniPlayerBar = ({
   styles: propStyles,
@@ -23,21 +21,60 @@ const MiniPlayerBar = ({
   handleExpand,
   togglePlayPause,
   fetchNextTrack,
-  onToggleLike,
-  isLiked = false,
-  accentColor = '#FFCC00',
+  nextTrack,
+  previousTrack,
+  trackSwipeX,
   miniPlayerAnimatedStyle,
   panGesture,
   bottomBarHeight,
   insets,
   expandProgress,
-  hideMediaInfo = false,
-  currentTime = 0,
-  duration = 0,
+  onToggleLike,
+  isLiked,
 }) => {
   const styles = propStyles || defaultStyles;
   const title = displayTitle || currentTrack?.title || 'Puuk Music';
   const artist = currentTrack?.artist || 'Select a track to start';
+  const trackIsLiked =
+    isLiked !== undefined ? isLiked : !!currentTrack?.is_liked;
+
+  // От левого края экрана (0px) до блока кнопок справа (~100px)
+  const trackWidth = SCREEN_WIDTH - 100;
+  const slideDistance = trackWidth + 24;
+
+  // Моментальное скрытие при старте разворачивания, чтобы не было кроссфейда с FullPlayerModal
+  const trackMediaVisibilityStyle = useAnimatedStyle(() => {
+    if (!expandProgress) return {};
+    const isExpandedOrExpanding = expandProgress.value > 0.005;
+    return {
+      opacity: isExpandedOrExpanding ? 0 : 1,
+    };
+  });
+
+  const currentTrackAnimatedStyle = useAnimatedStyle(() => {
+    const swipeX = trackSwipeX ? trackSwipeX.value : 0;
+    return {
+      transform: [{ translateX: swipeX }],
+    };
+  });
+
+  const nextTrackAnimatedStyle = useAnimatedStyle(() => {
+    if (!nextTrack || !trackSwipeX) return { display: 'none' };
+    const swipeX = trackSwipeX.value;
+    return {
+      transform: [{ translateX: slideDistance + swipeX }],
+      display: 'flex',
+    };
+  });
+
+  const prevTrackAnimatedStyle = useAnimatedStyle(() => {
+    if (!previousTrack || !trackSwipeX) return { display: 'none' };
+    const swipeX = trackSwipeX.value;
+    return {
+      transform: [{ translateX: -slideDistance + swipeX }],
+      display: 'flex',
+    };
+  });
 
   const miniButtonsAnimatedStyle = useAnimatedStyle(() => {
     if (!expandProgress) return {};
@@ -45,13 +82,13 @@ const MiniPlayerBar = ({
       expandProgress.value,
       [0, 0.2],
       [1, 0],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     const translateX = interpolate(
       expandProgress.value,
       [0, 0.2],
       [0, 20],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     return {
       opacity,
@@ -63,108 +100,106 @@ const MiniPlayerBar = ({
     <Animated.View
       style={[
         styles.miniPlayerContainer,
-        bottomBarHeight ? { height: bottomBarHeight, paddingBottom: insets?.bottom || 0 } : null,
-        hideMediaInfo ? { backgroundColor: 'transparent' } : null,
+        { paddingLeft: 0 },
+        bottomBarHeight
+          ? { height: bottomBarHeight, paddingBottom: insets?.bottom || 0 }
+          : null,
         miniPlayerAnimatedStyle,
       ]}
       pointerEvents={isPlayerVisible ? 'none' : 'auto'}
     >
       <TouchableOpacity
-        style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+        style={{ flex: 1, height: 44, overflow: 'hidden' }}
         onPress={handleExpand}
         activeOpacity={0.85}
       >
-        {!hideMediaInfo ? (
-          <>
-            <CoverImage source={currentTrack?.coverArt} style={styles.miniPlayerImage} />
-            <View style={styles.miniPlayerInfo}>
-              <Text style={styles.miniPlayerTitle} numberOfLines={1}>{title}</Text>
-              <Text style={styles.miniPlayerArtist} numberOfLines={1}>{artist}</Text>
-            </View>
-          </>
-        ) : (
-          <>
-            <View style={[styles.miniPlayerImage, { backgroundColor: 'transparent' }]} />
-            <View style={styles.miniPlayerInfo} />
-          </>
-        )}
+        <Animated.View
+          style={[{ flex: 1, height: 44 }, trackMediaVisibilityStyle]}
+        >
+          {/* Подготовленный предыдущий трек слева */}
+          <MiniPlayerTrackCard
+            track={previousTrack}
+            title={previousTrack?.title}
+            artist={previousTrack?.artist}
+            width={trackWidth}
+            style={prevTrackAnimatedStyle}
+            styles={styles}
+          />
+
+          {/* Текущий трек по центру */}
+          <MiniPlayerTrackCard
+            track={currentTrack}
+            title={title}
+            artist={artist}
+            width={trackWidth}
+            style={currentTrackAnimatedStyle}
+            styles={styles}
+          />
+
+          {/* Подготовленный следующий трек справа */}
+          <MiniPlayerTrackCard
+            track={nextTrack}
+            title={nextTrack?.title}
+            artist={nextTrack?.artist}
+            width={trackWidth}
+            style={nextTrackAnimatedStyle}
+            styles={styles}
+          />
+        </Animated.View>
       </TouchableOpacity>
 
-      <Animated.View style={[{ flexDirection: 'row', alignItems: 'center' }, miniButtonsAnimatedStyle]}>
-        {onToggleLike && (
-          <TouchableOpacity
-            style={styles.miniPlayerHeartBtn || styles.miniPlayerButton}
-            onPress={(e) => {
-              e.stopPropagation();
-              onToggleLike();
-            }}
-            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
-            activeOpacity={0.7}
-          >
-            <Ionicons
-              name={isLiked ? "heart" : "heart-outline"}
-              size={22}
-              color={isLiked ? (accentColor || '#FFCC00') : "rgba(255, 255, 255, 0.7)"}
-            />
-          </TouchableOpacity>
-        )}
-
+      <Animated.View
+        style={[
+          {
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: 'transparent',
+            zIndex: 10,
+          },
+          miniButtonsAnimatedStyle,
+        ]}
+      >
         <TouchableOpacity
-          style={styles.miniPlayerPlayBtn || styles.miniPlayerButton}
+          testID="mini-like-button"
+          style={styles.miniPlayerButton}
+          onPress={(e) => {
+            e.stopPropagation();
+            onToggleLike && onToggleLike();
+          }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={trackIsLiked ? 'heart' : 'heart-outline'}
+            size={24}
+            color={trackIsLiked ? '#ff2d55' : '#ffffff'}
+          />
+        </TouchableOpacity>
+        <TouchableOpacity
+          testID="mini-play-button"
+          style={styles.miniPlayerButton}
           onPress={(e) => {
             e.stopPropagation();
             togglePlayPause();
           }}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={isPlaying ? "pause" : "play"}
-            size={20}
-            color="#121214"
-            style={{ marginLeft: isPlaying ? 0 : 2 }}
-          />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.miniPlayerButton}
-          onPress={(e) => {
-            e.stopPropagation();
-            fetchNextTrack();
-          }}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           activeOpacity={0.7}
         >
-          <Ionicons name="play-skip-forward" size={20} color="#ffffff" />
+          <Ionicons
+            name={isPlaying ? 'pause' : 'play'}
+            size={26}
+            color="#ffffff"
+          />
         </TouchableOpacity>
       </Animated.View>
-
-      {/* Slim Spotify-style progress bar at the bottom */}
-      {duration > 0 && (
-        <View style={styles.miniProgressBarTrack}>
-          <View
-            style={[
-              styles.miniProgressBarFill,
-              {
-                width: `${Math.min(100, Math.max(0, (currentTime / duration) * 100))}%`,
-                backgroundColor: accentColor || '#FFCC00',
-              },
-            ]}
-          />
-        </View>
-      )}
     </Animated.View>
   );
 
   if (panGesture) {
-    return (
-      <GestureDetector gesture={panGesture}>
-        {content}
-      </GestureDetector>
-    );
+    return <GestureDetector gesture={panGesture}>{content}</GestureDetector>;
   }
 
   return content;
 };
 
-export default MiniPlayerBar;
+export default React.memo(MiniPlayerBar);

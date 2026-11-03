@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
   View,
@@ -7,8 +14,15 @@ import {
   ActivityIndicator,
   DeviceEventEmitter,
 } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
-import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+  initialWindowMetrics,
+} from 'react-native-safe-area-context';
+import {
+  NavigationContainer,
+  useNavigationContainerRef,
+} from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import Animated, {
   useSharedValue,
@@ -20,22 +34,41 @@ import Animated, {
   Extrapolation,
   Easing,
 } from 'react-native-reanimated';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
 
 import FullPlayerModal from './components/FullPlayerModal';
 import MiniPlayerBar from './components/fullplayer/MiniPlayerBar';
+import { PLAYER_BACKGROUND_COLOR } from './components/fullplayer/playerBackground';
 import GlowTrackBoundary from './components/fullplayer/GlowTrackBoundary';
-import AddToPlaylistModal from './components/AddToPlaylistModal';
-import TrackContextMenuModal from './components/TrackContextMenuModal';
-import LoginModal from './components/LoginModal';
+import AppAuthGate from './features/auth/AppAuthGate';
+import AddToPlaylistModal from './features/playlists/AddToPlaylistModal';
+import TrackContextMenuModal from './shared/components/TrackContextMenuModal';
+import LoginModal from './features/auth/LoginModal';
 import RootNavigator from './navigation/RootNavigator';
 import usePlayerController from './hooks/usePlayerController';
-import useTracksPagination from './hooks/useTracksPagination';
-import { authFetch, checkAuth, addAuthListener, SERVER_URL, setServerUrl } from './utils/api';
-import { loadSettings, getSavedLastTrack, setSavedLastTrack, getSettings, addSettingsListener } from './utils/settings';
+import useTracksPagination from './features/catalog/hooks/useTracksPagination';
+import {
+  checkAuth,
+  addAuthListener,
+  SERVER_URL,
+  setServerUrl,
+} from './shared/api/api';
+import {
+  loadSettings,
+  getSavedLastTrack,
+  setSavedLastTrack,
+  getSettings,
+  addSettingsListener,
+} from './shared/storage/settings';
+import { getTrackId, areTrackIdsEqual } from './shared/domain/trackAdapter';
 import defaultAudioCache from './utils/audioCache';
+import useSavedCreditsSync from './hooks/useSavedCreditsSync';
 
-const { height } = Dimensions.get('window');
+const { width, height } = Dimensions.get('window');
 
 function AppContent() {
   const insets = useSafeAreaInsets();
@@ -44,7 +77,9 @@ function AppContent() {
   const [currentUser, setCurrentUser] = useState(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [isAuthModalVisible, setIsAuthModalVisible] = useState(false);
-  const [accentColor, setAccentColor] = useState(() => getSettings().accentColor || '#FFCC00');
+  const [accentColor, setAccentColor] = useState(
+    () => getSettings().accentColor || '#FFDAB9',
+  );
 
   useEffect(() => {
     const unsub = addSettingsListener((s) => {
@@ -72,6 +107,9 @@ function AppContent() {
     playerExpandToken,
     requestExpandPlayer,
     upNextQueue,
+    history,
+    previousTrack: controllerPrevTrack,
+    nextTrack: controllerNextTrack,
     playPreviousTrack,
     fetchNextTrack,
     togglePlayPause,
@@ -80,6 +118,11 @@ function AppContent() {
     handleToggleLike,
     startWave,
     dismissPlayer,
+    seekTo,
+    currentPlayback,
+    nextPlayback,
+    retryCurrent,
+    onRetry,
     networkStatus,
     nextTrackStatus,
     networkError,
@@ -104,25 +147,76 @@ function AppContent() {
   setTracksRef.current = setTracks;
 
   useEffect(() => {
-    const subUpdated = DeviceEventEmitter.addListener('PUUK_TRACK_UPDATED', (updated) => {
-      setTracks((prev) =>
-        prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
-      );
-      if (currentTrack && currentTrack.id === updated.id) {
-        setCurrentTrack((prev) => (prev ? { ...prev, ...updated } : prev));
-      }
-    });
-    const subDeleted = DeviceEventEmitter.addListener('PUUK_TRACK_DELETED', ({ id }) => {
-      setTracks((prev) => prev.filter((t) => t.id !== id));
-    });
+    const subUpdated = DeviceEventEmitter.addListener(
+      'PUUK_TRACK_UPDATED',
+      (updated) => {
+        if (getTrackId(updated) === null) return;
+        setTracks((prev) =>
+          prev.map((t) =>
+            areTrackIdsEqual(t, updated) ? { ...t, ...updated } : t,
+          ),
+        );
+        if (areTrackIdsEqual(currentTrack, updated)) {
+          setCurrentTrack((prev) => (prev ? { ...prev, ...updated } : prev));
+        }
+      },
+    );
+    const subDeleted = DeviceEventEmitter.addListener(
+      'PUUK_TRACK_DELETED',
+      (payload) => {
+        const deletedId = getTrackId(payload);
+        if (deletedId === null) return;
+        setTracks((prev) =>
+          prev.filter((t) => !areTrackIdsEqual(t, deletedId)),
+        );
+      },
+    );
     return () => {
       subUpdated.remove();
       subDeleted.remove();
     };
   }, [currentTrack, setCurrentTrack, setTracks]);
 
+  useSavedCreditsSync(currentTrack, currentUser);
+
   const activeTrack = currentTrack;
   const displayTitle = activeTrack?.title || 'Puuk Music';
+
+  const nextTrack = useMemo(() => {
+    if (controllerNextTrack) return controllerNextTrack;
+    if (!activeTrack || !tracks || tracks.length === 0) return null;
+    const idx = tracks.findIndex((t) => areTrackIdsEqual(t, activeTrack));
+    if (idx >= 0 && idx < tracks.length - 1) return tracks[idx + 1];
+    return null;
+  }, [controllerNextTrack, activeTrack, tracks]);
+
+  const previousTrack = useMemo(() => {
+    if (controllerPrevTrack) return controllerPrevTrack;
+    if (!activeTrack || !tracks || tracks.length === 0) return null;
+    const idx = tracks.findIndex((t) => areTrackIdsEqual(t, activeTrack));
+    if (idx > 0) return tracks[idx - 1];
+    return null;
+  }, [controllerPrevTrack, activeTrack, tracks]);
+
+  const trackWidth = width - 100;
+  const slideDistance = trackWidth + 24;
+
+  const trackSwipeX = useSharedValue(0);
+  const isSwipingTrack = useSharedValue(false);
+  const hasPrevTrack = useSharedValue(false);
+  const hasNextTrack = useSharedValue(false);
+
+  useEffect(() => {
+    hasPrevTrack.value = Boolean(previousTrack);
+  }, [previousTrack]);
+
+  useEffect(() => {
+    hasNextTrack.value = Boolean(nextTrack);
+  }, [nextTrack]);
+
+  useLayoutEffect(() => {
+    trackSwipeX.value = 0;
+  }, [activeTrack?.id]);
 
   // Геометрия подложки плеера и карточки главных экранов
   const bottomBarHeight = 64 + (insets.bottom || 34);
@@ -190,21 +284,27 @@ function AppContent() {
       expandProgress.value,
       [0, 1],
       [0, -cardTravel],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
-    const dragProg = Math.min(1, Math.max(0, dismissDragY.value / bottomBarHeight));
-    const effectiveDismiss = Math.min(1, Math.max(dismissProgress.value, dragProg));
+    const dragProg = Math.min(
+      1,
+      Math.max(0, dismissDragY.value / bottomBarHeight),
+    );
+    const effectiveDismiss = Math.min(
+      1,
+      Math.max(dismissProgress.value, dragProg),
+    );
     const bottom = interpolate(
       effectiveDismiss,
       [0, 1],
       [bottomBarHeight, 0],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     const borderRadius = interpolate(
       effectiveDismiss,
       [0, 1],
       [32, 0],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     return {
       bottom,
@@ -216,19 +316,25 @@ function AppContent() {
 
   // Анимация затухания светящейся границы при раскрытии плеера или скрытии мини-плеера
   const glowBoundaryAnimatedStyle = useAnimatedStyle(() => {
-    const dragProg = Math.min(1, Math.max(0, dismissDragY.value / bottomBarHeight));
-    const effectiveDismiss = Math.min(1, Math.max(dismissProgress.value, dragProg));
+    const dragProg = Math.min(
+      1,
+      Math.max(0, dismissDragY.value / bottomBarHeight),
+    );
+    const effectiveDismiss = Math.min(
+      1,
+      Math.max(dismissProgress.value, dragProg),
+    );
     const dismissOpacity = interpolate(
       effectiveDismiss,
       [0, 0.3],
       [1, 0],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     const expandOpacity = interpolate(
       expandProgress.value,
       [0, 0.15],
       [1, 0],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     return {
       opacity: dismissOpacity * expandOpacity,
@@ -241,13 +347,13 @@ function AppContent() {
       dismissProgress.value,
       [0, 1],
       [0, bottomBarHeight + 20],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     const opacity = interpolate(
       dismissProgress.value,
       [0, 0.7],
       [1, 0],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     return {
       transform: [{ translateY: dismissTranslateY + dismissDragY.value }],
@@ -264,15 +370,49 @@ function AppContent() {
     dismissPlayer();
   }, [triggerDismissHaptic, dismissPlayer]);
 
-  // Жест свайпа по мини-плееру: вверх — раскрыть, вниз — закрыть насовсем
+  const handleSwipeNextComplete = useCallback(() => {
+    isSwipingTrack.value = false;
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch {}
+    if (upNextQueue.length > 0) {
+      fetchNextTrack();
+    } else if (nextTrack) {
+      playTrack(nextTrack);
+    }
+  }, [
+    fetchNextTrack,
+    playTrack,
+    upNextQueue.length,
+    nextTrack,
+    isSwipingTrack,
+  ]);
+
+  const handleSwipePrevComplete = useCallback(() => {
+    isSwipingTrack.value = false;
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch {}
+    if (history && history.length > 0) {
+      playPreviousTrack({ force: true });
+    } else if (previousTrack) {
+      playTrack(previousTrack);
+    }
+  }, [playPreviousTrack, playTrack, history, previousTrack, isSwipingTrack]);
+
+  // Жесты мини-плеера: вертикальный управляет раскрытием, горизонтальный анимирует смену трека
   const miniPlayerSwipeGesture = useMemo(() => {
-    return Gesture.Pan()
+    const verticalGesture = Gesture.Pan()
       .activeOffsetY([-8, 8])
+      .failOffsetX([-20, 20])
       .onUpdate((event) => {
         'worklet';
         if (event.translationY < 0) {
           dismissDragY.value = 0;
-          const prog = Math.min(1, Math.max(0, -event.translationY / (height * 0.75)));
+          const prog = Math.min(
+            1,
+            Math.max(0, -event.translationY / (height * 0.75)),
+          );
           expandProgress.value = prog;
         } else {
           expandProgress.value = 0;
@@ -307,7 +447,76 @@ function AppContent() {
           });
         }
       });
-  }, [height, handleExpand, handleDismiss]);
+
+    const horizontalGesture = Gesture.Pan()
+      .activeOffsetX([-12, 12])
+      .failOffsetY([-20, 20])
+      .onStart(() => {
+        'worklet';
+        isSwipingTrack.value = true;
+      })
+      .onUpdate((event) => {
+        'worklet';
+        const dx = event.translationX;
+        if (dx > 0 && !hasPrevTrack.value) {
+          trackSwipeX.value = dx * 0.25;
+        } else if (dx < 0 && !hasNextTrack.value) {
+          trackSwipeX.value = dx * 0.25;
+        } else {
+          trackSwipeX.value = dx;
+        }
+      })
+      .onEnd((event) => {
+        'worklet';
+        const dx = event.translationX;
+        const vx = event.velocityX;
+        const threshold = slideDistance * 0.35;
+
+        if ((dx < -threshold || vx < -350) && hasNextTrack.value) {
+          trackSwipeX.value = withTiming(
+            -slideDistance,
+            { duration: 200, easing: Easing.bezier(0.25, 1, 0.5, 1) },
+            (finished) => {
+              'worklet';
+              if (finished) {
+                runOnJS(handleSwipeNextComplete)();
+              }
+            },
+          );
+        } else if ((dx > threshold || vx > 350) && hasPrevTrack.value) {
+          trackSwipeX.value = withTiming(
+            slideDistance,
+            { duration: 200, easing: Easing.bezier(0.25, 1, 0.5, 1) },
+            (finished) => {
+              'worklet';
+              if (finished) {
+                runOnJS(handleSwipePrevComplete)();
+              }
+            },
+          );
+        } else {
+          trackSwipeX.value = withSpring(
+            0,
+            { damping: 24, stiffness: 240 },
+            (finished) => {
+              'worklet';
+              if (finished) {
+                isSwipingTrack.value = false;
+              }
+            },
+          );
+        }
+      });
+
+    return Gesture.Race(verticalGesture, horizontalGesture);
+  }, [
+    height,
+    slideDistance,
+    handleExpand,
+    handleDismiss,
+    handleSwipeNextComplete,
+    handleSwipePrevComplete,
+  ]);
 
   const handleMiniPlayPause = useCallback(() => {
     if (!currentTrack) {
@@ -321,6 +530,59 @@ function AppContent() {
     }
   }, [currentTrack, tracks, playTrack, startWave, togglePlayPause]);
 
+  const handleOpenAuthModal = useCallback(() => {
+    setIsAuthModalVisible(true);
+  }, []);
+
+  const handleCloseAuthModal = useCallback(() => {
+    setIsAuthModalVisible(false);
+  }, []);
+
+  const handleLoginSuccess = useCallback((u) => {
+    setCurrentUser(u);
+  }, []);
+
+  const handleCloseManageModal = useCallback(() => {
+    setTrackToManage(null);
+  }, []);
+
+  const handleCloseAddModal = useCallback(() => {
+    setTrackToAdd(null);
+  }, []);
+
+  const handleSeekTo = useCallback(
+    (pos) => {
+      seekTo(pos);
+    },
+    [seekTo],
+  );
+
+  const handleAddToPlaylist = useCallback(
+    (track) => {
+      setTrackToAdd(track || activeTrack);
+    },
+    [activeTrack],
+  );
+
+  const handleEditTrack = useCallback(
+    (track) => {
+      navigationRef.navigate('TrackEdit', { track: track || activeTrack });
+    },
+    [activeTrack, navigationRef],
+  );
+
+  const handleArtistPress = useCallback(
+    (artistId) => {
+      if (!artistId) return;
+      setIsPlayerVisible(false);
+      navigationRef.navigate('ArtistDetail', { artistId });
+    },
+    [setIsPlayerVisible, navigationRef],
+  );
+
+  const handleToggleActiveLike = useCallback(() => {
+    handleToggleLike(activeTrack);
+  }, [handleToggleLike, activeTrack]);
 
   // Последовательная инициализация настроек и авторизации при старте приложения
   useEffect(() => {
@@ -370,37 +632,31 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (currentTrack && currentTrack.id) {
+    if (getTrackId(currentTrack) !== null) {
       setSavedLastTrack(currentTrack);
     }
   }, [currentTrack]);
 
   if (isAuthChecking) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
-        <StatusBar style="light" />
-        <ActivityIndicator size="large" color={accentColor} />
-      </View>
+      <AppAuthGate isChecking={isAuthChecking} currentUser={currentUser} />
     );
   }
 
   if (!currentUser) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#000' }}>
-        <StatusBar style="light" />
-        <LoginModal
-          visible
-          mandatory
-          onClose={() => {}}
-          currentUser={currentUser}
-          onLoginSuccess={(u) => setCurrentUser(u)}
-        />
-      </View>
+      <AppAuthGate
+        isChecking={isAuthChecking}
+        currentUser={currentUser}
+        onLoginSuccess={(u) => setCurrentUser(u)}
+      />
     );
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
+    <GestureHandlerRootView
+      style={{ flex: 1, backgroundColor: PLAYER_BACKGROUND_COLOR }}
+    >
       <StatusBar style="light" />
 
       {/* СЛОЙ 0 (ПОДЛОЖКА): Плеер на весь экран под карточкой */}
@@ -417,25 +673,32 @@ function AppContent() {
         fetchNextTrack={fetchNextTrack}
         playPreviousTrack={playPreviousTrack}
         isLoading={isLoading}
-        seekTo={(pos) => player.seekTo(pos)}
+        seekTo={handleSeekTo}
         upNextQueue={upNextQueue}
+        history={history}
+        previousTrack={previousTrack}
+        nextTrack={nextTrack}
         playTrack={playTrack}
-        onAddToPlaylist={(track) => setTrackToAdd(track || activeTrack)}
-        onEditTrack={(track) => {
-          navigationRef.navigate('TrackEdit', { track: track || activeTrack });
-        }}
-        onToggleLike={() => handleToggleLike(activeTrack)}
+        onAddToPlaylist={handleAddToPlaylist}
+        onEditTrack={handleEditTrack}
+        onToggleLike={handleToggleActiveLike}
         isLiked={!!activeTrack?.is_liked}
         expandProgress={expandProgress}
         bottomBarHeight={bottomBarHeight}
         insets={insets}
         dismissProgress={dismissProgress}
         dismissDragY={dismissDragY}
+        currentPlayback={currentPlayback}
+        nextPlayback={nextPlayback}
         networkStatus={networkStatus}
         nextTrackStatus={nextTrackStatus}
         networkError={networkError}
         isBufferingSlow={isBufferingSlow}
         onRetryPreload={retryPreload}
+        onRetryCurrent={retryCurrent}
+        onRetry={onRetry}
+        accentColor={accentColor}
+        onArtistPress={handleArtistPress}
       />
 
       {/* СЛОЙ 1 (ПЕРЕДНИЙ ПЛАН): Карточка приложения, поднимающаяся вверх при открытии плеера */}
@@ -461,7 +724,7 @@ function AppContent() {
             startWave={startWave}
             setTrackToManage={setTrackToManage}
             currentUser={currentUser}
-            onOpenAuthModal={() => setIsAuthModalVisible(true)}
+            onOpenAuthModal={handleOpenAuthModal}
             expandProgress={expandProgress}
             isPlayerVisible={isPlayerVisible}
             onExpand={handleExpand}
@@ -472,7 +735,6 @@ function AppContent() {
             hasMoreTracks={hasMoreTracks}
             isLoadingMoreTracks={isLoadingMoreTracks}
             onRefreshTracks={refreshTracks}
-            onToggleLike={() => handleToggleLike(activeTrack)}
           />
         </NavigationContainer>
 
@@ -481,7 +743,7 @@ function AppContent() {
           <GlowTrackBoundary
             currentTime={status.currentTime}
             duration={status.duration}
-            isPlaying={isPlaying}
+            isPlaying={isPlaying && !isPlayerVisible}
             accentColor={accentColor}
           />
         </Animated.View>
@@ -504,16 +766,15 @@ function AppContent() {
           handleExpand={handleExpand}
           togglePlayPause={handleMiniPlayPause}
           fetchNextTrack={fetchNextTrack}
-          onToggleLike={() => handleToggleLike(activeTrack)}
-          isLiked={!!activeTrack?.is_liked}
-          accentColor={accentColor}
+          nextTrack={nextTrack}
+          previousTrack={previousTrack}
+          trackSwipeX={trackSwipeX}
           panGesture={miniPlayerSwipeGesture}
           bottomBarHeight={bottomBarHeight}
           insets={insets}
           expandProgress={expandProgress}
-          hideMediaInfo={false}
-          currentTime={status.currentTime}
-          duration={status.duration}
+          onToggleLike={handleToggleActiveLike}
+          isLiked={!!activeTrack?.is_liked}
         />
       </Animated.View>
 
@@ -521,24 +782,22 @@ function AppContent() {
       <TrackContextMenuModal
         visible={!!trackToManage}
         track={trackToManage}
-        onClose={() => setTrackToManage(null)}
-        onAddToPlaylist={(track) => setTrackToAdd(track)}
-        onEditTrack={(track) => {
-          navigationRef.navigate('TrackEdit', { track });
-        }}
+        onClose={handleCloseManageModal}
+        onAddToPlaylist={setTrackToAdd}
+        onEditTrack={handleEditTrack}
       />
 
       <AddToPlaylistModal
         visible={!!trackToAdd}
         track={trackToAdd}
-        onClose={() => setTrackToAdd(null)}
+        onClose={handleCloseAddModal}
       />
 
       <LoginModal
         visible={isAuthModalVisible}
-        onClose={() => setIsAuthModalVisible(false)}
+        onClose={handleCloseAuthModal}
         currentUser={currentUser}
-        onLoginSuccess={(u) => setCurrentUser(u)}
+        onLoginSuccess={handleLoginSuccess}
       />
     </GestureHandlerRootView>
   );

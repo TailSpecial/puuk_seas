@@ -1,0 +1,1975 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Puuk Music">
+  <title>Puuk iOS — Liquid Glass Redesign</title>
+
+  <!-- React 18 & Babel CDN (pinned as per baoyu-design spec) -->
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+  <!-- Google Fonts: SF Pro / Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --accent: #FF8A65;
+      --accent-glow: rgba(255, 138, 101, 0.45);
+      --accent-secondary: #FF5722;
+      --bg-dark: #000000;
+      --bg-surface: #121214;
+      --bg-card: rgba(255, 255, 255, 0.05);
+      --glass-bg: rgba(28, 28, 32, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --glass-shine: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      --text-primary: rgba(255, 255, 255, 0.96);
+      --text-secondary: rgba(255, 255, 255, 0.65);
+      --text-tertiary: rgba(255, 255, 255, 0.38);
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 24px;
+      --radius-xl: 32px;
+      --radius-full: 9999px;
+      --blur-val: 28px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      background: #09090b;
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Plus Jakarta Sans", system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow-x: hidden;
+      padding: 20px;
+    }
+
+    /* Device frame wrap */
+    .viewport-container {
+      display: flex;
+      gap: 32px;
+      align-items: center;
+      justify-content: center;
+      max-width: 1200px;
+      width: 100%;
+    }
+
+    .phone-wrapper {
+      position: relative;
+      width: 393px;
+      height: 852px;
+      border-radius: 54px;
+      background: #000000;
+      box-shadow: 
+        0 0 0 12px #1c1c1e,
+        0 0 0 14px rgba(255, 255, 255, 0.15),
+        0 35px 80px rgba(0, 0, 0, 0.8),
+        0 15px 30px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+      flex-shrink: 0;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .phone-wrapper.fullscreen-mode {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      box-shadow: none;
+      z-index: 9999;
+    }
+
+    /* Dynamic Island */
+    .dynamic-island {
+      position: absolute;
+      top: 11px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 125px;
+      height: 35px;
+      background: #000000;
+      border-radius: 20px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+      transition: width 0.3s ease;
+    }
+
+    .island-lens {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #111;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .island-sensor {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #0a0a0a;
+    }
+
+    /* iOS Status Bar */
+    .status-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 52px;
+      padding: 14px 28px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 900;
+      pointer-events: none;
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+      color: #ffffff;
+    }
+
+    .status-bar-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Screen container */
+    .screen-container {
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-top: 52px;
+      padding-bottom: 150px;
+      background: #000000;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .screen-container::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* iOS Home Indicator */
+    .home-indicator {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 138px;
+      height: 5px;
+      background: rgba(255, 255, 255, 0.65);
+      border-radius: 3px;
+      z-index: 9000;
+      pointer-events: none;
+    }
+
+    /* Liquid Glass Dock / TabBar */
+    .bottom-tabbar {
+      position: absolute;
+      bottom: 24px;
+      left: 20px;
+      right: 20px;
+      height: 64px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(var(--blur-val)) saturate(190%);
+      -webkit-backdrop-filter: blur(var(--blur-val)) saturate(190%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shine), 0 10px 30px rgba(0, 0, 0, 0.45);
+      border-radius: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      padding: 0 10px;
+      z-index: 500;
+    }
+
+    .tab-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 6px 16px;
+      cursor: pointer;
+      color: var(--text-secondary);
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+    }
+
+    .tab-item.active {
+      color: var(--accent);
+    }
+
+    .tab-item.active .tab-icon {
+      transform: scale(1.12);
+      filter: drop-shadow(0 2px 8px var(--accent-glow));
+    }
+
+    .tab-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: -0.1px;
+    }
+
+    /* Floating Mini Player */
+    .mini-player-bar {
+      position: absolute;
+      bottom: 96px;
+      left: 14px;
+      right: 14px;
+      height: 60px;
+      background: rgba(22, 22, 26, 0.88);
+      backdrop-filter: blur(32px) saturate(200%);
+      -webkit-backdrop-filter: blur(32px) saturate(200%);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 
+        inset 0 1px 0 rgba(255, 255, 255, 0.25),
+        0 12px 36px rgba(0, 0, 0, 0.55);
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      padding: 0 12px 0 8px;
+      gap: 12px;
+      z-index: 450;
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .mini-player-bar:active {
+      transform: scale(0.98);
+    }
+
+    .mini-cover {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      object-fit: cover;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      flex-shrink: 0;
+    }
+
+    .mini-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .mini-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: -0.2px;
+    }
+
+    .mini-artist {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mini-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .mini-btn {
+      background: none;
+      border: none;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    .mini-btn:active {
+      transform: scale(0.85);
+    }
+
+    .mini-progress-track {
+      position: absolute;
+      bottom: 0;
+      left: 14px;
+      right: 14px;
+      height: 2.5px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .mini-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-secondary));
+      border-radius: 2px;
+      transition: width 0.1s linear;
+    }
+
+    /* Ambient Full Player Modal */
+    .full-player-modal {
+      position: absolute;
+      inset: 0;
+      background: #000;
+      z-index: 2000;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 56px 28px 40px;
+      transition: transform 0.45s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.3s ease;
+    }
+
+    .full-player-modal.closed {
+      transform: translateY(100%);
+      pointer-events: none;
+    }
+
+    .ambient-background {
+      position: absolute;
+      inset: -50px;
+      z-index: 1;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .ambient-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(80px);
+      opacity: 0.75;
+      animation: ambientBreathe 12s infinite alternate ease-in-out;
+    }
+
+    .ambient-orb-1 {
+      width: 420px;
+      height: 420px;
+      top: -80px;
+      left: -60px;
+      background: var(--track-color-primary, #6366F1);
+    }
+
+    .ambient-orb-2 {
+      width: 380px;
+      height: 380px;
+      bottom: 60px;
+      right: -80px;
+      background: var(--track-color-secondary, #EC4899);
+      animation-delay: -6s;
+    }
+
+    .ambient-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.85) 100%);
+      z-index: 2;
+    }
+
+    .player-content {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      justify-content: space-between;
+    }
+
+    .grabber-pill {
+      width: 40px;
+      height: 5px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.35);
+      margin: 0 auto 16px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .grabber-pill:hover {
+      background: rgba(255, 255, 255, 0.6);
+    }
+
+    .player-top-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      margin-bottom: 24px;
+    }
+
+    .player-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(16px);
+      padding: 4px 12px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: rgba(255, 255, 255, 0.85);
+      text-transform: uppercase;
+    }
+
+    /* Artwork with tilt & liquid glow */
+    .artwork-container {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1;
+      max-width: 337px;
+      margin: 0 auto 28px;
+      border-radius: 28px;
+      box-shadow: 
+        0 25px 60px rgba(0, 0, 0, 0.65),
+        0 10px 20px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s ease;
+    }
+
+    .artwork-container:active {
+      transform: scale(0.97);
+    }
+
+    .artwork-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .artwork-shine {
+      position: absolute;
+      inset: 0;
+      border-radius: 28px;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      pointer-events: none;
+    }
+
+    /* Track Metadata */
+    .track-meta {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .track-title {
+      font-size: 24px;
+      font-weight: 800;
+      color: #ffffff;
+      letter-spacing: -0.4px;
+      line-height: 1.2;
+      margin-bottom: 4px;
+    }
+
+    .artist-credit-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .artist-badge-link {
+      color: var(--text-secondary);
+      font-size: 15px;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      padding: 2px 6px;
+      margin-left: -6px;
+      border-radius: 8px;
+      transition: all 0.2s;
+    }
+
+    .artist-badge-link:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+
+    /* Progress Scrubber */
+    .scrubber-wrap {
+      width: 100%;
+      margin-bottom: 24px;
+    }
+
+    .scrubber-bar {
+      position: relative;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: height 0.15s ease;
+    }
+
+    .scrubber-bar:hover {
+      height: 10px;
+    }
+
+    .scrubber-fill {
+      height: 100%;
+      background: #ffffff;
+      border-radius: 4px;
+      position: relative;
+    }
+
+    .scrubber-thumb {
+      position: absolute;
+      right: -6px;
+      top: 50%;
+      transform: translateY(-50%) scale(0);
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      transition: transform 0.15s ease;
+    }
+
+    .scrubber-bar:hover .scrubber-thumb {
+      transform: translateY(-50%) scale(1);
+    }
+
+    .scrubber-times {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+      margin-top: 8px;
+      font-feature-settings: "tnum";
+    }
+
+    /* Big Transport Controls */
+    .transport-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      margin-bottom: 24px;
+    }
+
+    .control-btn {
+      background: none;
+      border: none;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s;
+    }
+
+    .control-btn:active {
+      transform: scale(0.85);
+    }
+
+    .control-btn-play {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background: #ffffff;
+      color: #000000;
+      box-shadow: 0 8px 24px rgba(255, 255, 255, 0.25);
+    }
+
+    .control-btn-play:active {
+      transform: scale(0.92);
+    }
+
+    /* Volume Slider */
+    .volume-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0 10px;
+      margin-bottom: 20px;
+      color: var(--text-secondary);
+    }
+
+    .volume-slider {
+      flex: 1;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 2px;
+      position: relative;
+      cursor: pointer;
+    }
+
+    .volume-fill {
+      width: 70%;
+      height: 100%;
+      background: rgba(255, 255, 255, 0.85);
+      border-radius: 2px;
+    }
+
+    /* Utility action row (Lyrics, AirPlay, Queue) */
+    .player-utilities {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      padding-top: 10px;
+    }
+
+    .utility-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-secondary);
+      border-radius: 50%;
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .utility-btn.active {
+      background: var(--accent);
+      color: #000;
+      border-color: var(--accent);
+      box-shadow: 0 0 16px var(--accent-glow);
+    }
+
+    /* Synced Lyrics Overlay View */
+    .lyrics-view {
+      position: absolute;
+      inset: 0;
+      padding: 60px 24px 100px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      z-index: 15;
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+
+    .lyrics-view::-webkit-scrollbar {
+      display: none;
+    }
+
+    .lyric-line {
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.35;
+      letter-spacing: -0.4px;
+      color: rgba(255, 255, 255, 0.3);
+      cursor: pointer;
+      transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      filter: blur(1.5px);
+      transform-origin: left center;
+    }
+
+    .lyric-line.active {
+      color: #ffffff;
+      filter: blur(0);
+      transform: scale(1.08);
+      text-shadow: 0 2px 16px rgba(255, 255, 255, 0.4);
+    }
+
+    .lyric-line:hover {
+      color: rgba(255, 255, 255, 0.75);
+      filter: blur(0);
+    }
+
+    /* Queue Bottom Sheet */
+    .queue-sheet {
+      position: absolute;
+      inset: 60px 0 0;
+      background: rgba(18, 18, 22, 0.94);
+      backdrop-filter: blur(40px) saturate(180%);
+      -webkit-backdrop-filter: blur(40px) saturate(180%);
+      border-radius: 36px 36px 0 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.15);
+      z-index: 25;
+      padding: 20px 24px 80px;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 -20px 50px rgba(0,0,0,0.8);
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .queue-sheet.closed {
+      transform: translateY(100%);
+      pointer-events: none;
+    }
+
+    .queue-list {
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .queue-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .queue-item.active {
+      background: rgba(255, 138, 101, 0.15);
+      border-color: rgba(255, 138, 101, 0.4);
+    }
+
+    /* Home View Sections */
+    .home-header {
+      padding: 16px 20px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .greeting-text {
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--accent);
+    }
+
+    .header-main-title {
+      font-size: 30px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.6px;
+    }
+
+    .user-avatar-pill {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: #000;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+
+    /* "Your Mix / Моя Волна" Signature Card */
+    .your-mix-hero {
+      margin: 12px 20px 24px;
+      border-radius: 32px;
+      position: relative;
+      overflow: hidden;
+      padding: 24px;
+      min-height: 200px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 
+        0 20px 40px rgba(0, 0, 0, 0.5),
+        inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      cursor: pointer;
+    }
+
+    .mix-mesh-bg {
+      position: absolute;
+      inset: -20px;
+      background: radial-gradient(circle at 80% 20%, #E06B54 0%, #3B2A63 50%, #110B22 100%);
+      z-index: 1;
+      filter: blur(10px);
+    }
+
+    .mix-god-rays {
+      position: absolute;
+      top: -100px;
+      right: -80px;
+      width: 320px;
+      height: 320px;
+      background: radial-gradient(circle, rgba(255,218,185,0.45) 0%, transparent 65%);
+      border-radius: 50%;
+      animation: mixPulse 6s infinite alternate ease-in-out;
+      z-index: 2;
+    }
+
+    .mix-content {
+      position: relative;
+      z-index: 10;
+    }
+
+    .mix-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(12px);
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.3px;
+      margin-bottom: 8px;
+    }
+
+    .mix-title {
+      font-size: 26px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.4px;
+      line-height: 1.15;
+    }
+
+    .mix-sub {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.7);
+      margin-top: 4px;
+    }
+
+    .mix-bottom-row {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 24px;
+    }
+
+    .mood-selectors {
+      display: flex;
+      gap: 6px;
+    }
+
+    .mood-pill {
+      padding: 6px 12px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(10px);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .mood-pill.active {
+      background: #ffffff;
+      color: #000;
+      border-color: #ffffff;
+    }
+
+    .mix-play-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 16px var(--accent-glow);
+      border: none;
+      cursor: pointer;
+    }
+
+    /* Section Titles */
+    .section-head {
+      padding: 0 20px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .section-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: #fff;
+    }
+
+    .section-link {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    /* Horizontal Carousel */
+    .horizontal-scroll {
+      display: flex;
+      gap: 14px;
+      overflow-x: auto;
+      padding: 0 20px 20px;
+      scrollbar-width: none;
+    }
+
+    .horizontal-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .card-item {
+      width: 140px;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .card-item:active {
+      transform: scale(0.96);
+    }
+
+    .card-cover-wrap {
+      width: 140px;
+      height: 140px;
+      border-radius: 20px;
+      overflow: hidden;
+      margin-bottom: 8px;
+      position: relative;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    .card-cover {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 2px;
+    }
+
+    .card-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Track Row in Lists */
+    .track-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 20px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .track-row:active {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .track-row-cover {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .track-row-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .track-row-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-row-artist {
+      font-size: 13px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Search Screen Styles */
+    .search-bar-wrap {
+      padding: 8px 20px 16px;
+    }
+
+    .search-input-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 18px;
+      padding: 10px 14px;
+      color: #fff;
+    }
+
+    .search-input {
+      background: none;
+      border: none;
+      outline: none;
+      color: #fff;
+      font-size: 15px;
+      flex: 1;
+      font-family: inherit;
+    }
+
+    .search-input::placeholder {
+      color: var(--text-tertiary);
+    }
+
+    .genre-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 0 20px 20px;
+    }
+
+    .genre-tile {
+      height: 96px;
+      border-radius: 20px;
+      position: relative;
+      overflow: hidden;
+      padding: 14px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .genre-tile-art {
+      position: absolute;
+      right: -12px;
+      bottom: -12px;
+      width: 64px;
+      height: 64px;
+      border-radius: 12px;
+      transform: rotate(20deg);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+      object-fit: cover;
+    }
+
+    /* Tweaks Panel (Sidebar / Desktop Companion) */
+    .tweaks-sidebar {
+      width: 320px;
+      background: rgba(20, 20, 24, 0.85);
+      backdrop-filter: blur(30px);
+      -webkit-backdrop-filter: blur(30px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 28px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+
+    .tweak-section-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .tweak-btn-group {
+      display: flex;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .tweak-pill-btn {
+      flex: 1;
+      padding: 8px 4px;
+      border-radius: 8px;
+      border: none;
+      background: none;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.2s;
+    }
+
+    .tweak-pill-btn.active {
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    }
+
+    /* Keyframes */
+    @keyframes ambientBreathe {
+      0% { transform: scale(1) translate(0, 0); }
+      50% { transform: scale(1.15) translate(20px, 30px); }
+      100% { transform: scale(0.95) translate(-15px, -20px); }
+    }
+
+    @keyframes mixPulse {
+      0% { transform: scale(1) rotate(0deg); opacity: 0.4; }
+      100% { transform: scale(1.3) rotate(45deg); opacity: 0.7; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // Curated High-Res Tracks & Color Palettes for Live Prototype
+    const DEMO_TRACKS = [
+      {
+        id: "1",
+        title: "Glue",
+        artist: "Bicep, Clara La San",
+        artists: ["Bicep", "Clara La San"],
+        album: "Bicep (Deluxe)",
+        duration: 269,
+        cover: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=80",
+        colorPrim: "#6D28D9",
+        colorSec: "#EC4899",
+        accent: "#C084FC",
+        genre: "Electronic / Breakbeat",
+        lyrics: [
+          { time: 12, text: "I feel it in the air tonight" },
+          { time: 24, text: "Lost in the rhythm of the neon lights" },
+          { time: 38, text: "Glue holds together what we left behind" },
+          { time: 52, text: "Echoes of the bassline through my mind" },
+          { time: 70, text: "Waves crash down in ultraviolet sound" },
+          { time: 88, text: "Never let your feet touch back on the ground" }
+        ]
+      },
+      {
+        id: "2",
+        title: "Sunset Lover",
+        artist: "Petit Biscuit",
+        artists: ["Petit Biscuit"],
+        album: "Presence",
+        duration: 238,
+        cover: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&auto=format&fit=crop&q=80",
+        colorPrim: "#E06B54",
+        colorSec: "#F59E0B",
+        accent: "#FFDAB9",
+        genre: "Chill Electronic",
+        lyrics: [
+          { time: 8, text: "Golden sun dipping slow in the west" },
+          { time: 22, text: "Warm ocean breeze against your chest" },
+          { time: 36, text: "Memories etched into the summer shore" },
+          { time: 50, text: "Counting every second, wishing for more" },
+          { time: 68, text: "Twilight whispers as the stars ignite" }
+        ]
+      },
+      {
+        id: "3",
+        title: "Midnight City",
+        artist: "M83",
+        artists: ["M83"],
+        album: "Hurry Up, We're Dreaming",
+        duration: 243,
+        cover: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80",
+        colorPrim: "#1E3A8A",
+        colorSec: "#06B6D4",
+        accent: "#67E8F9",
+        genre: "Synthwave / Indie",
+        lyrics: [
+          { time: 14, text: "Waiting in a car" },
+          { time: 26, text: "Waiting for a ride in the dark" },
+          { time: 39, text: "The night city grows" },
+          { time: 51, text: "Look and see her eyes, they glow" },
+          { time: 65, text: "The city is my church" },
+          { time: 78, text: "It wraps me in the blinding twilight" }
+        ]
+      },
+      {
+        id: "4",
+        title: "Resonance",
+        artist: "HOME",
+        artists: ["HOME"],
+        album: "Odyssey",
+        duration: 212,
+        cover: "https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80",
+        colorPrim: "#065F46",
+        colorSec: "#10B981",
+        accent: "#6EE7B7",
+        genre: "Chillwave / Synth",
+        lyrics: [
+          { time: 10, text: "[Instrumental Vintage Synthesizer Flow]" },
+          { time: 28, text: "Analog frequencies drifting in space" },
+          { time: 48, text: "Infinite tape loops in a sacred place" },
+          { time: 70, text: "Harmonics ringing through the CRT glow" }
+        ]
+      }
+    ];
+
+    function App() {
+      // Navigation state
+      const [currentTab, setCurrentTab] = useState("home"); // 'home' | 'search' | 'library'
+      const [isFullPlayerOpen, setIsFullPlayerOpen] = useState(false);
+      const [showLyrics, setShowLyrics] = useState(false);
+      const [showQueue, setShowQueue] = useState(false);
+      const [showArtistModal, setShowArtistModal] = useState(false);
+
+      // Playback state
+      const [currentTrackIndex, setCurrentTrackIndex] = useState(1); // Sunset Lover (Coral)
+      const [isPlaying, setIsPlaying] = useState(true);
+      const [currentTime, setCurrentTime] = useState(38);
+      const [isLiked, setIsLiked] = useState(true);
+      const [selectedMood, setSelectedMood] = useState("Драйв");
+
+      // Concept Tweaks
+      const [accentTheme, setAccentTheme] = useState("#FF8A65"); // Coral default
+      const [glassBlur, setGlassBlur] = useState("28px");
+      const [isFullscreen, setIsFullscreen] = useState(false);
+      const [searchQuery, setSearchQuery] = useState("");
+
+      const track = DEMO_TRACKS[currentTrackIndex];
+
+      // Simulated playback ticker
+      useEffect(() => {
+        let interval;
+        if (isPlaying) {
+          interval = setInterval(() => {
+            setCurrentTime((t) => (t >= track.duration ? 0 : t + 1));
+          }, 1000);
+        }
+        return () => clearInterval(interval);
+      }, [isPlaying, track.duration]);
+
+      const formatTime = (secs) => {
+        const m = Math.floor(secs / 60);
+        const s = Math.floor(secs % 60);
+        return `${m}:${s < 10 ? "0" : ""}${s}`;
+      };
+
+      const handleNextTrack = () => {
+        setCurrentTrackIndex((prev) => (prev + 1) % DEMO_TRACKS.length);
+        setCurrentTime(0);
+      };
+
+      const handlePrevTrack = () => {
+        setCurrentTrackIndex((prev) => (prev === 0 ? DEMO_TRACKS.length - 1 : prev - 1));
+        setCurrentTime(0);
+      };
+
+      const handleScrub = (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const pos = (e.clientX - rect.left) / rect.width;
+        setCurrentTime(Math.floor(pos * track.duration));
+      };
+
+      return (
+        <div className="viewport-container" style={{
+          "--accent": accentTheme,
+          "--blur-val": glassBlur,
+          "--track-color-primary": track.colorPrim,
+          "--track-color-secondary": track.colorSec
+        }}>
+
+          {/* IPHONE 16 PRO DEVICE MOCKUP */}
+          <div className={`phone-wrapper ${isFullscreen ? "fullscreen-mode" : ""}`}>
+            
+            {/* Dynamic Island */}
+            <div className="dynamic-island">
+              <div className="island-lens" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                {isPlaying && (
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 1.5, height: 10 }}>
+                    <div style={{ width: 2, height: '100%', background: accentTheme, borderRadius: 1, animation: 'mixPulse 0.8s infinite alternate' }} />
+                    <div style={{ width: 2, height: '60%', background: accentTheme, borderRadius: 1, animation: 'mixPulse 0.5s infinite alternate' }} />
+                    <div style={{ width: 2, height: '80%', background: accentTheme, borderRadius: 1, animation: 'mixPulse 0.9s infinite alternate' }} />
+                  </div>
+                )}
+                <div className="island-sensor" />
+              </div>
+            </div>
+
+            {/* iOS Status Bar */}
+            <div className="status-bar">
+              <span>9:41</span>
+              <div className="status-bar-icons">
+                {/* Cellular */}
+                <svg width="17" height="11" viewBox="0 0 17 11" fill="#fff">
+                  <rect x="0" y="7" width="2.5" height="4" rx="0.5" />
+                  <rect x="4.5" y="5" width="2.5" height="6" rx="0.5" />
+                  <rect x="9" y="2.5" width="2.5" height="8.5" rx="0.5" />
+                  <rect x="13.5" y="0" width="2.5" height="11" rx="0.5" />
+                </svg>
+                {/* WiFi */}
+                <svg width="15" height="11" viewBox="0 0 15 11" fill="#fff">
+                  <path d="M7.5 3C9.5 3 11.3 3.8 12.6 5.1L13.8 3.9C12.1 2.2 9.9 1.2 7.5 1.2C5.1 1.2 2.9 2.2 1.2 3.9L2.4 5.1C3.7 3.8 5.5 3 7.5 3ZM7.5 6.5C8.7 6.5 9.8 7 10.6 7.8L11.8 6.6C10.7 5.5 9.2 4.8 7.5 4.8C5.8 4.8 4.3 5.5 3.2 6.6L4.4 7.8C5.2 7 6.3 6.5 7.5 6.5ZM7.5 10C8.3 10 9 9.3 9 8.5C9 7.7 8.3 7 7.5 7C6.7 7 6 7.7 6 8.5C6 9.3 6.7 10 7.5 10Z"/>
+                </svg>
+                {/* Battery */}
+                <svg width="24" height="11" viewBox="0 0 24 11">
+                  <rect x="0.5" y="0.5" width="20" height="10" rx="3" stroke="#fff" fill="none"/>
+                  <rect x="2" y="2" width="15" height="7" rx="1.5" fill="#fff"/>
+                  <path d="M22 3.5V7.5C22.6 7.2 23 6.6 23 5.5C23 4.4 22.6 3.8 22 3.5Z" fill="#fff" opacity="0.4"/>
+                </svg>
+              </div>
+            </div>
+
+            {/* SCREEN CONTENT BY TAB */}
+            <div className="screen-container">
+              {currentTab === "home" && (
+                <div>
+                  {/* Top Bar Header */}
+                  <div className="home-header">
+                    <div>
+                      <div className="greeting-text">Добрый вечер</div>
+                      <div className="header-main-title">Обзор</div>
+                    </div>
+                    <div className="user-avatar-pill">P</div>
+                  </div>
+
+                  {/* "Your Mix / Моя Волна" Signature Card */}
+                  <div className="your-mix-hero" onClick={() => setIsFullPlayerOpen(true)}>
+                    <div className="mix-mesh-bg" />
+                    <div className="mix-god-rays" />
+                    <div className="mix-content">
+                      <div className="mix-pill">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
+                        </svg>
+                        Моя Волна
+                      </div>
+                      <div className="mix-title">Поток треков для вас</div>
+                      <div className="mix-sub">Умные рекомендации на основе Qdrant</div>
+                    </div>
+
+                    <div className="mix-bottom-row" onClick={(e) => e.stopPropagation()}>
+                      <div className="mood-selectors">
+                        {["Драйв", "Спокойно", "Ночь"].map((mood) => (
+                          <div 
+                            key={mood} 
+                            className={`mood-pill ${selectedMood === mood ? "active" : ""}`}
+                            onClick={() => setSelectedMood(mood)}
+                          >
+                            {mood}
+                          </div>
+                        ))}
+                      </div>
+
+                      <button className="mix-play-btn" onClick={() => setIsPlaying(!isPlaying)}>
+                        {isPlaying ? (
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                        ) : (
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style={{ marginLeft: 2 }}><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Section: Recently Played */}
+                  <div className="section-head">
+                    <div className="section-title">Недавно слушали</div>
+                    <a href="#see-all" className="section-link">Все</a>
+                  </div>
+                  <div className="horizontal-scroll">
+                    {DEMO_TRACKS.map((t, idx) => (
+                      <div key={t.id} className="card-item" onClick={() => { setCurrentTrackIndex(idx); setIsPlaying(true); }}>
+                        <div className="card-cover-wrap">
+                          <img src={t.cover} alt={t.title} className="card-cover" />
+                        </div>
+                        <div className="card-title">{t.title}</div>
+                        <div className="card-sub">{t.artist}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Section: Genre Mixes */}
+                  <div className="section-head" style={{ marginTop: 10 }}>
+                    <div className="section-title">Жанровые миксы</div>
+                  </div>
+                  <div className="genre-grid">
+                    <div className="genre-tile" style={{ background: "linear-gradient(135deg, #4F46E5, #06B6D4)" }}>
+                      <span>Electronic Wave</span>
+                      <img src="https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=200&fit=crop" className="genre-tile-art" alt="Electronic" />
+                    </div>
+                    <div className="genre-tile" style={{ background: "linear-gradient(135deg, #EC4899, #F59E0B)" }}>
+                      <span>Sunset Lo-Fi</span>
+                      <img src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=200&fit=crop" className="genre-tile-art" alt="LoFi" />
+                    </div>
+                  </div>
+
+                  {/* Section: Favorite Tracks */}
+                  <div className="section-head">
+                    <div className="section-title">Любимые треки</div>
+                  </div>
+                  {DEMO_TRACKS.map((t, idx) => (
+                    <div 
+                      key={t.id} 
+                      className="track-row" 
+                      onClick={() => { setCurrentTrackIndex(idx); setIsPlaying(true); }}
+                    >
+                      <img src={t.cover} className="track-row-cover" alt={t.title} />
+                      <div className="track-row-info">
+                        <div className="track-row-title" style={{ color: currentTrackIndex === idx ? accentTheme : '#fff' }}>
+                          {t.title}
+                        </div>
+                        <div className="track-row-artist">{t.artist}</div>
+                      </div>
+                      <div style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
+                        {formatTime(t.duration)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {currentTab === "search" && (
+                <div>
+                  <div className="home-header">
+                    <div>
+                      <div className="header-main-title">Поиск</div>
+                    </div>
+                  </div>
+
+                  {/* Search Bar */}
+                  <div className="search-bar-wrap">
+                    <div className="search-input-box">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input 
+                        type="text" 
+                        className="search-input" 
+                        placeholder="Артисты, треки, альбомы..." 
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                      {searchQuery && (
+                        <button onClick={() => setSearchQuery("")} style={{ background: 'none', border: 'none', color: '#fff' }}>✕</button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Filter chips */}
+                  <div style={{ display: 'flex', gap: 8, padding: '0 20px 16px', overflowX: 'auto' }}>
+                    {["Все", "Треки", "Артисты", "Альбомы", "FLAC Lossless"].map((chip, i) => (
+                      <div key={chip} className={`mood-pill ${i === 0 ? "active" : ""}`}>{chip}</div>
+                    ))}
+                  </div>
+
+                  {/* Categories Grid */}
+                  <div className="section-head">
+                    <div className="section-title">Категории каталога</div>
+                  </div>
+                  <div className="genre-grid">
+                    <div className="genre-tile" style={{ background: "linear-gradient(135deg, #10B981, #3B82F6)" }}>
+                      <span>Hi-Res Audio</span>
+                      <img src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=200&fit=crop" className="genre-tile-art" alt="Hi-Res" />
+                    </div>
+                    <div className="genre-tile" style={{ background: "linear-gradient(135deg, #8B5CF6, #EC4899)" }}>
+                      <span>Synthwave</span>
+                      <img src="https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=200&fit=crop" className="genre-tile-art" alt="Synth" />
+                    </div>
+                    <div className="genre-tile" style={{ background: "linear-gradient(135deg, #F97316, #EF4444)" }}>
+                      <span>Deep House</span>
+                      <img src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=200&fit=crop" className="genre-tile-art" alt="House" />
+                    </div>
+                    <div className="genre-tile" style={{ background: "linear-gradient(135deg, #6366F1, #A855F7)" }}>
+                      <span>Ambient Dreams</span>
+                      <img src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&fit=crop" className="genre-tile-art" alt="Ambient" />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {currentTab === "library" && (
+                <div>
+                  <div className="home-header">
+                    <div>
+                      <div className="header-main-title">Медиатека</div>
+                    </div>
+                  </div>
+
+                  {/* Grouped Library Shortcuts */}
+                  <div style={{ padding: '0 20px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {[
+                      { icon: "🎵", label: "Плейлисты", count: "12 плейлистов" },
+                      { icon: "🎙️", label: "Артисты", count: "84 артиста" },
+                      { icon: "💿", label: "Альбомы", count: "39 релизов" },
+                      { icon: "⬇️", label: "Загружено на устройство", count: "142 трека • 4.8 GB" }
+                    ].map((item) => (
+                      <div key={item.label} style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        padding: '14px 16px', background: 'rgba(255, 255, 255, 0.05)',
+                        border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: 16
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                          <span style={{ fontSize: 20 }}>{item.icon}</span>
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 15, color: '#fff' }}>{item.label}</div>
+                            <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{item.count}</div>
+                          </div>
+                        </div>
+                        <span style={{ color: 'var(--text-tertiary)' }}>›</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="section-head">
+                    <div className="section-title">Недавние релизы</div>
+                  </div>
+                  <div className="horizontal-scroll">
+                    {DEMO_TRACKS.map((t) => (
+                      <div key={t.id} className="card-item">
+                        <div className="card-cover-wrap">
+                          <img src={t.cover} alt={t.album} className="card-cover" />
+                        </div>
+                        <div className="card-title">{t.album}</div>
+                        <div className="card-sub">{t.artist}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* FLOATING MINI-PLAYER BAR */}
+            <div className="mini-player-bar" onClick={() => setIsFullPlayerOpen(true)}>
+              <img src={track.cover} className="mini-cover" alt={track.title} />
+              <div className="mini-info">
+                <div className="mini-title">{track.title}</div>
+                <div className="mini-artist">{track.artist}</div>
+              </div>
+              <div className="mini-actions" onClick={(e) => e.stopPropagation()}>
+                <button className="mini-btn" onClick={() => setIsLiked(!isLiked)}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill={isLiked ? accentTheme : "none"} stroke={isLiked ? accentTheme : "currentColor"} strokeWidth="2">
+                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                  </svg>
+                </button>
+                <button className="mini-btn" onClick={() => setIsPlaying(!isPlaying)}>
+                  {isPlaying ? (
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                  ) : (
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  )}
+                </button>
+                <button className="mini-btn" onClick={handleNextTrack}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" strokeWidth="2"/></svg>
+                </button>
+              </div>
+
+              {/* Micro progress line */}
+              <div className="mini-progress-track">
+                <div className="mini-progress-fill" style={{ width: `${(currentTime / track.duration) * 100}%` }} />
+              </div>
+            </div>
+
+            {/* BOTTOM LIQUID GLASS TAB BAR */}
+            <div className="bottom-tabbar">
+              <div className={`tab-item ${currentTab === "home" ? "active" : ""}`} onClick={() => setCurrentTab("home")}>
+                <div className="tab-icon">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>
+                  </svg>
+                </div>
+                <div className="tab-label">Главная</div>
+              </div>
+
+              <div className={`tab-item ${currentTab === "search" ? "active" : ""}`} onClick={() => setCurrentTab("search")}>
+                <div className="tab-icon">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                    <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                  </svg>
+                </div>
+                <div className="tab-label">Поиск</div>
+              </div>
+
+              <div className={`tab-item ${currentTab === "library" ? "active" : ""}`} onClick={() => setCurrentTab("library")}>
+                <div className="tab-icon">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+                  </svg>
+                </div>
+                <div className="tab-label">Медиатека</div>
+              </div>
+            </div>
+
+            {/* FULL PLAYER MODAL WITH AMBIENT GLASS */}
+            <div className={`full-player-modal ${!isFullPlayerOpen ? "closed" : ""}`}>
+              {/* Dynamic Breathing Ambient Orbs */}
+              <div className="ambient-background">
+                <div className="ambient-orb ambient-orb-1" />
+                <div className="ambient-orb ambient-orb-2" />
+                <div className="ambient-scrim" />
+              </div>
+
+              {/* Player Content Stack */}
+              <div className="player-content">
+                {/* Grabber Bar */}
+                <div className="grabber-pill" onClick={() => { setIsFullPlayerOpen(false); setShowLyrics(false); setShowQueue(false); }} />
+
+                {/* Top Nav Row */}
+                <div className="player-top-nav">
+                  <button className="control-btn" onClick={() => setIsFullPlayerOpen(false)}>
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div className="player-badge">
+                    <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10B981', display: 'inline-block' }} />
+                    Lossless 24-bit / 48 kHz
+                  </div>
+                  <button className="control-btn" onClick={() => setShowQueue(!showQueue)}>
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+                  </button>
+                </div>
+
+                {/* Center View: Artwork OR Synced Lyrics */}
+                {!showLyrics ? (
+                  <div className="artwork-container">
+                    <img src={track.cover} className="artwork-img" alt={track.title} />
+                    <div className="artwork-shine" />
+                  </div>
+                ) : (
+                  <div className="lyrics-view">
+                    <div style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: 1, color: accentTheme, fontWeight: 700 }}>
+                      Синхронизированные тексты LRC
+                    </div>
+                    {track.lyrics.map((l, i) => (
+                      <div 
+                        key={i} 
+                        className={`lyric-line ${currentTime >= l.time ? "active" : ""}`}
+                        onClick={() => setCurrentTime(l.time)}
+                      >
+                        {l.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Track Title & Multi-Artist Credits */}
+                <div>
+                  <div className="track-meta">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="track-title">{track.title}</div>
+                      <div className="artist-credit-row">
+                        {track.artists.map((art, idx) => (
+                          <span 
+                            key={art} 
+                            className="artist-badge-link"
+                            onClick={() => setShowArtistModal(true)}
+                          >
+                            {art}{idx < track.artists.length - 1 ? "," : ""}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <button className="control-btn" onClick={() => setIsLiked(!isLiked)}>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill={isLiked ? accentTheme : "none"} stroke={isLiked ? accentTheme : "currentColor"} strokeWidth="2">
+                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                      </svg>
+                    </button>
+                  </div>
+
+                  {/* Scrubber */}
+                  <div className="scrubber-wrap">
+                    <div className="scrubber-bar" onClick={handleScrub}>
+                      <div className="scrubber-fill" style={{ width: `${(currentTime / track.duration) * 100}%` }}>
+                        <div className="scrubber-thumb" />
+                      </div>
+                    </div>
+                    <div className="scrubber-times">
+                      <span>{formatTime(currentTime)}</span>
+                      <span>-{formatTime(track.duration - currentTime)}</span>
+                    </div>
+                  </div>
+
+                  {/* Transport Controls */}
+                  <div className="transport-controls">
+                    <button className="control-btn" style={{ opacity: 0.7 }}>
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                    </button>
+                    <button className="control-btn" onClick={handlePrevTrack}>
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5" stroke="currentColor" strokeWidth="2.5"/></svg>
+                    </button>
+                    <button className="control-btn control-btn-play" onClick={() => setIsPlaying(!isPlaying)}>
+                      {isPlaying ? (
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5"/><rect x="14" y="4" width="4" height="16" rx="1.5"/></svg>
+                      ) : (
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" style={{ marginLeft: 3 }}><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                      )}
+                    </button>
+                    <button className="control-btn" onClick={handleNextTrack}>
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" strokeWidth="2.5"/></svg>
+                    </button>
+                    <button className="control-btn" style={{ opacity: 0.7 }}>
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                    </button>
+                  </div>
+
+                  {/* Volume Slider */}
+                  <div className="volume-row">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/></svg>
+                    <div className="volume-slider">
+                      <div className="volume-fill" />
+                    </div>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  </div>
+
+                  {/* Utility bar (Lyrics, AirPlay, Queue Sheet) */}
+                  <div className="player-utilities">
+                    <button 
+                      className={`utility-btn ${showLyrics ? "active" : ""}`} 
+                      onClick={() => setShowLyrics(!showLyrics)}
+                      title="Тексты песен (LRC)"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                        <line x1="9" y1="9" x2="15" y2="9"/>
+                        <line x1="9" y1="13" x2="13" y2="13"/>
+                      </svg>
+                    </button>
+
+                    <button className="utility-btn" title="AirPlay / Аудиовыход">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/>
+                        <polygon points="12 15 17 21 7 21 12 15"/>
+                      </svg>
+                    </button>
+
+                    <button 
+                      className={`utility-btn ${showQueue ? "active" : ""}`} 
+                      onClick={() => setShowQueue(!showQueue)}
+                      title="Очередь воспроизведения"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <line x1="8" y1="6" x2="21" y2="6"/>
+                        <line x1="8" y1="12" x2="21" y2="12"/>
+                        <line x1="8" y1="18" x2="21" y2="18"/>
+                        <line x1="3" y1="6" x2="3.01" y2="6"/>
+                        <line x1="3" y1="12" x2="3.01" y2="12"/>
+                        <line x1="3" y1="18" x2="3.01" y2="18"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Queue Slide-up Sheet */}
+                <div className={`queue-sheet ${!showQueue ? "closed" : ""}`}>
+                  <div className="grabber-pill" onClick={() => setShowQueue(false)} />
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: '#fff' }}>Далее в очереди</div>
+                    <div style={{ fontSize: 13, color: accentTheme, fontWeight: 600, cursor: 'pointer' }}>Очистить</div>
+                  </div>
+
+                  <div className="queue-list">
+                    {DEMO_TRACKS.map((t, idx) => (
+                      <div 
+                        key={t.id} 
+                        className={`queue-item ${currentTrackIndex === idx ? "active" : ""}`}
+                        onClick={() => { setCurrentTrackIndex(idx); setIsPlaying(true); }}
+                      >
+                        <img src={t.cover} style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover' }} alt={t.title} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 14, fontWeight: 600, color: '#fff' }}>{t.title}</div>
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{t.artist}</div>
+                        </div>
+                        <div style={{ color: 'var(--text-tertiary)', fontSize: 18 }}>≡</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Multi-Artist Sheet (per DESIGN.md requirement) */}
+                {showArtistModal && (
+                  <div style={{
+                    position: 'absolute', inset: 'auto 0 0', background: 'rgba(24, 24, 28, 0.98)',
+                    backdropFilter: 'blur(30px)', borderTop: '1px solid rgba(255,255,255,0.15)',
+                    borderRadius: '28px 28px 0 0', padding: '24px', zIndex: 50,
+                    boxShadow: '0 -20px 40px rgba(0,0,0,0.8)'
+                  }}>
+                    <div className="grabber-pill" onClick={() => setShowArtistModal(false)} />
+                    <div style={{ fontSize: 17, fontWeight: 700, color: '#fff', marginBottom: 14 }}>
+                      Исполнители трека
+                    </div>
+                    {track.artists.map((a) => (
+                      <div key={a} style={{
+                        display: 'flex', alignItems: 'center', gap: 14, padding: '10px 0',
+                        borderBottom: '1px solid rgba(255,255,255,0.06)', cursor: 'pointer'
+                      }}>
+                        <div style={{
+                          width: 44, height: 44, borderRadius: '50%', background: 'linear-gradient(135deg, #444, #222)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700
+                        }}>{a[0]}</div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: 16, fontWeight: 600, color: '#fff' }}>{a}</div>
+                          <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>Открыть профиль артиста ›</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+              </div>
+            </div>
+
+            {/* iOS Home Indicator */}
+            <div className="home-indicator" />
+          </div>
+
+          {/* DESKTOP TWEAKS & CONCEPT CONTROLS PANEL */}
+          <div className="tweaks-sidebar">
+            <div>
+              <div style={{ fontSize: 18, fontWeight: 800, color: '#fff', letterSpacing: -0.3, marginBottom: 4 }}>
+                Puuk iOS Redesign
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Интерактивный концепт «Apple Music Glass»
+              </div>
+            </div>
+
+            {/* Track Switcher */}
+            <div>
+              <div className="tweak-section-title">Демо-трек и палитра</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {DEMO_TRACKS.map((t, idx) => (
+                  <button 
+                    key={t.id}
+                    className="tweak-pill-btn"
+                    style={{ 
+                      textAlign: 'left', padding: '8px 10px',
+                      background: currentTrackIndex === idx ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.04)',
+                      color: currentTrackIndex === idx ? '#fff' : 'var(--text-secondary)',
+                      display: 'flex', alignItems: 'center', gap: 8
+                    }}
+                    onClick={() => { setCurrentTrackIndex(idx); setCurrentTime(0); }}
+                  >
+                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: t.colorPrim }} />
+                    <span style={{ fontWeight: 600 }}>{t.title}</span> — <span style={{ opacity: 0.7 }}>{t.artist}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Accent Color */}
+            <div>
+              <div className="tweak-section-title">Акцентный цвет (Theme)</div>
+              <div className="tweak-btn-group">
+                {[
+                  { label: "Персик", color: "#FFDAB9" },
+                  { label: "Коралл", color: "#FF8A65" },
+                  { label: "Неон", color: "#C084FC" },
+                  { label: "Изумруд", color: "#34D399" }
+                ].map((th) => (
+                  <button 
+                    key={th.color}
+                    className={`tweak-pill-btn ${accentTheme === th.color ? "active" : ""}`}
+                    onClick={() => setAccentTheme(th.color)}
+                  >
+                    <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: th.color, marginRight: 4 }} />
+                    {th.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Glass Blur Level */}
+            <div>
+              <div className="tweak-section-title">Интенсивность Blur (Стекло)</div>
+              <div className="tweak-btn-group">
+                {[
+                  { label: "Тонкое (16px)", val: "16px" },
+                  { label: "Apple Music (28px)", val: "28px" },
+                  { label: "Deep Frost (45px)", val: "45px" }
+                ].map((b) => (
+                  <button 
+                    key={b.val}
+                    className={`tweak-pill-btn ${glassBlur === b.val ? "active" : ""}`}
+                    onClick={() => setGlassBlur(b.val)}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div>
+              <div className="tweak-section-title">Режимы просмотра</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button 
+                  className="tweak-pill-btn active"
+                  style={{ padding: '10px', background: 'rgba(255, 255, 255, 0.12)' }}
+                  onClick={() => setIsFullPlayerOpen(!isFullPlayerOpen)}
+                >
+                  {isFullPlayerOpen ? "Свернуть плеер" : "Открыть Full Player"}
+                </button>
+                <button 
+                  className="tweak-pill-btn"
+                  style={{ padding: '10px', background: 'rgba(255, 255, 255, 0.06)' }}
+                  onClick={() => setIsFullscreen(!isFullscreen)}
+                >
+                  {isFullscreen ? "В рамку iPhone" : "На весь экран"}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ 
+              fontSize: 11.5, color: 'var(--text-tertiary)', lineHeight: 1.5,
+              borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 14 
+            }}>
+              💡 В концепте соблюдены все правила <b style={{ color: '#fff' }}>DESIGN.md</b>: поддержка нескольких артистов (multi-artist), потактовая синхронизация текстов LRC, динамический эмбиент-фон под цвет обложки, виньетка контраста и плавающий стеклянный док.
+            </div>
+          </div>
+
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>

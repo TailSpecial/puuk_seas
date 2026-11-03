@@ -1,20 +1,18 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { View, StyleSheet, DeviceEventEmitter, Platform } from 'react-native';
 import {
-  View,
-  StyleSheet,
-  DeviceEventEmitter,
-  Platform,
-} from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
-import { createBottomTabNavigator, BottomTabBar } from '@react-navigation/bottom-tabs';
-import Animated, {
-  useAnimatedStyle,
-  interpolate,
-  Extrapolation,
+import {
+  createBottomTabNavigator,
+  BottomTabBar,
+} from '@react-navigation/bottom-tabs';
+import {
   withSpring,
   withTiming,
   runOnJS,
@@ -22,11 +20,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import AppHeader from '../components/AppHeader';
-import HomeScreen from '../components/HomeScreen';
-import SearchScreen from '../components/SearchScreen';
-import LibraryScreen from '../components/LibraryScreen';
-import { getSettings, addSettingsListener } from '../utils/settings';
+import AppHeader from '../shared/components/AppHeader';
+import HomeScreen from '../features/catalog/HomeScreen';
+import SearchScreen from '../features/search/SearchScreen';
+import LibraryScreen from '../features/library/LibraryScreen';
+import { getSettings, addSettingsListener } from '../shared/storage/settings';
 
 const Tab = createBottomTabNavigator();
 
@@ -50,45 +48,51 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   hasMoreTracks,
   isLoadingMoreTracks,
   onRefreshTracks,
-  onToggleLike,
 }) {
   const [activeTab, setActiveTab] = useState('Home');
-  const [accentColor, setAccentColor] = useState(() => getSettings().accentColor || '#FFCC00');
-  const [language, setLanguage] = useState(() => getSettings().language || 'ru');
-  const [hapticsEnabled, setHapticsEnabled] = useState(() => getSettings().hapticsEnabled ?? true);
+  const [accentColor, setAccentColor] = useState(
+    () => getSettings().accentColor || '#FFDAB9',
+  );
+  const [hapticsEnabled, setHapticsEnabled] = useState(
+    () => getSettings().hapticsEnabled ?? true,
+  );
 
   useEffect(() => {
     const unsub = addSettingsListener((s) => {
       if (s.accentColor) setAccentColor(s.accentColor);
-      if (s.language) setLanguage(s.language);
-      if (typeof s.hapticsEnabled === 'boolean') setHapticsEnabled(s.hapticsEnabled);
+      if (typeof s.hapticsEnabled === 'boolean')
+        setHapticsEnabled(s.hapticsEnabled);
     });
     return unsub;
   }, []);
 
-  const handleTabPress = useCallback((tabName) => {
-    if (hapticsEnabled) {
-      Haptics.selectionAsync().catch(() => {});
-    }
-    if (activeTab === tabName) {
-      DeviceEventEmitter.emit(`PUUK_SCROLL_TO_TOP_${tabName.toUpperCase()}`);
-    }
-    setActiveTab(tabName);
-  }, [activeTab, hapticsEnabled]);
+  const handleTabPress = useCallback(
+    (tabName) => {
+      if (hapticsEnabled) {
+        Haptics.selectionAsync().catch(() => {});
+      }
+      if (activeTab === tabName) {
+        DeviceEventEmitter.emit(`PUUK_SCROLL_TO_TOP_${tabName.toUpperCase()}`);
+      }
+      setActiveTab(tabName);
+    },
+    [activeTab, hapticsEnabled],
+  );
 
   const renderHome = useCallback(
-    tabProps => (
+    (tabProps) => (
       <HomeScreen
         {...tabProps}
         tracks={tracks}
         isPlaying={isPlaying}
         currentTrack={currentTrack}
         onPlayTrack={playTrack}
+        onPlayTrackList={playTrackList}
         onStartWave={startWave}
         onPressEllipsis={setTrackToManage}
-        onToggleLike={onToggleLike}
         currentUser={currentUser}
         onOpenAuthModal={onOpenAuthModal}
+        accentColor={accentColor}
         onLoadMoreTracks={onLoadMoreTracks}
         hasMoreTracks={hasMoreTracks}
         isLoadingMoreTracks={isLoadingMoreTracks}
@@ -100,20 +104,21 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       isPlaying,
       currentTrack,
       playTrack,
+      playTrackList,
       startWave,
       setTrackToManage,
-      onToggleLike,
       currentUser,
       onOpenAuthModal,
+      accentColor,
       onLoadMoreTracks,
       hasMoreTracks,
       isLoadingMoreTracks,
       onRefreshTracks,
-    ]
+    ],
   );
 
   const renderSearch = useCallback(
-    tabProps => (
+    (tabProps) => (
       <SearchScreen
         {...tabProps}
         isPlaying={isPlaying}
@@ -125,11 +130,18 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         onOpenAuthModal={onOpenAuthModal}
       />
     ),
-    [isPlaying, currentTrack, playTrack, setTrackToManage, currentUser, onOpenAuthModal]
+    [
+      isPlaying,
+      currentTrack,
+      playTrack,
+      setTrackToManage,
+      currentUser,
+      onOpenAuthModal,
+    ],
   );
 
   const renderLibrary = useCallback(
-    tabProps => (
+    (tabProps) => (
       <LibraryScreen
         {...tabProps}
         isPlaying={isPlaying}
@@ -141,18 +153,16 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         onOpenAuthModal={onOpenAuthModal}
       />
     ),
-    [isPlaying, currentTrack, playTrack, playTrackList, setTrackToManage, currentUser, onOpenAuthModal]
+    [
+      isPlaying,
+      currentTrack,
+      playTrack,
+      playTrackList,
+      setTrackToManage,
+      currentUser,
+      onOpenAuthModal,
+    ],
   );
-
-  const animatedTabBarStyle = useAnimatedStyle(() => {
-    if (!expandProgress) return {};
-    const opacity = interpolate(expandProgress.value, [0, 0.15], [1, 0], Extrapolation.CLAMP);
-    const translateY = interpolate(expandProgress.value, [0, 0.15], [0, 15], Extrapolation.CLAMP);
-    return {
-      opacity,
-      transform: [{ translateY }],
-    };
-  });
 
   const insets = useSafeAreaInsets();
 
@@ -216,11 +226,29 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
           }
         }
       });
-  }, [currentTrack, expandProgress, onExpand, dismissProgress, dismissDragY, onDismiss]);
+  }, [
+    currentTrack,
+    expandProgress,
+    onExpand,
+    dismissProgress,
+    dismissDragY,
+    onDismiss,
+  ]);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: '#000' }}>
+      <SafeAreaView
+        edges={['top']}
+        style={{
+          backgroundColor: activeTab === 'Home' ? 'transparent' : '#000',
+          position: activeTab === 'Home' ? 'absolute' : 'relative',
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+        }}
+        pointerEvents={activeTab === 'Home' ? 'box-none' : 'auto'}
+      >
         <AppHeader
           activeTab={activeTab}
           currentUser={currentUser}
@@ -229,17 +257,14 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         />
       </SafeAreaView>
       <Tab.Navigator
-        tabBar={props => (
-          <Animated.View
-            style={[
-              animatedTabBarStyle,
-              {
-                position: 'absolute',
-                bottom: 0,
-                left: 0,
-                right: 0,
-              },
-            ]}
+        tabBar={(props) => (
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              left: 0,
+              right: 0,
+            }}
             pointerEvents={isPlayerVisible ? 'none' : 'auto'}
           >
             <GestureDetector gesture={tabBarSwipeGesture}>
@@ -247,13 +272,13 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
                 <BottomTabBar {...props} />
               </View>
             </GestureDetector>
-          </Animated.View>
+          </View>
         )}
         screenOptions={{
           lazy: false,
           detachInactiveScreens: false,
           headerShown: false,
-          safeAreaInsets: { bottom: currentTrack ? 6 : (insets?.bottom || 16) },
+          safeAreaInsets: { bottom: currentTrack ? 6 : insets?.bottom || 16 },
           tabBarStyle: {
             borderTopColor: 'rgba(255, 255, 255, 0.15)',
             borderTopWidth: StyleSheet.hairlineWidth,
@@ -263,7 +288,9 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
           tabBarBackground: () => (
             <View style={StyleSheet.absoluteFill}>
               <BlurView
-                tint={Platform.OS === 'ios' ? 'systemChromeMaterialDark' : 'dark'}
+                tint={
+                  Platform.OS === 'ios' ? 'systemChromeMaterialDark' : 'dark'
+                }
                 intensity={95}
                 style={StyleSheet.absoluteFill}
               />
@@ -288,24 +315,24 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
           },
         }}
       >
-        <Tab.Screen 
-          name="Home" 
+        <Tab.Screen
+          name="Home"
           listeners={{
             tabPress: () => handleTabPress('Home'),
             focus: () => setActiveTab('Home'),
           }}
-          options={{ 
-            tabBarLabel: language === 'ru' ? 'Главное' : 'Home', 
+          options={{
+            tabBarLabel: 'Home',
             tabBarIcon: ({ focused, color }) => (
               <SymbolView
-                name={focused ? 'sparkles' : 'sparkle'}
-                size={23}
+                name={focused ? 'house.fill' : 'house'}
+                size={24}
                 tintColor={color}
                 fallback={
                   <Ionicons
-                    name={focused ? 'sparkles' : 'sparkles-outline'}
+                    name={focused ? 'home' : 'home-outline'}
                     color={color}
-                    size={23}
+                    size={24}
                   />
                 }
               />
@@ -314,25 +341,25 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         >
           {renderHome}
         </Tab.Screen>
-        <Tab.Screen 
-          name="Search" 
+        <Tab.Screen
+          name="Search"
           listeners={{
             tabPress: () => handleTabPress('Search'),
             focus: () => setActiveTab('Search'),
           }}
-          options={{ 
-            tabBarLabel: language === 'ru' ? 'Поиск' : 'Search', 
+          options={{
+            tabBarLabel: 'Search',
             tabBarIcon: ({ focused, color }) => (
               <SymbolView
                 name="magnifyingglass"
-                size={23}
+                size={24}
                 weight={focused ? 'semibold' : 'regular'}
                 tintColor={color}
                 fallback={
                   <Ionicons
                     name={focused ? 'search' : 'search-outline'}
                     color={color}
-                    size={23}
+                    size={24}
                   />
                 }
               />
@@ -341,24 +368,24 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         >
           {renderSearch}
         </Tab.Screen>
-        <Tab.Screen 
-          name="Library" 
+        <Tab.Screen
+          name="Library"
           listeners={{
             tabPress: () => handleTabPress('Library'),
             focus: () => setActiveTab('Library'),
           }}
-          options={{ 
-            tabBarLabel: language === 'ru' ? 'Коллекция' : 'Collection', 
+          options={{
+            tabBarLabel: 'Library',
             tabBarIcon: ({ focused, color }) => (
               <SymbolView
-                name={focused ? 'heart.fill' : 'heart'}
-                size={23}
+                name={focused ? 'square.stack.fill' : 'square.stack'}
+                size={24}
                 tintColor={color}
                 fallback={
                   <Ionicons
-                    name={focused ? 'heart' : 'heart-outline'}
+                    name={focused ? 'albums' : 'albums-outline'}
                     color={color}
-                    size={23}
+                    size={24}
                   />
                 }
               />

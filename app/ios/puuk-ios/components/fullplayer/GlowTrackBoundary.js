@@ -1,6 +1,15 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { View, StyleSheet, Dimensions, AppState } from 'react-native';
-import Svg, { Path, Rect, G, Defs, LinearGradient, Stop, Filter, FeGaussianBlur } from 'react-native-svg';
+import React, { useMemo } from 'react';
+import { View, StyleSheet, Dimensions } from 'react-native';
+import Svg, {
+  Path,
+  Rect,
+  G,
+  Defs,
+  LinearGradient,
+  Stop,
+  Filter,
+  FeGaussianBlur,
+} from 'react-native-svg';
 
 import {
   CORNER_RADIUS,
@@ -15,22 +24,15 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
   currentTime = 0,
   duration = 0,
-  isPlaying = false,
-  accentColor = '#FFCC00',
+  isPlaying: _isPlaying = false,
+  accentColor = '#FFDAB9',
   width = SCREEN_WIDTH,
 }) {
-  const [isAppActive, setIsAppActive] = useState(() => AppState.currentState === 'active');
-
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (nextState) => {
-      setIsAppActive(nextState === 'active');
-    });
-    return () => sub.remove();
-  }, []);
-
-  // Плавный расчет прогресса напрямую из currentTime без тяжелого 60fps JS-цикла
-  const displayProgress = duration > 0 ? Math.max(0, Math.min(1, currentTime / duration)) : 0;
-  const yBottom = CORNER_RADIUS + SVG_PAD_TOP;
+  // Прогресс границы трека (0..1)
+  const displayProgress = useMemo(() => {
+    if (!duration || duration <= 0) return 0;
+    return Math.max(0, Math.min(1, currentTime / duration));
+  }, [currentTime, duration]);
 
   const totalLength = useMemo(() => {
     return getBoundaryTotalLength(width, CORNER_RADIUS);
@@ -40,9 +42,11 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
     return getBoundaryPathD(width, CORNER_RADIUS, SVG_PAD_TOP);
   }, [width]);
 
-  const dashOffset = totalLength * (1 - displayProgress);
+  const dashOffset = useMemo(() => {
+    return totalLength * (1 - displayProgress);
+  }, [totalLength, displayProgress]);
 
-  if (!isPlaying && displayProgress <= 0) return null;
+  const yBottom = CORNER_RADIUS + SVG_PAD_TOP;
 
   return (
     <View style={styles.container} pointerEvents="none">
@@ -54,6 +58,16 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
         pointerEvents="none"
       >
         <Defs>
+          {/* Физический фильтр размытия по Гауссу для широкого атмосферного свечения */}
+          <Filter id="ambientBlur" x="-30%" y="-30%" width="160%" height="160%">
+            <FeGaussianBlur stdDeviation="12" />
+          </Filter>
+
+          {/* Фильтр размытия средней дальности для мягкого ореола */}
+          <Filter id="midBlur" x="-30%" y="-30%" width="160%" height="160%">
+            <FeGaussianBlur stdDeviation="5" />
+          </Filter>
+
           {/* Сверхширокое высокое рассеянное свечение вверх */}
           <LinearGradient
             id="neonTallAmbientDiffuse"
@@ -64,7 +78,7 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
             gradientUnits="userSpaceOnUse"
           >
             <Stop offset="0%" stopColor={accentColor} stopOpacity={0.35} />
-            <Stop offset="25%" stopColor={accentColor} stopOpacity={0.20} />
+            <Stop offset="25%" stopColor={accentColor} stopOpacity={0.2} />
             <Stop offset="50%" stopColor={accentColor} stopOpacity={0.08} />
             <Stop offset="75%" stopColor={accentColor} stopOpacity={0.02} />
             <Stop offset="100%" stopColor={accentColor} stopOpacity={0.0} />
@@ -80,7 +94,7 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
             gradientUnits="userSpaceOnUse"
           >
             <Stop offset="0%" stopColor={accentColor} stopOpacity={0.65} />
-            <Stop offset="35%" stopColor={accentColor} stopOpacity={0.40} />
+            <Stop offset="35%" stopColor={accentColor} stopOpacity={0.4} />
             <Stop offset="70%" stopColor={accentColor} stopOpacity={0.15} />
             <Stop offset="100%" stopColor={accentColor} stopOpacity={0.0} />
           </LinearGradient>
@@ -96,7 +110,7 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
           >
             <Stop offset="0%" stopColor="#ffffff" stopOpacity={0.65} />
             <Stop offset="30%" stopColor={accentColor} stopOpacity={0.85} />
-            <Stop offset="100%" stopColor={accentColor} stopOpacity={0.70} />
+            <Stop offset="100%" stopColor={accentColor} stopOpacity={0.7} />
           </LinearGradient>
         </Defs>
 
@@ -108,26 +122,28 @@ const GlowTrackBoundary = React.memo(function GlowTrackBoundary({
           strokeWidth={1}
         />
 
-        {/* СЛОЙ 1: Высокое атмосферное рассеянное свечение */}
+        {/* СЛОЙ 1: Высокое атмосферное рассеянное свечение с истинным Gaussian Blur (яркий градиент вверх) */}
         {displayProgress > 0 ? (
           <Path
             d={pathD}
             fill="none"
             stroke="url(#neonTallAmbientDiffuse)"
-            strokeWidth={16}
+            strokeWidth={30}
+            filter="url(#ambientBlur)"
             strokeDasharray={`${totalLength} ${totalLength}`}
             strokeDashoffset={dashOffset}
             strokeLinecap="round"
           />
         ) : null}
 
-        {/* СЛОЙ 2: Мягкий неоновый ореол средней дальности */}
+        {/* СЛОЙ 2: Мягкий неоновый ореол средней дальности с Gaussian Blur (яркий насыщенный свет) */}
         {displayProgress > 0 ? (
           <Path
             d={pathD}
             fill="none"
             stroke="url(#neonMidHalo)"
-            strokeWidth={8}
+            strokeWidth={14}
+            filter="url(#midBlur)"
             strokeDasharray={`${totalLength} ${totalLength}`}
             strokeDashoffset={dashOffset}
             strokeLinecap="round"

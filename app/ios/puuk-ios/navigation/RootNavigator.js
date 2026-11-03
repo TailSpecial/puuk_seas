@@ -2,14 +2,17 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import MainTabsScreen from './MainTabs';
-import AlbumScreen from '../components/AlbumScreen';
-import AlbumEditScreen from '../components/AlbumEditScreen';
-import PlaylistScreen from '../components/PlaylistScreen';
-import TrackEditScreen from '../components/TrackEditScreen';
+import AlbumScreen from '../features/albums/AlbumScreen';
+import AlbumEditScreen from '../features/albums/AlbumEditScreen';
+import PlaylistScreen from '../features/playlists/PlaylistScreen';
+import TrackEditScreen from '../features/library/TrackEditScreen';
+import ArtistScreen from '../features/artists/ArtistScreen';
+import ArtistCreditBulkScreen from '../features/artists/ArtistCreditBulkScreen';
+import ArtistArtworkEditScreen from '../features/artists/ArtistArtworkEditScreen';
 
 const Stack = createNativeStackNavigator();
 
-export default function RootNavigator({
+const RootNavigator = React.memo(function RootNavigator({
   tracks,
   isPlaying,
   currentTrack,
@@ -29,12 +32,11 @@ export default function RootNavigator({
   hasMoreTracks,
   isLoadingMoreTracks,
   onRefreshTracks,
-  onToggleLike,
 }) {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="MainTabs">
-        {props => (
+        {(props) => (
           <MainTabsScreen
             {...props}
             tracks={tracks}
@@ -56,18 +58,46 @@ export default function RootNavigator({
             hasMoreTracks={hasMoreTracks}
             isLoadingMoreTracks={isLoadingMoreTracks}
             onRefreshTracks={onRefreshTracks}
-            onToggleLike={onToggleLike}
           />
         )}
       </Stack.Screen>
       <Stack.Screen name="Album">
-        {props => <AlbumScreen {...props} onPlayTrack={playTrack} onPressEllipsis={(track) => setTrackToManage(track)} />}
+        {(props) => (
+          <AlbumScreen
+            {...props}
+            onPlayTrackList={playTrackList}
+            onPressEllipsis={(track) => setTrackToManage(track)}
+          />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="ArtistDetail">
+        {(props) => (
+          <ArtistScreen
+            {...props}
+            currentUser={currentUser}
+            onPlayTrack={playTrack}
+            onPressEllipsis={setTrackToManage}
+          />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="ArtistCreditBulk">
+        {(props) => <ArtistCreditBulkScreen {...props} currentUser={currentUser} />}
+      </Stack.Screen>
+      <Stack.Screen name="ArtistEdit">
+        {(props) => (
+          <ArtistArtworkEditScreen
+            {...props}
+            currentUser={currentUser}
+          />
+        )}
       </Stack.Screen>
       <Stack.Screen name="AlbumEdit" component={AlbumEditScreen} />
       <Stack.Screen name="Playlist">
-        {props => <PlaylistScreen {...props} onPlayTrack={playTrack} />}
+        {(props) => <PlaylistScreen {...props} onPlayTrackList={playTrackList} />}
       </Stack.Screen>
       <Stack.Screen name="TrackEdit" component={TrackEditScreen} />
     </Stack.Navigator>
   );
-}
+});
+
+export default RootNavigator;

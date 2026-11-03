@@ -1,31 +1,49 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   ActivityIndicator,
   ScrollView,
-  StyleSheet
+  StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { parseLrc, isLrcSynced, extractPlainLyrics } from '../../../utils/lrcParser';
-import { authFetch } from '../../../utils/api';
+import {
+  parseLrc,
+  isLrcSynced,
+  extractPlainLyrics,
+} from '../../../utils/lrcParser';
+import { authFetch } from '../../../shared/api/api';
+import { getTrackId } from '../../../shared/domain/trackAdapter';
 
 import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
   withTiming,
+  withDecay,
   runOnJS,
   Easing,
   cancelAnimation,
 } from 'react-native-reanimated';
-import { GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 
 import AnimatedLyricLine from './AnimatedLyricLine';
 import { TopBlurOverlay, BottomBlurOverlay } from '../BlurOverlays';
 import { computeActiveLyricIndex } from './lyricDepth';
+import { parsePlainLyrics } from './plainLyrics';
 
 const createLyricsStyles = ({
   width,
   height,
+  insets,
+  isEffectivelyCompact,
 }) => ({
   appleLyricsContainer: {
     position: 'absolute',
@@ -48,15 +66,32 @@ const createLyricsStyles = ({
   },
   lyricsMiniTextContainer: {
     flex: 1,
+    justifyContent: 'center',
   },
   lyricsMiniTitle: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: 'bold',
+    letterSpacing: -0.25,
   },
   lyricsMiniArtist: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 14,
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 12,
+    letterSpacing: -0.125,
+  },
+  syncedLyricsWrapper: {
+    flex: 1,
+    width: width,
+    height: height,
+    overflow: 'hidden',
+  },
+  syncedLyricsList: {
+    width: width,
+    paddingTop: (insets?.top || 47) + 115,
+    paddingBottom: isEffectivelyCompact
+      ? (insets?.bottom || 34) + 160
+      : (insets?.bottom || 34) + 235,
+    paddingHorizontal: 30,
   },
   lyricsScrollView: {
     width: width,
@@ -88,7 +123,7 @@ const createLyricsStyles = ({
     paddingBottom: 40,
   },
   plainSectionTitle: {
-    color: '#FFCC00',
+    color: '#FFDAB9',
     fontSize: 14,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -107,7 +142,7 @@ const createLyricsStyles = ({
   },
   plainStanzaSpacer: {
     height: 18,
-  }
+  },
 });
 
 const AppleLyricsView = ({
@@ -128,12 +163,10 @@ const AppleLyricsView = ({
   contentAnimatedStyle,
   lyricsTransition,
   lyricsRotation,
-  animatedBgStyle,
   lyricsViewAnimatedStyle,
   lyricsMiniHeaderAnimatedStyle,
   lyricsMiniTextAnimatedStyle,
   lyricsMiniHeartAnimatedStyle,
-  lyricsOverlaysAnimatedStyle,
   lyricsContentAnimatedStyle,
   setIsLyricsView,
   setIsLyricsMounted,
@@ -141,6 +174,7 @@ const AppleLyricsView = ({
   onClose,
   onExitCompactMode,
   onLyricsCompactChange,
+  onRegisterResetTimer,
 }) => {
   const [lyrics, setLyrics] = useState([]);
   const [plainLyricsText, setPlainLyricsText] = useState('');
@@ -149,9 +183,29 @@ const AppleLyricsView = ({
   isLyricsMountedRef.current = isLyricsMounted;
 
   const [isLoadingLyrics, setIsLoadingLyrics] = useState(false);
-  const [isAutoScrollPaused, setIsAutoScrollPaused] = useState(false);
   const lyricsScrollRef = useRef(null);
+
+  // Wave motion states & refs matching web version (AppleLyricsStream.tsx)
+  const [baseTargetY, setBaseTargetY] = useState(0);
+  const baseTargetYShared = useSharedValue(0);
+  const manualScrollY = useSharedValue(0);
+  const dragStartY = useSharedValue(0);
+  const contentHeight = useSharedValue(800);
+  const heightShared = useSharedValue(height);
+
+  useEffect(() => {
+    heightShared.value = height;
+  }, [height]);
+
+  const [isManualScrolling, setIsManualScrolling] = useState(false);
+  const isManualScrollingRef = useRef(false);
+  isManualScrollingRef.current = isManualScrolling;
+
+  const [isInitialMount, setIsInitialMount] = useState(true);
+  const manualScrollTimeoutRef = useRef(null);
   const lyricLayouts = useRef({});
+  const heightRef = useRef(height);
+  heightRef.current = height;
 
   const [isLyricsCompact, setIsLyricsCompact] = useState(false);
   const isLyricsCompactRef = useRef(false);
@@ -190,14 +244,18 @@ const AppleLyricsView = ({
         return;
       }
       if (isLyricsMountedRef.current) {
-        lyricsTransition.value = withTiming(0, {
-          duration: 500,
-          easing: Easing.bezier(0.16, 1, 0.3, 1),
-        }, (finished) => {
-          if (finished) {
-            runOnJS(setIsLyricsMounted)(false);
-          }
-        });
+        lyricsTransition.value = withTiming(
+          0,
+          {
+            duration: 500,
+            easing: Easing.bezier(0.16, 1, 0.3, 1),
+          },
+          (finished) => {
+            if (finished) {
+              runOnJS(setIsLyricsMounted)(false);
+            }
+          },
+        );
         lyricsRotation.value = withTiming(0, {
           duration: 500,
           easing: Easing.out(Easing.cubic),
@@ -209,24 +267,43 @@ const AppleLyricsView = ({
         isLyricsMountedRef.current = false;
       }
     }
-  }, [isLyricsView, isPlayerVisible]);
+  }, [
+    isLyricsView,
+    isPlayerVisible,
+    lyricsTransition,
+    lyricsRotation,
+    setIsLyricsMounted,
+  ]);
 
   const resetInactivityTimer = useCallback(() => {
     if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
     if (isLyricsView && !isLyricsCompactRef.current) {
       inactivityTimerRef.current = setTimeout(() => {
+        isLyricsCompactRef.current = true;
         setIsLyricsCompact(true);
-      }, 7000);
+      }, 3000);
     }
   }, [isLyricsView]);
 
+  useEffect(() => {
+    if (isLyricsView) {
+      isLyricsCompactRef.current = false;
+      setIsLyricsCompact(false);
+      resetInactivityTimer();
+    } else {
+      isLyricsCompactRef.current = false;
+      setIsLyricsCompact(false);
+      if (inactivityTimerRef.current) {
+        clearTimeout(inactivityTimerRef.current);
+      }
+    }
+  }, [isLyricsView, resetInactivityTimer]);
+
   const exitCompactMode = useCallback(() => {
+    isLyricsCompactRef.current = false;
     setIsLyricsCompact(false);
     resetInactivityTimer();
   }, [resetInactivityTimer]);
-
-  const exitCompactModeRef = useRef(exitCompactMode);
-  exitCompactModeRef.current = exitCompactMode;
 
   const onExitCompactModeRef = useRef(onExitCompactMode);
   onExitCompactModeRef.current = onExitCompactMode;
@@ -236,151 +313,75 @@ const AppleLyricsView = ({
     }
   }, [exitCompactMode]);
 
-  const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
+  const onRegisterResetTimerRef = useRef(onRegisterResetTimer);
+  onRegisterResetTimerRef.current = onRegisterResetTimer;
+  useEffect(() => {
+    if (onRegisterResetTimerRef.current) {
+      onRegisterResetTimerRef.current(resetInactivityTimer);
+    }
+  }, [resetInactivityTimer]);
 
-  const lyricsRef = useRef(lyrics);
-  lyricsRef.current = lyrics;
-
-  const isLyricsViewRef = useRef(isLyricsView);
-  isLyricsViewRef.current = isLyricsView;
-
-  const lastScrolledIndexRef = useRef(-1);
-  const lyricsInteractionTimerRef = useRef(null);
-  const isLyricsInteractingRef = useRef(false);
-  const lastInteractionTimeRef = useRef(0);
-  const isProgrammaticScrollRef = useRef(false);
-  const programmaticScrollTimeoutRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const scrollToActiveLyric = useCallback((animated = true) => {
-    if (!isPlayerVisible || !isLyricsViewRef.current || !lyricsRef.current || lyricsRef.current.length === 0 || !lyricsScrollRef.current) return;
-    const index = computeActiveLyricIndex(lyricsRef.current, currentTimeRef.current);
-    const scrollIndex = index <= 0 ? 0 : index;
-    lastScrolledIndexRef.current = scrollIndex;
-    const targetY = lyricLayouts.current[scrollIndex];
-    const scrollY = Math.max(0, (targetY !== undefined ? targetY : scrollIndex * 80) - 240);
+  const trackId = getTrackId(currentTrack);
 
-    isProgrammaticScrollRef.current = true;
-    if (programmaticScrollTimeoutRef.current) {
-      clearTimeout(programmaticScrollTimeoutRef.current);
+  // Reset flags and scroll positions on track change
+  useEffect(() => {
+    if (manualScrollTimeoutRef.current) {
+      clearTimeout(manualScrollTimeoutRef.current);
     }
-    lyricsScrollRef.current.scrollTo({ y: scrollY, animated });
-    programmaticScrollTimeoutRef.current = setTimeout(() => {
-      isProgrammaticScrollRef.current = false;
-    }, 800);
-  }, [isPlayerVisible]);
-
-  const startLyricsInteractionTimer = useCallback(() => {
-    lastInteractionTimeRef.current = Date.now();
-    isLyricsInteractingRef.current = true;
-    setIsAutoScrollPaused(true);
-    if (lyricsInteractionTimerRef.current) {
-      clearTimeout(lyricsInteractionTimerRef.current);
+    if (inactivityTimerRef.current) {
+      clearTimeout(inactivityTimerRef.current);
     }
-    lyricsInteractionTimerRef.current = setTimeout(() => {
-      isLyricsInteractingRef.current = false;
-      setIsAutoScrollPaused(false);
-      scrollToActiveLyric(true);
-    }, 5000);
-  }, [scrollToActiveLyric]);
-
-  const handleLyricsInteraction = useCallback(() => {
-    setIsAutoScrollPaused(true);
-    if (isLyricsCompactRef.current) {
-      exitCompactMode();
+    cancelAnimation(manualScrollY);
+    manualScrollY.value = 0;
+    setIsManualScrolling(false);
+    isManualScrollingRef.current = false;
+    setBaseTargetY(0);
+    baseTargetYShared.value = 0;
+    setIsInitialMount(true);
+    lyricLayouts.current = {};
+    if (isLyricsView) {
+      isLyricsCompactRef.current = false;
+      setIsLyricsCompact(false);
+      resetInactivityTimer();
     }
-    resetInactivityTimer();
-    startLyricsInteractionTimer();
-  }, [exitCompactMode, resetInactivityTimer, startLyricsInteractionTimer]);
+  }, [trackId, isLyricsView, resetInactivityTimer]);
 
-  const handleScroll = useCallback(() => {
-    if (isProgrammaticScrollRef.current) {
-      return;
+  // Transition from initial snap mount to animated wave springs
+  useEffect(() => {
+    if (isInitialMount) {
+      const t = setTimeout(() => {
+        setIsInitialMount(false);
+      }, 250);
+      return () => clearTimeout(t);
     }
-    setIsAutoScrollPaused(true);
-    handleLyricsInteraction();
-  }, [handleLyricsInteraction]);
+  }, [isInitialMount]);
 
-  const handleScrollBeginDrag = useCallback(() => {
-    isProgrammaticScrollRef.current = false;
-    setIsAutoScrollPaused(true);
-    handleLyricsInteraction();
-  }, [handleLyricsInteraction]);
-
-  const handleScrollEndDrag = useCallback((event) => {
-    const offsetY = event.nativeEvent?.contentOffset?.y ?? 0;
-    const velocityY = event.nativeEvent?.velocity?.y ?? 0;
-    if (offsetY < -45 || (offsetY < 0 && velocityY < -0.6)) {
-      if (onCloseRef.current) {
-        onCloseRef.current();
+  // Clean up timers on unmount
+  useEffect(() => {
+    return () => {
+      if (manualScrollTimeoutRef.current) {
+        clearTimeout(manualScrollTimeoutRef.current);
       }
-      return;
-    }
-    startLyricsInteractionTimer();
-  }, [startLyricsInteractionTimer]);
-
-  const handleMomentumScrollBegin = useCallback(() => {
-    if (isProgrammaticScrollRef.current) return;
-    if (lyricsInteractionTimerRef.current) {
-      clearTimeout(lyricsInteractionTimerRef.current);
-    }
-    isLyricsInteractingRef.current = true;
-    lastInteractionTimeRef.current = Date.now();
-    setIsAutoScrollPaused(true);
+      if (inactivityTimerRef.current) {
+        clearTimeout(inactivityTimerRef.current);
+      }
+    };
   }, []);
 
-  const handleMomentumScrollEnd = useCallback(() => {
-    if (isProgrammaticScrollRef.current) return;
-    startLyricsInteractionTimer();
-  }, [startLyricsInteractionTimer]);
-
+  // Fetch track lyrics
   useEffect(() => {
-    resetInactivityTimer();
-    return () => {
-      if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
-      if (lyricsInteractionTimerRef.current) clearTimeout(lyricsInteractionTimerRef.current);
-      if (programmaticScrollTimeoutRef.current) clearTimeout(programmaticScrollTimeoutRef.current);
-    };
-  }, [isLyricsView, isLyricsCompact, resetInactivityTimer]);
-
-  useEffect(() => {
-    if (!isLyricsView) {
-      if (inactivityTimerRef.current) {
-        clearTimeout(inactivityTimerRef.current);
-      }
-      setIsLyricsCompact(false);
-      if (lyricsInteractionTimerRef.current) {
-        clearTimeout(lyricsInteractionTimerRef.current);
-      }
-      isLyricsInteractingRef.current = false;
-      lastInteractionTimeRef.current = 0;
-      lastScrolledIndexRef.current = -1;
-      setIsAutoScrollPaused(false);
-    }
-  }, [isLyricsView]);
-
-  useEffect(() => {
-    if (currentTrack?.id) {
-      if (inactivityTimerRef.current) {
-        clearTimeout(inactivityTimerRef.current);
-      }
-      setIsLyricsCompact(false);
-      if (lyricsInteractionTimerRef.current) {
-        clearTimeout(lyricsInteractionTimerRef.current);
-      }
-      isLyricsInteractingRef.current = false;
-      lastInteractionTimeRef.current = 0;
-      setIsAutoScrollPaused(false);
+    if (trackId !== null) {
       setIsLoadingLyrics(true);
-      lastScrolledIndexRef.current = -1;
-      authFetch(`/api/tracks/${currentTrack.id}/lyrics`)
-        .then(res => res.json())
-        .then(data => {
+      authFetch(`/api/tracks/${encodeURIComponent(String(trackId))}/lyrics`)
+        .then((res) => res.json())
+        .then((data) => {
           if (data && data.lyrics) {
             const raw = data.lyrics;
-            const isSynced = data.isSynced !== undefined ? data.isSynced : isLrcSynced(raw);
+            const isSynced =
+              data.isSynced !== undefined ? data.isSynced : isLrcSynced(raw);
             setHasSyncedLyrics(isSynced);
 
             const parsed = parseLrc(raw);
@@ -395,54 +396,295 @@ const AppleLyricsView = ({
             setHasSyncedLyrics(false);
           }
         })
-        .catch(err => {
+        .catch(() => {
           setLyrics([]);
           setPlainLyricsText('');
           setHasSyncedLyrics(false);
         })
         .finally(() => setIsLoadingLyrics(false));
+    } else {
+      setLyrics([]);
+      setPlainLyricsText('');
+      setHasSyncedLyrics(false);
+      setIsLoadingLyrics(false);
     }
-  }, [currentTrack]);
+  }, [trackId]);
 
+  // Active lyric index computation
+  const activeIndex = useMemo(() => {
+    if (!hasSyncedLyrics || lyrics.length === 0) return -1;
+    return computeActiveLyricIndex(lyrics, currentTime);
+  }, [hasSyncedLyrics, lyrics, currentTime]);
+
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
+
+  // Focal position calculation: optical center at 40% of viewport
   useEffect(() => {
-    if (!isPlayerVisible || !isLyricsView || !hasSyncedLyrics) {
-      lastScrolledIndexRef.current = -1;
+    if (!isLyricsView && !isLyricsMounted) return;
+    if (activeIndex < 0 || !hasSyncedLyrics) {
+      setBaseTargetY(0);
       return;
     }
-    // Block autoscroll if user interacted within the last 5 seconds!
-    const timeSinceInteraction = Date.now() - lastInteractionTimeRef.current;
-    if (isLyricsInteractingRef.current || timeSinceInteraction < 5000 || isAutoScrollPaused) {
-      return;
-    }
-    if (lyrics.length > 0 && lyricsScrollRef.current) {
-      const index = computeActiveLyricIndex(lyrics, currentTime);
-      const scrollIndex = index <= 0 ? 0 : index;
-      if (scrollIndex !== lastScrolledIndexRef.current) {
-        const isFirst = lastScrolledIndexRef.current === -1;
-        lastScrolledIndexRef.current = scrollIndex;
-        const targetY = lyricLayouts.current[scrollIndex];
-        const scrollY = Math.max(0, (targetY !== undefined ? targetY : scrollIndex * 80) - 240);
 
-        isProgrammaticScrollRef.current = true;
-        if (programmaticScrollTimeoutRef.current) {
-          clearTimeout(programmaticScrollTimeoutRef.current);
-        }
-        lyricsScrollRef.current.scrollTo({ y: scrollY, animated: !isFirst });
-        programmaticScrollTimeoutRef.current = setTimeout(() => {
-          isProgrammaticScrollRef.current = false;
-        }, 800);
+    // Freeze autoscroll while user is manually scrolling
+    if (isManualScrolling) {
+      return;
+    }
+
+    const focalY = Math.max(160, height * 0.4);
+    const layout = lyricLayouts.current[activeIndex];
+    const lineTop = layout ? layout.y : activeIndex * 80;
+    const lineHeight = layout ? layout.height : 44;
+    const newTarget = -(lineTop - focalY + lineHeight / 2);
+    setBaseTargetY((prev) => {
+      const next = Math.abs(prev - newTarget) > 0.5 ? newTarget : prev;
+      baseTargetYShared.value = next;
+      return next;
+    });
+  }, [activeIndex, isManualScrolling, height, hasSyncedLyrics]);
+
+  // Record line layout from children
+  const handleLineLayout = useCallback((index, y, lineHeight) => {
+    lyricLayouts.current[index] = { y, height: lineHeight };
+    if (index === activeIndexRef.current && !isManualScrollingRef.current) {
+      const focalY = Math.max(160, heightRef.current * 0.4);
+      const newTarget = -(y - focalY + (lineHeight || 44) / 2);
+      setBaseTargetY((prev) => {
+        const next = Math.abs(prev - newTarget) > 0.5 ? newTarget : prev;
+        baseTargetYShared.value = next;
+        return next;
+      });
+    }
+  }, []);
+
+  // Manual scroll gesture handlers with full 60/120fps UI-thread momentum
+  const handleManualScrollStart = useCallback(() => {
+    if (manualScrollTimeoutRef.current) {
+      clearTimeout(manualScrollTimeoutRef.current);
+    }
+    if (inactivityTimerRef.current) {
+      clearTimeout(inactivityTimerRef.current);
+    }
+    if (!isManualScrollingRef.current) {
+      setIsManualScrolling(true);
+      isManualScrollingRef.current = true;
+    }
+  }, []);
+
+  const handleManualScrollFinished = useCallback(() => {
+    setIsManualScrolling(false);
+    isManualScrollingRef.current = false;
+  }, []);
+
+  const scheduleManualScrollResume = useCallback(() => {
+    if (manualScrollTimeoutRef.current) {
+      clearTimeout(manualScrollTimeoutRef.current);
+    }
+    if (!isLyricsCompactRef.current) {
+      resetInactivityTimer();
+    }
+    manualScrollTimeoutRef.current = setTimeout(() => {
+      manualScrollY.value = withSpring(
+        0,
+        {
+          damping: 26,
+          stiffness: 200,
+          mass: 0.8,
+        },
+        (finished) => {
+          'worklet';
+          if (finished) {
+            runOnJS(handleManualScrollFinished)();
+          }
+        },
+      );
+    }, 3000);
+  }, [resetInactivityTimer, handleManualScrollFinished, manualScrollY]);
+
+  // Handle line click: cancel manual scroll, reset offset, and seek
+  const handleLineClick = useCallback(
+    (time) => {
+      if (manualScrollTimeoutRef.current) {
+        clearTimeout(manualScrollTimeoutRef.current);
       }
-    }
-  }, [currentTime, isLyricsView, lyrics, isAutoScrollPaused, hasSyncedLyrics]);
+      cancelAnimation(manualScrollY);
+      manualScrollY.value = withSpring(0, {
+        damping: 26,
+        stiffness: 220,
+        mass: 0.8,
+      });
+      setIsManualScrolling(false);
+      isManualScrollingRef.current = false;
+      if (time !== null && seekTo) {
+        seekTo(time);
+      }
+      if (!isLyricsCompactRef.current) {
+        resetInactivityTimer();
+      }
+    },
+    [seekTo, resetInactivityTimer, manualScrollY],
+  );
 
-  const styles = useMemo(() => createLyricsStyles({
-    width,
-    height,
-  }), [width, height]);
+  const panGesture = useMemo(() => {
+    return Gesture.Pan()
+      .activeOffsetY([-6, 6])
+      .failOffsetX([-35, 35])
+      .onStart(() => {
+        'worklet';
+        cancelAnimation(manualScrollY);
+        dragStartY.value = manualScrollY.value;
+        runOnJS(handleManualScrollStart)();
+      })
+      .onUpdate((event) => {
+        'worklet';
+        const focalY = Math.max(160, heightShared.value * 0.4);
+        const cHeight = Math.max(heightShared.value, contentHeight.value);
+        const maxS = Math.max(0, -baseTargetYShared.value + 60);
+        const minS = Math.min(
+          0,
+          -(cHeight - focalY) - baseTargetYShared.value - 120,
+        );
+
+        const next = dragStartY.value + event.translationY;
+        if (next > maxS) {
+          manualScrollY.value = maxS + (next - maxS) * 0.35;
+        } else if (next < minS) {
+          manualScrollY.value = minS + (next - minS) * 0.35;
+        } else {
+          manualScrollY.value = next;
+        }
+      })
+      .onEnd((event) => {
+        'worklet';
+        const focalY = Math.max(160, heightShared.value * 0.4);
+        const cHeight = Math.max(heightShared.value, contentHeight.value);
+        const maxS = Math.max(0, -baseTargetYShared.value + 60);
+        const minS = Math.min(
+          0,
+          -(cHeight - focalY) - baseTargetYShared.value - 120,
+        );
+
+        if (manualScrollY.value > maxS) {
+          manualScrollY.value = withSpring(maxS, {
+            damping: 24,
+            stiffness: 200,
+          });
+        } else if (manualScrollY.value < minS) {
+          manualScrollY.value = withSpring(minS, {
+            damping: 24,
+            stiffness: 200,
+          });
+        } else {
+          manualScrollY.value = withDecay({
+            velocity: event.velocityY,
+            clamp: [minS, maxS],
+            rubberBandEffect: true,
+            rubberBandFactor: 0.6,
+            deceleration: 0.998,
+          });
+        }
+        runOnJS(scheduleManualScrollResume)();
+      });
+  }, [
+    handleManualScrollStart,
+    scheduleManualScrollResume,
+    manualScrollY,
+    dragStartY,
+    heightShared,
+    contentHeight,
+    baseTargetYShared,
+  ]);
+
+  const animatedListStyle = useAnimatedStyle(() => {
+    return {
+      transform: [{ translateY: manualScrollY.value }],
+    };
+  });
+
+  const internalLyricsOverlaysStyle = useAnimatedStyle(() => {
+    if (!lyricsTransition) return { opacity: 1 };
+    const val =
+      typeof lyricsTransition.value === 'number' ? lyricsTransition.value : 1;
+    const clamped = Math.max(0.2, Math.min(0.85, val));
+    const opacity = (clamped - 0.2) / 0.65;
+    return { opacity };
+  });
+
+  const styles = useMemo(
+    () =>
+      createLyricsStyles({
+        width,
+        height,
+        insets,
+        isEffectivelyCompact,
+      }),
+    [width, height, insets, isEffectivelyCompact],
+  );
+
+  const renderedSyncedLyrics = useMemo(() => {
+    if (!hasSyncedLyrics || lyrics.length === 0) return null;
+    return lyrics.map((line, idx) => {
+      const isActive = activeIndex >= 0 && idx === activeIndex;
+      return (
+        <AnimatedLyricLine
+          key={idx}
+          text={line.text}
+          index={idx}
+          activeIndex={activeIndex}
+          targetY={baseTargetY}
+          isActive={isActive}
+          isInitial={isInitialMount}
+          isManualScrolling={isManualScrolling}
+          baseStyle={styles.lyricLine}
+          onLayout={handleLineLayout}
+          onPress={() => handleLineClick(line.time)}
+        />
+      );
+    });
+  }, [
+    hasSyncedLyrics,
+    lyrics,
+    activeIndex,
+    baseTargetY,
+    isInitialMount,
+    isManualScrolling,
+    styles.lyricLine,
+    handleLineLayout,
+    handleLineClick,
+  ]);
+
+  const renderedPlainLyrics = useMemo(() => {
+    if (!plainLyricsText || plainLyricsText.trim().length === 0) return null;
+    return parsePlainLyrics(
+      plainLyricsText || lyrics.map((l) => l.text).join('\n'),
+    ).map((row, idx) => {
+      if (row.type === 'stanza') {
+        return <View key={idx} style={styles.plainStanzaSpacer} />;
+      }
+      if (row.type === 'header') {
+        return (
+          <Text key={idx} style={styles.plainSectionTitle}>
+            {row.text}
+          </Text>
+        );
+      }
+      return (
+        <Text key={idx} style={styles.plainLyricText}>
+          {row.text}
+        </Text>
+      );
+    });
+  }, [
+    plainLyricsText,
+    lyrics,
+    styles.plainStanzaSpacer,
+    styles.plainSectionTitle,
+    styles.plainLyricText,
+  ]);
 
   return (
     <>
-      {/* Lyrics View (Full Screen, behind safeArea controls) */}
       {(isLyricsView || isLyricsMounted) && (
         <Animated.View
           style={[
@@ -456,12 +698,15 @@ const AppleLyricsView = ({
               width: width,
               height: height,
               zIndex: 5,
-            }
+            },
           ]}
-          onTouchStart={handleLyricsInteraction}
-          onTouchMove={handleLyricsInteraction}
-          pointerEvents={(!isPlayerVisible || isQueueVisible || !isLyricsView) ? 'none' : 'auto'}
+          pointerEvents={
+            !isPlayerVisible || isQueueVisible || !isLyricsView
+              ? 'none'
+              : 'auto'
+          }
         >
+          {/* Header */}
           <GestureDetector gesture={lyricsHeaderSwipeGesture}>
             <Animated.View
               style={[
@@ -473,11 +718,11 @@ const AppleLyricsView = ({
                   top: 0,
                   left: 0,
                   right: 0,
-                  paddingTop: insets.top + 10,
-                  height: (insets.top || 47) + 65,
+                  paddingTop: (insets?.top || 47) + 10,
+                  height: (insets?.top || 47) + 64,
                   backgroundColor: 'transparent',
                   paddingHorizontal: 30,
-                }
+                },
               ]}
             >
               <TouchableOpacity
@@ -486,9 +731,18 @@ const AppleLyricsView = ({
                 activeOpacity={0.8}
               >
                 <View style={styles.lyricsMiniArtSpacer} />
-                <Animated.View style={[styles.lyricsMiniTextContainer, lyricsMiniTextAnimatedStyle]}>
-                  <Text style={styles.lyricsMiniTitle} numberOfLines={1}>{displayTitle}</Text>
-                  <Text style={styles.lyricsMiniArtist} numberOfLines={1}>{displayArtist}</Text>
+                <Animated.View
+                  style={[
+                    styles.lyricsMiniTextContainer,
+                    lyricsMiniTextAnimatedStyle,
+                  ]}
+                >
+                  <Text style={styles.lyricsMiniTitle} numberOfLines={1}>
+                    {displayTitle}
+                  </Text>
+                  <Text style={styles.lyricsMiniArtist} numberOfLines={1}>
+                    {displayArtist}
+                  </Text>
                 </Animated.View>
               </TouchableOpacity>
               <Animated.View style={lyricsMiniHeartAnimatedStyle}>
@@ -498,105 +752,86 @@ const AppleLyricsView = ({
                   style={styles.lyricsHeartBtn}
                 >
                   <Ionicons
-                    name={trackIsLiked ? "heart" : "heart-outline"}
+                    name={trackIsLiked ? 'heart' : 'heart-outline'}
                     size={24}
-                    color={trackIsLiked ? "#ff2d55" : "#e5e5ea"}
+                    color={trackIsLiked ? '#ff2d55' : '#e5e5ea'}
                   />
                 </TouchableOpacity>
               </Animated.View>
             </Animated.View>
           </GestureDetector>
 
-          <Animated.View style={[{ flex: 1, width: '100%' }, lyricsContentAnimatedStyle]}>
+          {/* Body */}
+          <Animated.View
+            style={[
+              { flex: 1, width: '100%', overflow: 'hidden' },
+              lyricsContentAnimatedStyle,
+            ]}
+          >
             {isLoadingLyrics ? (
-              <ActivityIndicator color="#fff" size="large" style={{ marginTop: 200 }} />
-            ) : (lyrics.length > 0 || (plainLyricsText && plainLyricsText.trim().length > 0)) ? (
+              <ActivityIndicator
+                color="#fff"
+                size="large"
+                style={{ marginTop: 200 }}
+              />
+            ) : hasSyncedLyrics && lyrics.length > 0 ? (
+              /* Synced Lyrics with Staggered Traffic-Jam Wave Propagation */
+              <GestureDetector gesture={panGesture}>
+                <Animated.View style={styles.syncedLyricsWrapper}>
+                  <Animated.View
+                    style={[styles.syncedLyricsList, animatedListStyle]}
+                    onLayout={(e) => {
+                      contentHeight.value = e.nativeEvent.layout.height;
+                    }}
+                  >
+                    {renderedSyncedLyrics}
+                  </Animated.View>
+                </Animated.View>
+              </GestureDetector>
+            ) : plainLyricsText && plainLyricsText.trim().length > 0 ? (
+              /* Plain Unsynced Lyrics fallback */
               <ScrollView
                 ref={lyricsScrollRef}
                 style={styles.lyricsScrollView}
                 showsVerticalScrollIndicator={false}
-                scrollEventThrottle={16}
-                onTouchStart={handleLyricsInteraction}
-                onScroll={handleScroll}
-                onScrollBeginDrag={handleScrollBeginDrag}
-                onScrollEndDrag={handleScrollEndDrag}
-                onMomentumScrollBegin={handleMomentumScrollBegin}
-                onMomentumScrollEnd={handleMomentumScrollEnd}
+                onScrollBeginDrag={() => {
+                  if (inactivityTimerRef.current) {
+                    clearTimeout(inactivityTimerRef.current);
+                  }
+                }}
+                onScrollEndDrag={() => {
+                  if (!isLyricsCompactRef.current) {
+                    resetInactivityTimer();
+                  }
+                }}
+                onMomentumScrollEnd={() => {
+                  if (!isLyricsCompactRef.current) {
+                    resetInactivityTimer();
+                  }
+                }}
                 contentContainerStyle={{
                   paddingTop: insets.top + 115,
-                  paddingBottom: isEffectivelyCompact ? ((insets.bottom || 34) + 160) : ((insets.bottom || 34) + 235),
+                  paddingBottom: isEffectivelyCompact
+                    ? (insets.bottom || 34) + 160
+                    : (insets.bottom || 34) + 235,
                   paddingHorizontal: 30,
                 }}
               >
-                {!hasSyncedLyrics ? (
-                  <View style={styles.plainLyricsWrapper}>
-                    {(plainLyricsText || lyrics.map(l => l.text).join('\n'))
-                      .split('\n')
-                      .map((line, idx) => {
-                        const trimmed = line.trim();
-                        if (!trimmed) {
-                          return <View key={idx} style={styles.plainStanzaSpacer} />;
-                        }
-                        const isHeader = /^\[.+\]$/.test(trimmed);
-                        if (isHeader) {
-                          return (
-                            <Text key={idx} style={styles.plainSectionTitle}>
-                              {trimmed.replace(/^\[|\]$/g, '')}
-                            </Text>
-                          );
-                        }
-                        return (
-                          <Text key={idx} style={styles.plainLyricText}>
-                            {trimmed}
-                          </Text>
-                        );
-                      })}
-                  </View>
-                ) : (
-                  (() => {
-                    const activeIndex = computeActiveLyricIndex(lyrics, currentTime);
-
-                    return lyrics.map((line, idx) => {
-                      const isActive = activeIndex >= 0 && idx === activeIndex;
-                      const distance = activeIndex === -2
-                        ? 0
-                        : activeIndex === -1
-                          ? (idx + 1)
-                          : Math.abs(idx - activeIndex);
-
-                      return (
-                        <AnimatedLyricLine
-                          key={idx}
-                          text={line.text}
-                          isActive={isActive}
-                          distance={distance}
-                          activeIndex={activeIndex}
-                          isAutoScrollPaused={isAutoScrollPaused}
-                          index={idx}
-                          baseStyle={styles.lyricLine}
-                          onLayout={(i, y) => {
-                            lyricLayouts.current[i] = y;
-                          }}
-                          onPressIn={handleLyricsInteraction}
-                          onPress={() => {
-                            handleLyricsInteraction();
-                            if (line.time !== null && seekTo) {
-                              seekTo(line.time);
-                            }
-                          }}
-                        />
-                      );
-                    });
-                  })()
-                )}
+                <View style={styles.plainLyricsWrapper}>
+                  {renderedPlainLyrics}
+                </View>
               </ScrollView>
             ) : (
               <Text style={styles.noLyricsText}>Lyrics not found</Text>
             )}
           </Animated.View>
 
-          <Animated.View style={[StyleSheet.absoluteFill, lyricsOverlaysAnimatedStyle]} pointerEvents="none">
-            <TopBlurOverlay animatedBgStyle={animatedBgStyle} insets={insets} />
+          {/* Top and Bottom Blur Vignettes */}
+          <Animated.View
+            style={[StyleSheet.absoluteFill, internalLyricsOverlaysStyle]}
+            pointerEvents="none"
+          >
+            <TopBlurOverlay insets={insets} />
             <BottomBlurOverlay insets={insets} />
           </Animated.View>
         </Animated.View>
@@ -605,4 +840,4 @@ const AppleLyricsView = ({
   );
 };
 
-export default AppleLyricsView;
+export default React.memo(AppleLyricsView);
