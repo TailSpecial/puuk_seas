@@ -44,15 +44,38 @@ describe('patch-react-native-menu', () => {
   });
 
   test('patches Fabric row interactions once and preserves the tap trigger', () => {
-    const fabricFile = path.join(path.dirname(targetFile), 'NewArch', 'MenuView.mm');
+    const fabricFile = path.join(
+      path.dirname(targetFile),
+      'NewArch',
+      'MenuView.mm',
+    );
+    const specFile = path.join(
+      path.dirname(targetFile),
+      '..',
+      'src',
+      'NativeModuleSpecs',
+      'UIMenuNativeComponent.ts',
+    );
     execSync(`node "${patchScriptPath}"`, { stdio: 'pipe' });
     const patched = fs.readFileSync(fabricFile, 'utf8');
+    const spec = fs.readFileSync(specFile, 'utf8');
     execSync(`node "${patchScriptPath}"`, { stdio: 'pipe' });
 
     expect(fs.readFileSync(fabricFile, 'utf8')).toBe(patched);
-    expect(patched).toContain('[self addInteraction:_rowContextMenuInteraction]');
-    expect(patched).toContain('[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress]');
+    expect(fs.readFileSync(specFile, 'utf8')).toBe(spec);
+    expect(spec).toContain('puukDragUrl?: string;');
+    expect(patched).toContain(
+      '[self addInteraction:_rowContextMenuInteraction]',
+    );
+    expect(patched).toContain(
+      '[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress]',
+    );
     expect(patched).toContain('_view.userInteractionEnabled = !enabled;');
     expect(patched).toContain('willDisplayMenuForConfiguration:');
+    expect(patched).toContain('newViewProps.puukDragUrl.c_str()');
+    expect(patched).toContain('[self addInteraction:_rowDragInteraction]');
+    expect(patched).toContain('[self updateRowDragWithURLString:nil]');
+    expect(patched).toContain('initWithObject:url');
+    expect(patched).toContain('registerObject:url.absoluteString');
   });
 });

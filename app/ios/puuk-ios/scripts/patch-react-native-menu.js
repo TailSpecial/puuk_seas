@@ -89,6 +89,23 @@ const fabricMenuFile = path.join(
   'NewArch',
   'MenuView.mm',
 );
+
+function patchMenuFile(file, marker, replacements) {
+  const source = fs.readFileSync(file, 'utf8');
+  if (source.includes(marker)) return;
+
+  let patched = source;
+  for (const [anchor, replacement] of replacements) {
+    if (!patched.includes(anchor)) {
+      throw new Error(
+        `Unable to patch track link dragging in ${path.basename(file)}.`,
+      );
+    }
+    patched = patched.replace(anchor, replacement);
+  }
+  fs.writeFileSync(file, patched, 'utf8');
+}
+
 if (fs.existsSync(fabricMenuFile)) {
   const source = fs.readFileSync(fabricMenuFile, 'utf8');
   if (!source.includes('updateRowContextMenu:')) {
@@ -180,4 +197,81 @@ if (fs.existsSync(fabricMenuFile)) {
     }
     fs.writeFileSync(fabricMenuFile, patched, 'utf8');
   }
+
+  const nativeSpec = path.join(
+    path.dirname(targetFile),
+    '..',
+    'src',
+    'NativeModuleSpecs',
+    'UIMenuNativeComponent.ts',
+  );
+  patchMenuFile(nativeSpec, 'puukDragUrl?: string;', [
+    [
+      'shouldOpenOnLongPress?: boolean;',
+      'shouldOpenOnLongPress?: boolean;\n\tpuukDragUrl?: string;',
+    ],
+  ]);
+
+  patchMenuFile(fabricMenuFile, 'itemsForBeginningSession:', [
+    [
+      'UIContextMenuInteractionDelegate>',
+      'UIContextMenuInteractionDelegate, UIDragInteractionDelegate>',
+    ],
+    [
+      'UIContextMenuInteraction *_rowContextMenuInteraction;',
+      `UIContextMenuInteraction *_rowContextMenuInteraction;
+    UIDragInteraction *_rowDragInteraction;
+    NSURL *_rowDragURL;`,
+    ],
+    [
+      '[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];',
+      `[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];
+        NSString *dragURLString = newViewProps.shouldOpenOnLongPress
+            ? [NSString stringWithUTF8String:newViewProps.puukDragUrl.c_str()]
+            : nil;
+        [self updateRowDragWithURLString:dragURLString];`,
+    ],
+    [
+      '    [super prepareForRecycle];',
+      '    [self updateRowDragWithURLString:nil];\n    [super prepareForRecycle];',
+    ],
+    [
+      '\n@end\n#endif',
+      `
+// UIKit arbitrates the menu and drag gestures when both interactions share a view.
+- (void)updateRowDragWithURLString:(NSString *)urlString
+{
+    _rowDragURL = urlString.length ? [NSURL URLWithString:urlString] : nil;
+    if (_rowDragURL && !_rowDragInteraction) {
+        _rowDragInteraction = [[UIDragInteraction alloc] initWithDelegate:self];
+        _rowDragInteraction.enabled = YES;
+        [self addInteraction:_rowDragInteraction];
+    } else if (!_rowDragURL && _rowDragInteraction) {
+        [self removeInteraction:_rowDragInteraction];
+        _rowDragInteraction = nil;
+    }
+}
+
+- (NSArray<UIDragItem *> *)dragInteraction:(UIDragInteraction *)interaction
+                  itemsForBeginningSession:(id<UIDragSession>)session
+{
+    NSURL *url = _rowDragURL;
+    if (!url) {
+        return @[];
+    }
+    NSItemProvider *provider = [[NSItemProvider alloc] initWithObject:url];
+    [provider registerObject:url.absoluteString visibility:NSItemProviderRepresentationVisibilityAll];
+    return @[[[UIDragItem alloc] initWithItemProvider:provider]];
+}
+
+- (BOOL)dragInteraction:(UIDragInteraction *)interaction
+    sessionAllowsMoveOperation:(id<UIDragSession>)session
+{
+    return NO;
+}
+
+@end
+#endif`,
+    ],
+  ]);
 }
