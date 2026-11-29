@@ -83,3 +83,101 @@ for (const swiftFile of swiftFiles) {
     );
   }
 }
+
+const fabricMenuFile = path.join(
+  path.dirname(targetFile),
+  'NewArch',
+  'MenuView.mm',
+);
+if (fs.existsSync(fabricMenuFile)) {
+  const source = fs.readFileSync(fabricMenuFile, 'utf8');
+  if (!source.includes('updateRowContextMenu:')) {
+    const patched = source
+      .replace(
+        '<RCTMenuViewViewProtocol>',
+        '<RCTMenuViewViewProtocol, UIContextMenuInteractionDelegate>',
+      )
+      .replace(
+        ' * _view;',
+        ' * _view;\n    UIContextMenuInteraction *_rowContextMenuInteraction;',
+      )
+      .replace(
+        '    [super updateProps:props oldProps:oldProps];',
+        `    if (@available(iOS 14.0, *)) {
+        [self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];
+    }
+    [super updateProps:props oldProps:oldProps];`,
+      )
+      .replace(
+        '\n@end\n#endif',
+        `
+// Fabric renders React children beside the UIButton. Attach the long-press
+// interaction to their parent so UIKit lifts the actual row as its preview.
+- (void)updateRowContextMenu:(BOOL)enabled
+{
+    if (enabled && !_rowContextMenuInteraction) {
+        _rowContextMenuInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
+        [self addInteraction:_rowContextMenuInteraction];
+    } else if (!enabled && _rowContextMenuInteraction) {
+        [self removeInteraction:_rowContextMenuInteraction];
+        _rowContextMenuInteraction = nil;
+    }
+    _view.userInteractionEnabled = !enabled;
+    self.overrideUserInterfaceStyle = enabled ? _view.overrideUserInterfaceStyle : UIUserInterfaceStyleUnspecified;
+}
+
+- (void)prepareForRecycle
+{
+    if (_rowContextMenuInteraction) {
+        [self updateRowContextMenu:NO];
+    }
+    [super prepareForRecycle];
+}
+
+- (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+                      configurationForMenuAtLocation:(CGPoint)location
+{
+    if (@available(iOS 14.0, *)) {
+        UIMenu *menu = ((UIButton *)_view).menu;
+        if (menu.children.count) {
+            return [UIContextMenuConfiguration configurationWithIdentifier:nil
+                                                           previewProvider:nil
+                                                            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
+                return menu;
+            }];
+        }
+    }
+    return nil;
+}
+
+- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+            willDisplayMenuForConfiguration:(UIContextMenuConfiguration *)configuration
+                                     animator:(id<UIContextMenuInteractionAnimating>)animator
+{
+    [self onOpenMenu];
+}
+
+- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+       willEndForConfiguration:(UIContextMenuConfiguration *)configuration
+                       animator:(id<UIContextMenuInteractionAnimating>)animator
+{
+    [self onCloseMenu];
+}
+
+@end
+#endif`,
+      );
+    if (
+      !patched.includes(
+        'UIContextMenuInteraction *_rowContextMenuInteraction;',
+      ) ||
+      !patched.includes(
+        '[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];',
+      ) ||
+      !patched.includes('- (void)updateRowContextMenu:')
+    ) {
+      throw new Error('Unable to patch the Fabric track row menu interaction.');
+    }
+    fs.writeFileSync(fabricMenuFile, patched, 'utf8');
+  }
+}
