@@ -1466,24 +1466,34 @@ describe('usePlayerController', () => {
 
   describe('Playback initiation', () => {
     test('handles asynchronous playback rejection without an unhandled promise', async () => {
-      const originalError = console.error;
-      console.error = jest.fn();
+      const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
       defaultPlaybackCoordinator.play.mockRejectedValueOnce(
-        Object.assign(new Error('Remote replace failed'), {
-          type: 'remote_replace_error',
+        Object.assign(new Error('https://puuk.app/api/stream/404?mt=secret'), {
+          code: 'ticket_error',
+          status: 403,
         }),
       );
 
-      await act(async () => {
-        controller.playTrack({ id: 404, title: 'Rejected Track' });
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      try {
+        await act(async () => {
+          controller.playTrack({ id: 404, title: 'Rejected Track' });
+        });
 
-      expect(console.error).toHaveBeenCalledWith(
-        '[usePlayerController] Playback command failed',
-      );
-      console.error = originalError;
+        expect(errorLog).toHaveBeenCalledWith(
+          '[usePlayerController] Playback command failed',
+          {
+            requestId: expect.stringMatching(/^selection_\d+$/),
+            phase: 'start',
+            code: 'ticket_error',
+            httpStatus: 403,
+            source: null,
+            nativeIdentity: false,
+            offlineOnly: false,
+          },
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
     });
 
     test('starts playback before requesting future recommendations', async () => {

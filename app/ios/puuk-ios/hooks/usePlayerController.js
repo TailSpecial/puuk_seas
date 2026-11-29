@@ -98,6 +98,21 @@ export function normalizeTrackDto(source) {
 const MAX_EXCLUDE_IDS = 100;
 // Ограничение будущего буфера волны и истории сессии.
 const MAX_QUEUE_BUFFER = 400;
+const PLAYBACK_ERROR_CODES = new Set([
+  'abort',
+  'auth',
+  'auth_error',
+  'invalid_ticket',
+  'invalid_url',
+  'local_cache_error',
+  'network',
+  'network_timeout',
+  'not_found',
+  'play_error',
+  'remote_replace_error',
+  'ticket_error',
+  'timeout',
+]);
 const WAVE_RETRY_DELAY = 30_000;
 const WAVE_REQUEST = { retry: 0, timeout: 3500 };
 const WAVE_RESERVE_DELAY_MS = 400;
@@ -1059,8 +1074,32 @@ export default function usePlayerController({ setTracks }) {
       currentTimeRef.current = 0;
       intentRef.current = 'play';
       setLoadedPlayback(null);
-      const reportPlaybackError = () => {
-        console.error('[usePlayerController] Playback command failed');
+      const isCurrent = () =>
+        mountedRef.current &&
+        request === playbackRequestRef.current &&
+        authEpoch === authEpochRef.current;
+      const reportPlaybackError = (error, phase) => {
+        if (!isCurrent()) return;
+        const code = [error?.code, error?.type].find((value) =>
+          PLAYBACK_ERROR_CODES.has(value),
+        );
+        const status = error?.status ?? error?.statusCode ?? error?.response?.status;
+        const playback = defaultPlaybackCoordinator.getState();
+        console.error('[usePlayerController] Playback command failed', {
+          requestId,
+          phase,
+          code: code ?? 'unknown',
+          httpStatus:
+            Number.isInteger(status) && status >= 100 && status <= 599
+              ? status
+              : null,
+          source:
+            playback.current?.requestId === requestId
+              ? playback.current.source
+              : null,
+          nativeIdentity: playback.identityAvailable === true,
+          offlineOnly,
+        });
       };
 
       let playbackPromise;
@@ -1079,16 +1118,14 @@ export default function usePlayerController({ setTracks }) {
           ...(offlineOnly ? { offlineOnly: true } : {}),
         });
       } catch (e) {
-        reportPlaybackError(e);
+        reportPlaybackError(e, 'dispatch');
         return Promise.resolve({ isLocal: false, uri: null, error: e });
       }
 
       return Promise.resolve(playbackPromise)
         .then((result) => {
           if (
-            mountedRef.current &&
-            request === playbackRequestRef.current &&
-            authEpoch === authEpochRef.current &&
+            isCurrent() &&
             result?.uri &&
             !result.error &&
             !result.superseded
@@ -1105,7 +1142,7 @@ export default function usePlayerController({ setTracks }) {
           return result;
         })
         .catch((error) => {
-          reportPlaybackError(error);
+          reportPlaybackError(error, 'start');
           return { isLocal: false, uri: null, error };
         });
     },
