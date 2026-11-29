@@ -12,6 +12,10 @@ import {
   removeCachedCatalog,
 } from '../../../shared/api/apiCache';
 import { authFetch } from '../../../shared/api/api';
+import { MenuView } from '@react-native-menu/menu';
+
+jest.mock('@react-native-menu/menu', () => ({ MenuView: 'MenuView' }));
+jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
@@ -125,6 +129,21 @@ describe('LibraryScreen', () => {
       (node) => node.props.children === 'Chill Vibes',
     );
     expect(playlistNodes.length).toBeGreaterThan(0);
+
+    const playlistMenu = renderer.root
+      .findAllByType(MenuView)
+      .find(({ props }) => props.puukPreview?.title === 'Chill Vibes');
+    expect(playlistMenu.props.puukPreview.subtitle).toBe('5 tracks');
+    expect(playlistMenu.props.actions.map(({ id }) => id)).toEqual([
+      'open',
+      'rename',
+      'delete',
+    ]);
+    playlistMenu.props.onPressAction({ nativeEvent: { event: 'open' } });
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Playlist', {
+      playlistId: 'pl-1',
+      playlistName: 'Chill Vibes',
+    });
 
     const historyNodes = renderer.root.findAll(
       (node) => node.props.children === 'Recent Song 1',

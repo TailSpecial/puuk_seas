@@ -10,6 +10,8 @@ import {
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
+import { getOfflineCoverUri } from '../../offline/artwork';
 import { removeOfflineCollection } from '../../offline/collections';
 import { isOfflineSessionCurrent } from '../../offline';
 import { getSettings } from '../../shared/storage/settings';
@@ -174,30 +176,44 @@ export default function DownloadedScreen({
         renderSectionHeader={({ section: { collection } }) => {
           const { key, progress } = collection;
           const title = collectionTitle(collection);
+          const isAlbum = key.kind === 'album';
+          const isFavorites = key.kind === 'favorites';
           const open = () =>
-            key.kind === 'album'
+            isAlbum
               ? navigation.navigate('Album', {
                   albumId: key.collectionId,
                   albumTitle: title,
                 })
               : navigation.navigate('Playlist', {
                   playlistId:
-                    key.kind === 'favorites' ? 'favorites' : key.collectionId,
+                    isFavorites ? 'favorites' : key.collectionId,
                   playlistName: title,
                 });
           return (
             <View style={[s.card, s.cardHeader]}>
-              <TouchableOpacity
+              <EntityPreviewMenu
                 accessibilityRole="button"
                 style={s.control}
                 accessibilityLabel={`${title}, ${progress.ready} / ${progress.total}`}
                 onPress={open}
+                preview={{
+                  title,
+                  subtitle: `${progress.ready} / ${progress.total} ${text('ready', 'готово')}`,
+                  symbol: isAlbum
+                    ? 'opticaldisc'
+                    : isFavorites
+                      ? 'heart.fill'
+                      : 'music.note.list',
+                }}
+                previewArtwork={getOfflineCoverUri(
+                  collection.tracks[0]?.coverArt,
+                )}
               >
                 <Text style={s.title}>{title}</Text>
                 <Text style={s.note}>
                   {progress.ready} / {progress.total} {text('ready', 'готово')}
                 </Text>
-              </TouchableOpacity>
+              </EntityPreviewMenu>
               {progress.total === 0 && (
                 <Text style={s.note}>
                   {text(
@@ -237,6 +253,7 @@ export default function DownloadedScreen({
               {state === 'ready' ? (
                 <TrackRowMenu
                   track={track}
+                  previewArtwork={getOfflineCoverUri(track.coverArt)}
                   accessibilityRole="button"
                   style={s.track}
                   accessibilityLabel={`${text('Play', 'Воспроизвести')} ${track.title}, ${track.artist || ''}`}

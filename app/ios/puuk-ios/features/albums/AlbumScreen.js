@@ -151,9 +151,13 @@ export default function AlbumScreen({
     if (isOfflineSessionCurrent(session)) setSaved(!saved);
   };
 
+  const resolvedTitle = album?.title || albumTitle;
+  const resolvedCover = album?.coverArt || coverArt;
   const renderTrack = ({ item, index }) => (
     <TrackRowMenu
       track={item}
+      previewArtwork={resolvedCover || item.coverArt}
+      previewAlbumTitle={resolvedTitle}
       style={styles.trackRow}
       activeOpacity={0.6}
       onPress={() => onPlayTrackList(tracks, index)}
@@ -180,8 +184,6 @@ export default function AlbumScreen({
     </TrackRowMenu>
   );
 
-  const resolvedTitle = album?.title || albumTitle;
-  const resolvedCover = album?.coverArt || coverArt;
   const albumArtist = album?.artists?.length
     ? album.artists.map((artist) => artist.name).join(', ')
     : album?.album_artist || album?.artist;

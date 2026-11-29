@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import CoverImage from '../../shared/media/CoverImage';
+import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import { fetchPersonalizedRecommendations } from '../../shared/api/recommendations';
 import {
   getSettings,
@@ -86,11 +87,18 @@ export const GenreMixCard = React.memo(function GenreMixCard({
   );
 
   return (
-    <AnimatedTouchable
+    <EntityPreviewMenu
+      as={AnimatedTouchable}
       entering={FadeInRight.delay(Math.min(index * 40, 300)).duration(320)}
       style={styles.card}
       activeOpacity={0.75}
       onPress={handleCardPress}
+      preview={{
+        title,
+        subtitle: 'made for you',
+        detail: `${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}`,
+        symbol: 'music.note.list',
+      }}
       accessibilityRole="button"
       accessibilityLabel={`${title}, made for you, ${trackCount} tracks`}
       testID={`genre-mix-card-${section.id || index}`}
@@ -145,7 +153,7 @@ export const GenreMixCard = React.memo(function GenreMixCard({
       <Text style={styles.cardSubtitle} numberOfLines={1}>
         made for you
       </Text>
-    </AnimatedTouchable>
+    </EntityPreviewMenu>
   );
 });
 

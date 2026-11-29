@@ -52,6 +52,12 @@ it('preserves ordinary taps and suppresses playback when a hold opens the menu',
   const touch = { nativeEvent: { identifier: 0 } };
 
   expect(menu.props.shouldOpenOnLongPress).toBe(true);
+  expect(menu.props.puukPreview).toEqual({
+    title: 'Song',
+    subtitle: 'First, Second',
+    detail: 'Album',
+    symbol: 'music.note',
+  });
   row.props.onPressIn();
   menu.props.onOpenMenu();
   row.props.onPress(touch);

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import Animated, {
   FadeIn,
@@ -130,7 +131,9 @@ const ArtistCard = ({ artist, onPress, index, accentColor }) => (
 
 // ─── Album Card ───────────────────────────────────────────────────────────
 const AlbumCard = ({ album, onPress, index }) => (
-  <AnimatedTouchable
+  <AlbumPreviewMenu
+    as={AnimatedTouchable}
+    album={album}
     entering={FadeInRight.delay(index * 35).duration(300)}
     style={styles.albumCard}
     activeOpacity={0.7}
@@ -151,7 +154,7 @@ const AlbumCard = ({ album, onPress, index }) => (
     <Text style={styles.albumArtist} numberOfLines={1} ellipsizeMode="tail">
       {album.artist}
     </Text>
-  </AnimatedTouchable>
+  </AlbumPreviewMenu>
 );
 
 // ─── Main SearchScreen ─────────────────────────────────────────────

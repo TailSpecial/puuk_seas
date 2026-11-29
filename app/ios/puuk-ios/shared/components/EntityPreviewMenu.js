@@ -1,0 +1,99 @@
+import React, { useRef } from 'react';
+import { Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
+import Constants from 'expo-constants';
+import { MenuView } from '@react-native-menu/menu';
+import CoverImage from '../media/CoverImage';
+
+export function hasNativePreviewMenu() {
+  return (
+    Platform.OS === 'ios' &&
+    Constants.appOwnership !== 'expo' &&
+    Constants.executionEnvironment !== 'storeClient'
+  );
+}
+
+export default function EntityPreviewMenu({
+  as: Row = TouchableOpacity,
+  menuStyle,
+  preview,
+  previewArtwork,
+  actions = [{ id: 'open', title: 'Открыть', image: 'arrow.up.right' }],
+  onSelect,
+  onOpenFallback,
+  onPress,
+  onPressIn,
+  accessibilityActionLabel = 'Действия',
+  accessibilityActionName = 'menu_actions',
+  dragUrl,
+  ...rowProps
+}) {
+  const menuWasShown = useRef(false);
+  const accessibleRow = onOpenFallback && {
+    accessibilityActions: [
+      { name: accessibilityActionName, label: accessibilityActionLabel },
+    ],
+    onAccessibilityAction: ({ nativeEvent }) => {
+      if (nativeEvent.actionName === accessibilityActionName) onOpenFallback();
+    },
+  };
+  if (!hasNativePreviewMenu()) {
+    return (
+      <Row
+        {...rowProps}
+        {...accessibleRow}
+        onPress={onPress}
+        onPressIn={onPressIn}
+        onLongPress={onOpenFallback}
+      />
+    );
+  }
+
+  return (
+    <MenuView
+      actions={actions}
+      style={menuStyle}
+      themeVariant="dark"
+      shouldOpenOnLongPress
+      puukPreview={preview}
+      puukDragUrl={dragUrl}
+      onOpenMenu={() => {
+        menuWasShown.current = true;
+      }}
+      onPressAction={({ nativeEvent: { event } }) => {
+        if (event === 'open') onPress?.();
+        else onSelect?.(event);
+      }}
+    >
+      <Row
+        {...rowProps}
+        {...accessibleRow}
+        onPressIn={(event) => {
+          menuWasShown.current = false;
+          onPressIn?.(event);
+        }}
+        onPress={(event) => {
+          // VoiceOver activation has no touch identifier or press-in event.
+          if (!menuWasShown.current || event?.nativeEvent?.identifier == null) {
+            onPress?.(event);
+          }
+        }}
+      />
+      {previewArtwork && (
+        <View
+          pointerEvents="none"
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          style={styles.artwork}
+        >
+          <CoverImage source={previewArtwork} style={styles.image} />
+        </View>
+      )}
+    </MenuView>
+  );
+}
+
+const styles = StyleSheet.create({
+  // Keep artwork available to UIKit for rows that show text only.
+  artwork: { position: 'absolute', top: 0, left: 0, opacity: 0 },
+  image: { width: 76, height: 76 },
+});

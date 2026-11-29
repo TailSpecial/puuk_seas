@@ -1,4 +1,5 @@
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
@@ -466,8 +467,9 @@ export default function ArtistScreen({
               {albums.map((album, index) => {
                 const albumId = album.id ?? index;
                 return (
-                  <TouchableOpacity
+                  <AlbumPreviewMenu
                     key={String(albumId)}
+                    album={album}
                     testID={`album-row-${albumId}`}
                     style={styles.albumRow}
                     activeOpacity={0.65}
@@ -506,7 +508,7 @@ export default function ArtistScreen({
                       )}
                     </View>
                     <Ionicons name="chevron-forward" size={18} color="#555" />
-                  </TouchableOpacity>
+                  </AlbumPreviewMenu>
                 );
               })}
             </View>

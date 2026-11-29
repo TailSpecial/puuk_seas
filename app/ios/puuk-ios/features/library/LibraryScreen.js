@@ -1,4 +1,6 @@
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
+import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import { saveRatingWithFeedback, showRatingError } from '../downloads/ratingFeedback';
 import { overlayFavorites } from '../../offline/collections/runtime';
 import {
@@ -51,6 +53,19 @@ import {
 } from '../../shared/domain/trackAdapter';
 
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+const playlistManagementActions = [
+  { id: 'rename', title: 'Rename', image: 'pencil' },
+  {
+    id: 'delete',
+    title: 'Delete Playlist',
+    image: 'trash',
+    attributes: { destructive: true },
+  },
+];
+const playlistActions = [
+  { id: 'open', title: 'Open Playlist', image: 'arrow.up.right' },
+  ...playlistManagementActions,
+];
 
 // Normalize track items: ensures canonical identity, coverArt URI fallback, and preserved fields
 const normalizeTracks = (data) => {
@@ -486,81 +501,90 @@ export default function LibraryScreen({
   const handlePlaylistLongPress = (playlist) => {
     ActionSheetIOS.showActionSheetWithOptions(
       {
-        options: ['Cancel', 'Rename', 'Delete Playlist'],
+        options: [
+          'Cancel',
+          ...playlistManagementActions.map(({ title }) => title),
+        ],
         destructiveButtonIndex: 2,
         cancelButtonIndex: 0,
         title: playlist.name,
       },
-      async (buttonIndex) => {
-        if (buttonIndex === 1) {
-          Alert.prompt(
-            'Rename',
-            'Enter new playlist name',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Save',
-                onPress: async (newName) => {
-                  const trimmed = newName?.trim();
-                  if (!trimmed) return;
-                  try {
-                    const res = await authFetch(
-                      `/api/playlists/${playlist.id}`,
-                      {
-                        method: 'PATCH',
-                        body: { name: trimmed },
-                      },
-                    );
-                    if (res.ok) {
-                      await removeCachedCatalog('playlists', {
-                        userId: currentUser?.id,
-                        serverUrl: SERVER_URL,
-                      });
-                      fetchLibraryData(true);
-                    }
-                  } catch (e) {
-                    Alert.alert('Error', 'Failed to update playlist');
-                  }
-                },
-              },
-            ],
-            'plain-text',
-            playlist.name,
-          );
-        } else if (buttonIndex === 2) {
-          Alert.alert(
-            'Delete Playlist?',
-            `Are you sure you want to delete "${playlist.name}"?`,
-            [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Delete',
-                style: 'destructive',
-                onPress: async () => {
-                  try {
-                    const res = await authFetch(
-                      `/api/playlists/${playlist.id}`,
-                      {
-                        method: 'DELETE',
-                      },
-                    );
-                    if (res.ok) {
-                      await removeCachedCatalog('playlists', {
-                        userId: currentUser?.id,
-                        serverUrl: SERVER_URL,
-                      });
-                      fetchLibraryData(true);
-                    }
-                  } catch (e) {
-                    Alert.alert('Error', 'Failed to delete playlist');
-                  }
-                },
-              },
-            ],
-          );
-        }
-      },
+      (buttonIndex) =>
+        selectPlaylistAction(
+          playlist,
+          playlistManagementActions[buttonIndex - 1]?.id,
+        ),
     );
+  };
+
+  const selectPlaylistAction = (playlist, action) => {
+    if (action === 'rename') {
+      Alert.prompt(
+        'Rename',
+        'Enter new playlist name',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Save',
+            onPress: async (newName) => {
+              const trimmed = newName?.trim();
+              if (!trimmed) return;
+              try {
+                const res = await authFetch(
+                  `/api/playlists/${playlist.id}`,
+                  {
+                    method: 'PATCH',
+                    body: { name: trimmed },
+                  },
+                );
+                if (res.ok) {
+                  await removeCachedCatalog('playlists', {
+                    userId: currentUser?.id,
+                    serverUrl: SERVER_URL,
+                  });
+                  fetchLibraryData(true);
+                }
+              } catch (e) {
+                Alert.alert('Error', 'Failed to update playlist');
+              }
+            },
+          },
+        ],
+        'plain-text',
+        playlist.name,
+      );
+    } else if (action === 'delete') {
+      Alert.alert(
+        'Delete Playlist?',
+        `Are you sure you want to delete "${playlist.name}"?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                const res = await authFetch(
+                  `/api/playlists/${playlist.id}`,
+                  {
+                    method: 'DELETE',
+                  },
+                );
+                if (res.ok) {
+                  await removeCachedCatalog('playlists', {
+                    userId: currentUser?.id,
+                    serverUrl: SERVER_URL,
+                  });
+                  fetchLibraryData(true);
+                }
+              } catch (e) {
+                Alert.alert('Error', 'Failed to delete playlist');
+              }
+            },
+          },
+        ],
+      );
+    }
   };
 
   // Переключение лайка из библиотеки
@@ -641,8 +665,9 @@ export default function LibraryScreen({
   };
 
   const renderAlbumCard = (album) => (
-    <TouchableOpacity
+    <AlbumPreviewMenu
       key={`album-${album.id}`}
+      album={album}
       accessibilityRole="button"
       style={styles.playlistCard}
       onPress={() => navigation.navigate('Album', { albumId: album.id })}
@@ -652,13 +677,24 @@ export default function LibraryScreen({
       </View>
       <Text style={styles.playlistCardTitle} numberOfLines={1}>{album.title}</Text>
       <Text style={styles.playlistCardSubtitle} numberOfLines={1}>{album.album_artist || album.artist}</Text>
-    </TouchableOpacity>
+    </AlbumPreviewMenu>
   );
 
   // ─── Playlist Card Render ────────────────────────────────────
   const renderPlaylistCard = (playlist, index) => (
-    <AnimatedTouchable
+    <EntityPreviewMenu
+      as={AnimatedTouchable}
       key={`pl-${playlist.id}-${index}`}
+      preview={{
+        title: playlist.name,
+        subtitle: playlist.track_count
+          ? `${playlist.track_count} ${playlist.track_count === 1 ? 'track' : 'tracks'}`
+          : 'Playlist',
+        symbol: 'music.note.list',
+      }}
+      actions={playlistActions}
+      onSelect={(action) => selectPlaylistAction(playlist, action)}
+      accessibilityRole="button"
       entering={FadeInRight.delay((index + 2) * 40).duration(350)}
       style={styles.playlistCard}
       activeOpacity={0.7}
@@ -668,7 +704,7 @@ export default function LibraryScreen({
           playlistName: playlist.name,
         })
       }
-      onLongPress={() => handlePlaylistLongPress(playlist)}
+      onOpenFallback={() => handlePlaylistLongPress(playlist)}
     >
       <View style={styles.playlistCardCover}>
         <CoverImage
@@ -687,7 +723,7 @@ export default function LibraryScreen({
           ? `${playlist.track_count} ${playlist.track_count === 1 ? 'track' : 'tracks'}`
           : 'Playlist'}
       </Text>
-    </AnimatedTouchable>
+    </EntityPreviewMenu>
   );
 
   return (
@@ -738,7 +774,14 @@ export default function LibraryScreen({
             </TouchableOpacity>
 
             {/* 2. Favorites Playlist Card */}
-            <AnimatedTouchable
+            <EntityPreviewMenu
+              as={AnimatedTouchable}
+              preview={{
+                title: 'Favorites',
+                subtitle: `${favorites.length} ${favorites.length === 1 ? 'track' : 'tracks'}`,
+                symbol: 'heart.fill',
+              }}
+              accessibilityRole="button"
               entering={FadeInRight.delay(40).duration(350)}
               style={styles.playlistCard}
               activeOpacity={0.7}
@@ -772,7 +815,7 @@ export default function LibraryScreen({
               <Text style={styles.playlistCardSubtitle} numberOfLines={1}>
                 {favorites.length} {favorites.length === 1 ? 'track' : 'tracks'}
               </Text>
-            </AnimatedTouchable>
+            </EntityPreviewMenu>
 
             {/* 3. User Playlists */}
             {savedAlbums.map(renderAlbumCard)}

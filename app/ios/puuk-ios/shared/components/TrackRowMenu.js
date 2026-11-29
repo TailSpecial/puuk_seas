@@ -1,7 +1,6 @@
-import React, { createContext, useContext, useRef } from 'react';
+import React, { createContext, useContext } from 'react';
 import { Platform, TouchableOpacity } from 'react-native';
-import Constants from 'expo-constants';
-import { MenuView } from '@react-native-menu/menu';
+import EntityPreviewMenu, { hasNativePreviewMenu } from './EntityPreviewMenu';
 import {
   formatTrackShareUrl,
   SHARE_LINKS_ENABLED,
@@ -14,25 +13,20 @@ import {
 
 export const TrackMenuContext = createContext(null);
 
-export function hasNativeTrackMenu() {
-  return (
-    Platform.OS === 'ios' &&
-    Constants.appOwnership !== 'expo' &&
-    Constants.executionEnvironment !== 'storeClient'
-  );
-}
+export { hasNativePreviewMenu as hasNativeTrackMenu };
 
 export default function TrackRowMenu({
   track,
   as: Row = TouchableOpacity,
   menuStyle,
+  previewArtwork,
+  previewAlbumTitle,
   actions,
   onSelect,
   onOpenFallback,
   ...rowProps
 }) {
   const handlers = useContext(TrackMenuContext);
-  const menuWasShown = useRef(false);
   if (
     Platform.OS !== 'ios' ||
     (!handlers && !actions) ||
@@ -44,17 +38,6 @@ export default function TrackRowMenu({
   const openFallback =
     onOpenFallback ??
     (handlers?.onOpenFallback && (() => handlers.onOpenFallback(track)));
-  const accessibleRow = openFallback && {
-    accessibilityActions: [
-      { name: 'track_actions', label: 'Действия с треком' },
-    ],
-    onAccessibilityAction: ({ nativeEvent }) => {
-      if (nativeEvent.actionName === 'track_actions') openFallback();
-    },
-  };
-  if (!hasNativeTrackMenu()) {
-    return <Row {...rowProps} {...accessibleRow} onLongPress={openFallback} />;
-  }
 
   const trackActions =
     actions ??
@@ -106,7 +89,7 @@ export default function TrackRowMenu({
     ...[albumAction, artistAction].filter(Boolean),
   ];
 
-  const selectAction = ({ nativeEvent: { event } }) => {
+  const selectAction = (event) => {
     if (event === 'album') return handlers?.onAlbumPress?.(track.album_id);
     const artist = artists.find(({ id }) => event === `artist:${id}`);
     if (artist) return handlers?.onArtistPress?.(artist.id);
@@ -128,31 +111,23 @@ export default function TrackRowMenu({
   }
 
   return (
-    <MenuView
-      style={menuStyle}
+    <EntityPreviewMenu
+      as={Row}
+      menuStyle={menuStyle}
+      {...rowProps}
       actions={menuActions}
-      themeVariant="dark"
-      shouldOpenOnLongPress
-      puukDragUrl={dragUrl}
-      onOpenMenu={() => {
-        menuWasShown.current = true;
+      preview={{
+        title: track.title || 'Unknown Track',
+        subtitle: track.artist || artists.map(({ name }) => name).join(', '),
+        detail: previewAlbumTitle || track.album,
+        symbol: 'music.note',
       }}
-      onPressAction={selectAction}
-    >
-      <Row
-        {...rowProps}
-        {...accessibleRow}
-        onPressIn={(event) => {
-          menuWasShown.current = false;
-          rowProps.onPressIn?.(event);
-        }}
-        onPress={(event) => {
-          // VoiceOver activation has no touch identifier or press-in event.
-          if (!menuWasShown.current || event?.nativeEvent?.identifier == null) {
-            rowProps.onPress?.(event);
-          }
-        }}
-      />
-    </MenuView>
+      previewArtwork={previewArtwork}
+      accessibilityActionName="track_actions"
+      accessibilityActionLabel="Действия с треком"
+      onOpenFallback={openFallback}
+      onSelect={selectAction}
+      dragUrl={dragUrl}
+    />
   );
 }
