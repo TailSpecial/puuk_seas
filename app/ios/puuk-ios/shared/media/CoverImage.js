@@ -104,9 +104,13 @@ export const resolveCoverUri = (rawUri, optionsOrLegacyToken = null, legacyOptio
   return url.toString();
 };
 
-export async function resolveLockScreenCover(rawUri) {
-  const uri = resolveCoverUri(rawUri);
-  if (!uri || !isServerCoverUri(uri)) return uri || undefined;
+export async function resolveLockScreenCover(rawUri, { offlineOnly = false } = {}) {
+  const uri = resolveCoverUri(rawUri, { size: 512 });
+  if (!uri) return undefined;
+  const cached = getOfflineCoverUri(uri);
+  if (cached) return cached;
+  if (offlineOnly) return uri.startsWith('file:') ? uri : undefined;
+  if (!isServerCoverUri(uri)) return uri;
   const url = new URL(uri);
   if (!/^\/api\/cover\/[a-f0-9-]+$/i.test(url.pathname)) return undefined;
   const generation = getAuthSessionGeneration();

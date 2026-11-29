@@ -2219,6 +2219,7 @@ const acceptedInputs = {
     '4c18573feeea3d01b5bf39fc064753c8f1244ea181ae0b2d3958780704faeec4',
     '4c18573feeea3d01b5bf39fc064753c8f1244ea181ae0b2d3958780704faeec4',
     'c94e4ea9b5b177678f51e7735612494cdafd91b80bbcabf651eafb8e63df01e4',
+    '56c17f5e0610f14902648ea1409b495801adc3f976b7d8ef82a038760cfd4249',
   ],
   'AudioModule.swift': [
     '404d68b7be202ba8145667af50fd5ef0df3df4e802e660e30c6aad0e7acbbd59',
@@ -2231,6 +2232,7 @@ const acceptedInputs = {
     '86f1bdcd2891f32ba66a9575d49bf8eca85098112fd8583bd81467b5feaf3393',
     '86f1bdcd2891f32ba66a9575d49bf8eca85098112fd8583bd81467b5feaf3393',
     '00642d1f7e4c2abfe385d2e0565fb93c39b57d2d8b495587b2930a1ed3bd2400',
+    '837c3c62ba243cec119c1e10b178904703aa304191071ae1c9a55ca79fb9108c',
     '837c3c62ba243cec119c1e10b178904703aa304191071ae1c9a55ca79fb9108c',
   ],
   'MediaController.swift': [
@@ -2245,6 +2247,7 @@ const acceptedInputs = {
     'e1dfb143fa1db26c43b49c25b5ad899fc14afde5660317416e76c2d869bb71b8',
     '478bc0d260098577f1ed5d0f6196a2c9e8ed50964c850e78f1078475301ff167',
     '478bc0d260098577f1ed5d0f6196a2c9e8ed50964c850e78f1078475301ff167',
+    'bbd567035fda12cf6bf1e45112be5cf6c416a964d7a7d1784f117fb455de43a6',
   ],
   'AudioComponentRegistry.swift': [
     '45af89001f159d392b991cfd2111050e31ea3c9a23f94600e142f9974732621f',
@@ -2258,9 +2261,11 @@ const acceptedInputs = {
     '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
     '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
     '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
+    '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
   ],
   'AudioUtils.swift': [
     'b78865fa35bcc5b3d91279a1d1399f832b283fd5b0c326128f0ce66933b8c537',
+    '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
     '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
     '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
     '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
@@ -2304,6 +2309,74 @@ function patchExpectedIntentInstallation() {
   fs.writeFileSync(moduleFile, s);
 }
 
+function patchLockScreenHandoff() {
+  const playerFile = path.join(iosDir, 'AudioPlayer.swift');
+  let player = fs.readFileSync(playerFile, 'utf8');
+  player = replaceOnce(player, '  private var itemStatusSubscription: AnyCancellable?', `  private var itemStatusSubscription: AnyCancellable?
+  private var timingSubscription: AnyCancellable?
+  private weak var transitionPlaybackItem: AVPlayerItem?`);
+  player = player.replace(/^( +)(self\.)?itemStatusSubscription = nil$/gm,
+    '$1$2itemStatusSubscription = nil\n$1$2timingSubscription = nil');
+  player = replaceOnce(player, '        self.itemStatusSubscription = item.publisher', String.raw`        // The duration and effective rate often arrive after readyToPlay/play().
+        // iOS extrapolates elapsed time between these anchors.
+        self.timingSubscription = item.publisher(for: \.duration)
+          .combineLatest(observedPlayer.publisher(for: \.timeControlStatus), observedPlayer.publisher(for: \.rate))
+          .receive(on: DispatchQueue.main)
+          .sink { [weak self] _ in
+            guard let self else { return }
+            self.sourceLock.lock(); defer { self.sourceLock.unlock() }
+            guard self.isCurrent(context) else { return }
+            if self.transitionPlaybackItem === item && self.isPlaying {
+              self.endBackgroundTaskIfNeeded()
+            }
+            if self.isActiveForLockScreen {
+              MediaController.shared.updateNowPlayingInfo(for: self)
+            }
+          }
+        self.itemStatusSubscription = item.publisher`);
+  player = replaceOnce(player, `    ref.playImmediately(atRate: rate)
+    updateStatus(with: ["nativeEvent": "intent"], context: sourceContext())
+    endBackgroundTaskIfNeeded()`, `    if backgroundTaskIdentifier != .invalid {
+      transitionPlaybackItem = ref.currentItem
+    }
+    ref.playImmediately(atRate: rate)
+    updateStatus(with: ["nativeEvent": "intent"], context: sourceContext())
+    if isPlaying { endBackgroundTaskIfNeeded() }`);
+  for (const method of ['beginBackgroundTaskIfNeeded', 'endBackgroundTaskIfNeeded']) {
+    player = replaceOnce(player, `  func ${method}() {`, `  func ${method}() {
+    sourceLock.lock(); defer { sourceLock.unlock() }`);
+  }
+  player = replaceOnce(player, '    let taskId = backgroundTaskIdentifier',
+    '    transitionPlaybackItem = nil\n    let taskId = backgroundTaskIdentifier');
+  fs.writeFileSync(playerFile, player);
+
+  const mediaFile = path.join(iosDir, 'MediaController.swift');
+  let media = fs.readFileSync(mediaFile, 'utf8');
+  media = replaceOnce(media, `      info[MPMediaItemPropertyPlaybackDuration] = playable.duration
+      info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = playable.currentTime`, `      info[MPNowPlayingInfoPropertyIsLiveStream] = false
+      let duration = playable.duration
+      if duration.isFinite && duration > 0 {
+        info[MPMediaItemPropertyPlaybackDuration] = duration
+      } else {
+        info.removeValue(forKey: MPMediaItemPropertyPlaybackDuration)
+      }
+      let elapsed = playable.currentTime
+      info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed.isFinite ? max(0, elapsed) : 0`);
+  media = replaceOnce(media, '    var request = URLRequest(url: url)', `    if url.isFileURL {
+      DispatchQueue.global(qos: .utility).async {
+        let image = UIImage(contentsOfFile: url.path)
+        self.performOnMain {
+          completion(image.map { image in
+            MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+          })
+        }
+      }
+      return
+    }
+    var request = URLRequest(url: url)`);
+  fs.writeFileSync(mediaFile, media);
+}
+
 function run() {
   const before = new Map();
   for (const [name, allowed] of Object.entries(acceptedInputs)) {
@@ -2329,7 +2402,7 @@ function run() {
       .includes('private struct SourceContext')
   ) {
     console.log(
-      '[patch-expo-audio] Puuk source identity v1 with S1N/R1/R2, remote pause corrections, pitch inheritance and immediate favorite feedback already patched (verified hashes).',
+      '[patch-expo-audio] Puuk iOS playback and lock screen already patched (verified hashes).',
     );
     return;
   }
@@ -2399,7 +2472,10 @@ function run() {
   const hasImmediateFeedback = [...before].every(([file, content]) =>
     acceptedInputs[path.basename(file)].slice(9).includes(digest(content)));
   if (!hasImmediateFeedback) patchImmediateFavoriteFeedback();
-  patchExpectedIntentInstallation();
+  const hasExpectedIntent = [...before].every(([file, content]) =>
+    digest(content) === acceptedInputs[path.basename(file)][10]);
+  if (!hasExpectedIntent) patchExpectedIntentInstallation();
+  patchLockScreenHandoff();
   // Verify complete outputs too: a missing legacy transform must not produce partial success.
   for (const name of Object.keys(acceptedInputs)) {
     const file = path.join(iosDir, name);
@@ -2415,7 +2491,7 @@ function run() {
   for (const [file, content] of staged)
     nodeFs.writeFileSync(file, content, 'utf8');
   console.log(
-    '[patch-expo-audio] Applied Puuk source identity v1 with S1N/R1/R2, remote pause corrections, pitch inheritance and immediate favorite feedback; rebuild the iOS binary.',
+    '[patch-expo-audio] Applied Puuk iOS playback and lock screen patches. Rebuild the iOS binary.',
   );
 }
 

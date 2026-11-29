@@ -13,6 +13,7 @@ import CoverImage, {
   coverPreviewSize,
 } from '../CoverImage';
 import * as api from '../../api/api';
+import * as artwork from '../../../offline/artwork';
 
 describe('components/CoverImage and utils', () => {
   it('selects bounded previews for native pixel dimensions', () => {
@@ -120,8 +121,22 @@ describe('components/CoverImage and utils', () => {
       try {
         const uri = await resolveLockScreenCover('/api/cover/abcd?v=1&token=old');
         expect(fetch).toHaveBeenCalledWith('/api/cover/abcd/ticket', expect.objectContaining({ method: 'POST' }));
-        expect(uri).toBe(`${api.SERVER_URL}/api/cover/abcd?v=1&ct=cover-only`);
+        expect(uri).toBe(`${api.SERVER_URL}/api/cover/abcd?v=1&size=512&ct=cover-only`);
       } finally { fetch.mockRestore(); }
+    });
+
+    it('reads downloaded artwork without fetching a ticket, including during offline playback', async () => {
+      const fetch = jest.spyOn(api, 'authFetch');
+      const local = jest.spyOn(artwork, 'getOfflineCoverUri').mockReturnValue('file:///covers/song.jpg');
+      try {
+        await expect(resolveLockScreenCover('/api/cover/abcd')).resolves.toBe('file:///covers/song.jpg');
+        local.mockReturnValue(null);
+        await expect(resolveLockScreenCover('/api/cover/abcd', { offlineOnly: true })).resolves.toBeUndefined();
+        expect(fetch).not.toHaveBeenCalled();
+      } finally {
+        local.mockRestore();
+        fetch.mockRestore();
+      }
     });
 
     it('does not trust hosts that start with the API origin', () => {

@@ -52,16 +52,31 @@ function method(source, from, to) {
   );
 }
 let expected;
+let beforeHandoff;
 beforeAll(() => {
   const { ios } = pristine();
-  success(run(ios));
-  expected = contents(ios);
+  installHistoricalGeneration(ios, 10);
+  beforeHandoff = contents(ios);
+  const fresh = pristine();
+  success(run(fresh.ios));
+  expected = contents(fresh.ios);
 });
 afterAll(() =>
   roots.forEach((root) => fs.rmSync(root, { recursive: true, force: true })),
 );
 
 describe('SDK 58.0.10 source transformation (host only, no native runtime)', () => {
+  test('publishes source-bound timing changes and keeps the background task through buffering', () => {
+    const player = expected['AudioPlayer.swift'];
+    const timing = method(player, 'self.timingSubscription = item.publisher', 'self.itemStatusSubscription = item.publisher');
+    expect(timing).toContain('\\.duration');
+    expect(timing).toContain('\\.timeControlStatus');
+    expect(timing).toContain('\\.rate');
+    expect(timing.indexOf('guard self.isCurrent(context)')).toBeLessThan(timing.indexOf('updateNowPlayingInfo'));
+    expect(timing).toContain('self.transitionPlaybackItem === item && self.isPlaying');
+    expect(player).toContain('transitionPlaybackItem = ref.currentItem');
+    expect(expected['MediaController.swift']).toContain('UIImage(contentsOfFile: url.path)');
+  });
   test('patches the pristine SDK and verifies every complete output on repeat', () => {
     const { ios } = pristine();
     success(run(ios));
@@ -890,7 +905,7 @@ describe('R2 module ownership (static source/fixture checks, not native interlea
       '  private func pauseAllPlayers()',
     );
 
-  test('migrates exact R1 output, repeats byte-identically and preserves AudioPlayer apart from pitch inheritance', () => {
+  test('migrates exact R1 output and repeats byte-identically', () => {
     const { ios } = r1();
     const before = contents(ios);
     expect(hash(before['AudioModule.swift'])).toBe(
@@ -898,7 +913,7 @@ describe('R2 module ownership (static source/fixture checks, not native interlea
     );
     success(run(ios));
     expect(contents(ios)).toEqual(expected);
-    expect(withoutPitchInheritance(expected['AudioPlayer.swift'])).toBe(before['AudioPlayer.swift']);
+    expect(withoutPitchInheritance(beforeHandoff['AudioPlayer.swift'])).toBe(before['AudioPlayer.swift']);
     success(run(ios));
     expect(contents(ios)).toEqual(expected);
   });
@@ -1091,8 +1106,8 @@ describe('S2 remote pause type correction (source-only, not Swift compilation)',
     success(run(ios));
     expect(contents(ios)).toEqual(expected);
     for (const name of names.filter((name) => !['MediaController.swift', 'AudioModule.swift'].includes(name)))
-      expect(name === 'AudioPlayer.swift' ? withoutPitchInheritance(expected[name]) : expected[name]).toBe(before[name]);
-    expect(hash(expected['MediaController.swift'])).toBe(
+      expect(name === 'AudioPlayer.swift' ? withoutPitchInheritance(beforeHandoff[name]) : expected[name]).toBe(before[name]);
+    expect(hash(beforeHandoff['MediaController.swift'])).toBe(
       '478bc0d260098577f1ed5d0f6196a2c9e8ed50964c850e78f1078475301ff167',
     );
     success(run(ios));
@@ -1174,8 +1189,8 @@ describe('S2 remote pause type correction (source-only, not Swift compilation)',
   test('changed output pin rejects the staged correction before writing', () => {
     const { root, ios } = r2();
     const source = fs.readFileSync(script, 'utf8');
-    const changed = source.replaceAll(
-      '478bc0d260098577f1ed5d0f6196a2c9e8ed50964c850e78f1078475301ff167',
+    const changed = source.replace(
+      hash(expected['MediaController.swift']),
       '2e90e151ddbbc9d696e7fade169d37c5ba5c12d9e7d0b9f7893302c619dcc3cd',
     );
     expect(changed).not.toBe(source);
@@ -1271,14 +1286,19 @@ function withoutPitchInheritance(source) {
   return source.replace(/  \/\/ Atomic preparation for either intent;[\s\S]*?(?=  func playForAttempt)/, '').replace('    // Preserve the selected pitch mode for every track, retry and restored source.\n    item?.audioTimePitchAlgorithm = shouldCorrectPitch ? pitchCorrectionQuality : .varispeed\n', '');
 }
 
-function previousFavoriteGeneration(ios) {
-  const previousScript = path.join(path.dirname(ios), 'previous-favorite.cjs');
-  const source = fs.readFileSync(script, 'utf8')
-    .replace('  if (!hasImmediateFeedback) patchImmediateFavoriteFeedback();', '')
-    .replace('  patchExpectedIntentInstallation();', '')
-    .replaceAll('.at(-1)', '[8]');
+function installHistoricalGeneration(ios, generation) {
+  const previousScript = path.join(path.dirname(ios), 'historical-patch.cjs');
+  let source = fs.readFileSync(script, 'utf8')
+    .replace('  patchLockScreenHandoff();', '')
+    .replaceAll('.at(-1)', `[${generation}]`);
+  if (generation < 10) source = source.replace('  if (!hasExpectedIntent) patchExpectedIntentInstallation();', '');
+  if (generation < 9) source = source.replace('  if (!hasImmediateFeedback) patchImmediateFavoriteFeedback();', '');
   fs.writeFileSync(previousScript, source);
   success(run(ios, previousScript));
+}
+
+function previousFavoriteGeneration(ios) {
+  installHistoricalGeneration(ios, 8);
   expect(hash(contents(ios)['MediaController.swift'])).toBe('e1dfb143fa1db26c43b49c25b5ad899fc14afde5660317416e76c2d869bb71b8');
   expect(hash(contents(ios)['AudioModule.swift'])).toBe('86f1bdcd2891f32ba66a9575d49bf8eca85098112fd8583bd81467b5feaf3393');
 }
@@ -1322,17 +1342,24 @@ test('expected-intent installation keeps guard and mutation in one source lock w
 
 
 test('upgrades exact pre-intent patch output and repeats without changing other native files', () => {
-  const { root, ios } = pristine();
-  const previous = path.join(root, 'previous-intent.cjs');
-  fs.writeFileSync(previous, fs.readFileSync(script, 'utf8')
-    .replace('  patchExpectedIntentInstallation();', '')
-    .replaceAll('.at(-1)', '[9]'));
-  success(run(ios, previous));
+  const { ios } = pristine();
+  installHistoricalGeneration(ios, 9);
   const before = contents(ios);
   success(run(ios));
   expect(contents(ios)).toEqual(expected);
-  for (const name of names.filter(name => !['AudioPlayer.swift', 'AudioModule.swift'].includes(name)))
+  for (const name of ['AudioComponentRegistry.swift', 'AudioUtils.swift'])
     expect(contents(ios)[name]).toBe(before[name]);
+  success(run(ios));
+  expect(contents(ios)).toEqual(expected);
+});
+
+test('upgrades the installed IPA player generation and repeats byte-identically', () => {
+  const { ios } = pristine();
+  for (const name of names) fs.writeFileSync(path.join(ios, name), beforeHandoff[name]);
+  success(run(ios));
+  expect(contents(ios)).toEqual(expected);
+  for (const name of ['AudioModule.swift', 'AudioComponentRegistry.swift', 'AudioUtils.swift'])
+    expect(expected[name]).toBe(beforeHandoff[name]);
   success(run(ios));
   expect(contents(ios)).toEqual(expected);
 });
