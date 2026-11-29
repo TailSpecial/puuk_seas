@@ -1,3 +1,4 @@
+import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
@@ -381,8 +382,9 @@ export default function ArtistScreen({
                 const trackMetaText = metaParts.join(' · ');
 
                 return (
-                  <TouchableOpacity
+                  <TrackRowMenu
                     key={String(trackId)}
+                    track={track}
                     testID={`track-row-${trackId}`}
                     style={styles.trackRow}
                     activeOpacity={0.6}
@@ -434,7 +436,7 @@ export default function ArtistScreen({
                         />
                       </TouchableOpacity>
                     ) : null}
-                  </TouchableOpacity>
+                  </TrackRowMenu>
                 );
               })}
             </View>

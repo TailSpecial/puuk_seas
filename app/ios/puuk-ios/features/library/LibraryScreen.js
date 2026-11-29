@@ -1,3 +1,4 @@
+import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import { saveRatingWithFeedback, showRatingError } from '../downloads/ratingFeedback';
 import { overlayFavorites } from '../../offline/collections/runtime';
 import {
@@ -109,7 +110,9 @@ const LibraryTrackItemRow = React.memo(function LibraryTrackItemRow({
   }, [onPressEllipsis, track]);
 
   return (
-    <AnimatedTouchable
+    <TrackRowMenu
+      track={track}
+      as={AnimatedTouchable}
       layout={LinearTransition.springify()}
       entering={FadeInDown.delay(index * 25).duration(300)}
       style={[
@@ -175,7 +178,7 @@ const LibraryTrackItemRow = React.memo(function LibraryTrackItemRow({
       >
         <Ionicons name="ellipsis-horizontal" size={18} color="#666" />
       </TouchableOpacity>
-    </AnimatedTouchable>
+    </TrackRowMenu>
   );
 });
 

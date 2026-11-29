@@ -48,6 +48,7 @@ import GlowTrackBoundary from './components/fullplayer/GlowTrackBoundary';
 import AppAuthGate from './features/auth/AppAuthGate';
 import AddToPlaylistModal from './features/playlists/AddToPlaylistModal';
 import TrackContextMenuModal from './shared/components/TrackContextMenuModal';
+import { TrackMenuContext } from './shared/components/TrackRowMenu';
 import { applyEqualizer } from './features/equalizer/equalizer';
 import RootNavigator from './navigation/RootNavigator';
 import usePlayerController from './hooks/usePlayerController';
@@ -628,6 +629,38 @@ function AppContent() {
     [setIsPlayerVisible, navigationRef],
   );
 
+  const hasCurrentTrack = Boolean(currentTrack);
+  const enqueueTrack = queueControls.enqueue;
+  const enqueueFromTrackMenu = useCallback(
+    (track, placement) => {
+      if (!hasCurrentTrack) {
+        playTrack(track);
+        return;
+      }
+      if (enqueueTrack(track, placement)) {
+        setQueueNotice({
+          text: placement === 'next'
+            ? 'Будет играть следующим'
+            : 'Добавлено в конец очереди',
+        });
+      }
+    },
+    [hasCurrentTrack, playTrack, enqueueTrack],
+  );
+
+  const trackMenuHandlers = useMemo(
+    () => ({
+      onOpenFallback: setTrackToManage,
+      onAddToPlaylist: setTrackToAdd,
+      onEditTrack: handleEditTrack,
+      onArtistPress: handleArtistPress,
+      onAlbumPress: handleAlbumPress,
+      onPlayNext: (track) => enqueueFromTrackMenu(track, 'next'),
+      onEnqueue: enqueueFromTrackMenu,
+    }),
+    [handleEditTrack, handleArtistPress, handleAlbumPress, enqueueFromTrackMenu],
+  );
+
   const runBackgroundSessionCheck = useCallback(async () => {
     syncStateManager.startOperation('auth', {
       retryFn: () => runBackgroundSessionCheck(),
@@ -898,33 +931,35 @@ function AppContent() {
         ]}
         pointerEvents={isPlayerVisible ? 'none' : 'auto'}
       >
-        <NavigationContainer ref={navigationRef}>
-          <RootNavigator
-            tracks={tracks}
-            isPlaying={isPlaying}
-            currentTrack={activeTrack}
-            playTrack={playTrack}
-            playTrackList={playTrackList}
-            startWave={startWave}
-            isModalOpen={Boolean(trackToManage || trackToAdd)}
-            setTrackToManage={setTrackToManage}
-            onAddToPlaylist={handleAddToPlaylist}
-            onEditTrack={handleEditTrack}
-            currentUser={currentUser}
-            onOpenAuthModal={openSettings}
-            expandProgress={expandProgress}
-            isPlayerVisible={isPlayerVisible}
-            onExpand={handleExpand}
-            dismissProgress={dismissProgress}
-            dismissDragY={dismissDragY}
-            onDismiss={handleDismiss}
-            onLoadMoreTracks={loadMoreTracks}
-            hasMoreTracks={hasMoreTracks}
-            isLoadingMoreTracks={isLoadingMoreTracks}
-            onRefreshTracks={refreshTracks}
-            onRetry={handleRetrySync}
-          />
-        </NavigationContainer>
+        <TrackMenuContext.Provider value={trackMenuHandlers}>
+          <NavigationContainer ref={navigationRef}>
+            <RootNavigator
+              tracks={tracks}
+              isPlaying={isPlaying}
+              currentTrack={activeTrack}
+              playTrack={playTrack}
+              playTrackList={playTrackList}
+              startWave={startWave}
+              isModalOpen={Boolean(trackToManage || trackToAdd)}
+              setTrackToManage={setTrackToManage}
+              onAddToPlaylist={handleAddToPlaylist}
+              onEditTrack={handleEditTrack}
+              currentUser={currentUser}
+              onOpenAuthModal={openSettings}
+              expandProgress={expandProgress}
+              isPlayerVisible={isPlayerVisible}
+              onExpand={handleExpand}
+              dismissProgress={dismissProgress}
+              dismissDragY={dismissDragY}
+              onDismiss={handleDismiss}
+              onLoadMoreTracks={loadMoreTracks}
+              hasMoreTracks={hasMoreTracks}
+              isLoadingMoreTracks={isLoadingMoreTracks}
+              onRefreshTracks={refreshTracks}
+              onRetry={handleRetrySync}
+            />
+          </NavigationContainer>
+        </TrackMenuContext.Provider>
 
         {/* Светящаяся полоса-индикатор прогресса трека вдоль нижней скругленной границы */}
         <Animated.View style={glowBoundaryAnimatedStyle} pointerEvents="none">
@@ -975,16 +1010,8 @@ function AppContent() {
         onClose={handleCloseManageModal}
         onAddToPlaylist={setTrackToAdd}
         onEditTrack={handleEditTrack}
-        onPlayNext={(track) => {
-          if (!currentTrack) playTrack(track);
-          else if (queueControls.enqueue(track, 'next'))
-            setQueueNotice({ text: 'Будет играть следующим' });
-        }}
-        onEnqueue={(track) => {
-          if (!currentTrack) playTrack(track);
-          else if (queueControls.enqueue(track))
-            setQueueNotice({ text: 'Добавлено в конец очереди' });
-        }}
+        onPlayNext={trackMenuHandlers.onPlayNext}
+        onEnqueue={trackMenuHandlers.onEnqueue}
       />
 
       {queueNotice && (

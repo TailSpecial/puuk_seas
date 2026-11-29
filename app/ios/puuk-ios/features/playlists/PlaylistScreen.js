@@ -55,9 +55,38 @@ const PlaylistTrackRow = React.memo(function PlaylistTrackRow({
   onEditTrack,
   onRemove,
 }) {
+  const downloadControl = onSave && (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={
+        isSaved ? `${track.title} скачан` : `Скачать ${track.title}`
+      }
+      disabled={downloadsDisabled || isSaved}
+      onPress={() => onSave(track)}
+      style={styles.downloadButton}
+    >
+      {isSaving ? (
+        <ActivityIndicator color={accentColor} />
+      ) : (
+        <Ionicons
+          name={isSaved ? 'checkmark-circle-outline' : 'download-outline'}
+          size={20}
+          color={isSaved ? accentColor : '#aaa'}
+        />
+      )}
+    </TouchableOpacity>
+  );
+
   return (
     <View style={styles.trackRow}>
-      <TouchableOpacity
+      <PlaylistTrackMenu
+        track={track}
+        isFavorites={isFavorites}
+        onAddToPlaylist={onAddToPlaylist}
+        onEditTrack={onEditTrack}
+        onRemove={onRemove}
+        accessory={downloadControl}
+        menuStyle={styles.trackMenu}
         style={styles.trackBody}
         activeOpacity={0.6}
         accessibilityRole="button"
@@ -75,35 +104,7 @@ const PlaylistTrackRow = React.memo(function PlaylistTrackRow({
             {track.artist}
           </Text>
         </View>
-      </TouchableOpacity>
-      {onSave && (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={
-            isSaved ? `${track.title} скачан` : `Скачать ${track.title}`
-          }
-          disabled={downloadsDisabled || isSaved}
-          onPress={() => onSave(track)}
-          style={styles.downloadButton}
-        >
-          {isSaving ? (
-            <ActivityIndicator color={accentColor} />
-          ) : (
-            <Ionicons
-              name={isSaved ? 'checkmark-circle-outline' : 'download-outline'}
-              size={20}
-              color={isSaved ? accentColor : '#aaa'}
-            />
-          )}
-        </TouchableOpacity>
-      )}
-      <PlaylistTrackMenu
-        track={track}
-        isFavorites={isFavorites}
-        onAddToPlaylist={onAddToPlaylist}
-        onEditTrack={onEditTrack}
-        onRemove={onRemove}
-      />
+      </PlaylistTrackMenu>
     </View>
   );
 });
@@ -612,6 +613,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 44,
+  },
+  trackMenu: {
+    flex: 1,
+    flexDirection: 'row',
   },
   trackThumb: {
     width: 40,

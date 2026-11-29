@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import YourMixCard from './YourMixCard';
 import GenreMixesSection from './GenreMixesSection';
@@ -42,7 +43,9 @@ const LibraryTrackRow = React.memo(function LibraryTrackRow({
   }, [onPressEllipsis, track]);
 
   return (
-    <AnimatedTouchable
+    <TrackRowMenu
+      track={track}
+      as={AnimatedTouchable}
       entering={FadeInDown.delay(Math.min(index * 20, 300)).duration(350)}
       style={styles.libraryRow}
       activeOpacity={0.6}
@@ -63,7 +66,7 @@ const LibraryTrackRow = React.memo(function LibraryTrackRow({
       >
         <Ionicons name="ellipsis-horizontal" size={18} color="#555" />
       </TouchableOpacity>
-    </AnimatedTouchable>
+    </TrackRowMenu>
   );
 });
 

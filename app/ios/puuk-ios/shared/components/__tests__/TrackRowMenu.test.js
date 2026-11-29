@@ -1,0 +1,93 @@
+import React from 'react';
+import { Text, TouchableOpacity } from 'react-native';
+import TestRenderer, { act } from 'react-test-renderer';
+import Constants from 'expo-constants';
+import { MenuView } from '@react-native-menu/menu';
+import TrackRowMenu, { TrackMenuContext } from '../TrackRowMenu';
+
+jest.mock('@react-native-menu/menu', () => ({ MenuView: 'MenuView' }));
+jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
+jest.mock('../../../utils/shareLinks', () => ({ SHARE_LINKS_ENABLED: false }));
+
+const track = {
+  id: 'track-1',
+  title: 'Song',
+  album_id: 'album-1',
+  album: 'Album',
+  artists: [
+    { id: 'artist-1', name: 'First' },
+    { id: 'artist-2', name: 'Second' },
+  ],
+};
+
+async function renderRow(handlers, onPress, selectedTrack = track) {
+  let renderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <TrackMenuContext.Provider value={handlers}>
+        <TrackRowMenu track={selectedTrack} onPress={onPress}>
+          <Text>{selectedTrack.title}</Text>
+        </TrackRowMenu>
+      </TrackMenuContext.Provider>,
+    );
+  });
+  return renderer;
+}
+
+afterEach(() => {
+  Constants.executionEnvironment = 'bare';
+});
+
+it('preserves ordinary taps and suppresses playback when a hold opens the menu', async () => {
+  const onPress = jest.fn();
+  const renderer = await renderRow({}, onPress);
+  const menu = renderer.root.findByType(MenuView);
+  const row = menu.findByType(TouchableOpacity);
+  const touch = { nativeEvent: { identifier: 0 } };
+
+  expect(menu.props.shouldOpenOnLongPress).toBe(true);
+  row.props.onPressIn();
+  menu.props.onOpenMenu();
+  row.props.onPress(touch);
+  expect(onPress).not.toHaveBeenCalled();
+
+  row.props.onPress({ nativeEvent: {} });
+  expect(onPress).toHaveBeenCalledTimes(1);
+
+  row.props.onPressIn();
+  row.props.onPress(touch);
+  expect(onPress).toHaveBeenCalledTimes(2);
+  await act(async () => renderer.unmount());
+});
+
+it('dispatches track, album and artist actions for the held row', async () => {
+  const onPlayNext = jest.fn();
+  const onAlbumPress = jest.fn();
+  const onArtistPress = jest.fn();
+  const renderer = await renderRow({ onPlayNext, onAlbumPress, onArtistPress });
+  const menu = renderer.root.findByType(MenuView);
+  const artists = menu.props.actions.find(({ id }) => id === 'artists');
+  expect(artists.subactions.map(({ title }) => title)).toEqual([
+    'First',
+    'Second',
+  ]);
+
+  for (const event of ['play_next', 'album', artists.subactions[1].id]) {
+    menu.props.onPressAction({ nativeEvent: { event } });
+  }
+  expect(onPlayNext).toHaveBeenCalledWith(track);
+  expect(onAlbumPress).toHaveBeenCalledWith('album-1');
+  expect(onArtistPress).toHaveBeenCalledWith('artist-2');
+  await act(async () => renderer.unmount());
+});
+
+it('opens the existing fallback on hold in Expo Go', async () => {
+  Constants.executionEnvironment = 'storeClient';
+  const onOpenFallback = jest.fn();
+  const renderer = await renderRow({ onOpenFallback });
+
+  expect(renderer.root.findAllByType(MenuView)).toHaveLength(0);
+  renderer.root.findByType(TouchableOpacity).props.onLongPress();
+  expect(onOpenFallback).toHaveBeenCalledWith(track);
+  await act(async () => renderer.unmount());
+});

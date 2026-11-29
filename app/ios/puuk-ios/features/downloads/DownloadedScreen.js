@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import { removeOfflineCollection } from '../../offline/collections';
 import { isOfflineSessionCurrent } from '../../offline';
 import { getSettings } from '../../shared/storage/settings';
@@ -234,7 +235,8 @@ export default function DownloadedScreen({
           return (
             <View style={s.card}>
               {state === 'ready' ? (
-                <TouchableOpacity
+                <TrackRowMenu
+                  track={track}
                   accessibilityRole="button"
                   style={s.track}
                   accessibilityLabel={`${text('Play', 'Воспроизвести')} ${track.title}, ${track.artist || ''}`}
@@ -243,7 +245,7 @@ export default function DownloadedScreen({
                   }
                 >
                   {contents}
-                </TouchableOpacity>
+                </TrackRowMenu>
               ) : (
                 <View
                   accessible

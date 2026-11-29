@@ -226,8 +226,10 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
 
     expect(authFetch).toHaveBeenCalledWith('/api/favorites');
 
-    const menu = renderer.root.findByType(MenuView);
+    const [longPressMenu, menu] = renderer.root.findAllByType(MenuView);
+    expect(longPressMenu.props.shouldOpenOnLongPress).toBe(true);
     expect(menu.props.shouldOpenOnLongPress).toBe(false);
+    expect(longPressMenu.props.actions).toEqual(menu.props.actions);
     expect(menu.props.actions.map((action) => action.id)).toEqual(
       ['add_to_playlist', 'edit_track', 'remove'],
     );
@@ -241,7 +243,7 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
     await act(async () => {
       menu.props.onPressAction({ nativeEvent: { event: 'add_to_playlist' } });
       menu.props.onPressAction({ nativeEvent: { event: 'edit_track' } });
-      menu.props.onPressAction({ nativeEvent: { event: 'remove' } });
+      longPressMenu.props.onPressAction({ nativeEvent: { event: 'remove' } });
     });
     expect(onAddToPlaylist).toHaveBeenCalledWith(track);
     expect(onEditTrack).toHaveBeenCalledWith(track);
@@ -305,7 +307,8 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
     expect(hasSubtitle).toBe(true);
 
     const menus = renderer.root.findAllByType(MenuView);
-    expect(menus).toHaveLength(2);
+    expect(menus).toHaveLength(4);
+    expect(menus.map((menu) => menu.props.shouldOpenOnLongPress)).toEqual([true, false, true, false]);
     for (const menu of menus) {
       expect(menu.props.actions.map((action) => action.id)).toEqual(['edit_track']);
     }

@@ -25,6 +25,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import { subscribeArtistCreditsUpdated } from '../../shared/domain/artistCreditEvents';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
@@ -151,7 +152,8 @@ export default function AlbumScreen({
   };
 
   const renderTrack = ({ item, index }) => (
-    <TouchableOpacity
+    <TrackRowMenu
+      track={item}
       style={styles.trackRow}
       activeOpacity={0.6}
       onPress={() => onPlayTrackList(tracks, index)}
@@ -175,7 +177,7 @@ export default function AlbumScreen({
       >
         <Ionicons name="ellipsis-horizontal" size={18} color="#555" />
       </TouchableOpacity>
-    </TouchableOpacity>
+    </TrackRowMenu>
   );
 
   const resolvedTitle = album?.title || albumTitle;

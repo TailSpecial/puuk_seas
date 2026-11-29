@@ -9,7 +9,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MenuView } from '@react-native-menu/menu';
-import Constants from 'expo-constants';
+import TrackRowMenu, {
+  hasNativeTrackMenu,
+} from '../../shared/components/TrackRowMenu';
 import {
   SHARE_LINKS_ENABLED,
   presentShareEntity,
@@ -21,6 +23,8 @@ export default function PlaylistTrackMenu({
   onAddToPlaylist,
   onEditTrack,
   onRemove,
+  accessory,
+  ...playbackProps
 }) {
   const actions = [
     SHARE_LINKS_ENABLED && {
@@ -46,8 +50,6 @@ export default function PlaylistTrackMenu({
     },
   ].filter(Boolean);
 
-  if (!actions.length) return null;
-
   const selectAction = (id) => {
     if (id === 'share') return presentShareEntity(track, 'track');
     if (id === 'add_to_playlist') return onAddToPlaylist?.(track);
@@ -57,29 +59,6 @@ export default function PlaylistTrackMenu({
 
   const label = `Действия с ${track.title}`;
   const icon = <Ionicons name="ellipsis-horizontal" size={20} color="#aaa" />;
-  const hasNativeMenu =
-    Platform.OS === 'ios' &&
-    Constants.appOwnership !== 'expo' &&
-    Constants.executionEnvironment !== 'storeClient';
-
-  if (hasNativeMenu) {
-    return (
-      <MenuView
-        actions={actions}
-        themeVariant="dark"
-        shouldOpenOnLongPress={false}
-        onPressAction={({ nativeEvent }) => selectAction(nativeEvent.event)}
-      >
-        <View
-          style={styles.button}
-          accessibilityRole="button"
-          accessibilityLabel={label}
-        >
-          {icon}
-        </View>
-      </MenuView>
-    );
-  }
 
   const openFallbackMenu = () => {
     if (Platform.OS === 'ios') {
@@ -113,14 +92,42 @@ export default function PlaylistTrackMenu({
   };
 
   return (
-    <TouchableOpacity
-      onPress={openFallbackMenu}
-      style={styles.button}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      {icon}
-    </TouchableOpacity>
+    <>
+      <TrackRowMenu
+        {...playbackProps}
+        track={track}
+        actions={actions}
+        onSelect={selectAction}
+        onOpenFallback={openFallbackMenu}
+      />
+      {accessory}
+      {actions.length > 0 &&
+        (hasNativeTrackMenu() ? (
+          <MenuView
+            actions={actions}
+            themeVariant="dark"
+            shouldOpenOnLongPress={false}
+            onPressAction={({ nativeEvent }) => selectAction(nativeEvent.event)}
+          >
+            <View
+              style={styles.button}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+            >
+              {icon}
+            </View>
+          </MenuView>
+        ) : (
+          <TouchableOpacity
+            onPress={openFallbackMenu}
+            style={styles.button}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+          >
+            {icon}
+          </TouchableOpacity>
+        ))}
+    </>
   );
 }
 

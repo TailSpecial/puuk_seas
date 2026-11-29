@@ -12,6 +12,7 @@ import {
   DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import Animated, {
   FadeIn,
@@ -43,7 +44,9 @@ const SearchResultRow = ({
   isPlaying,
   accentColor,
 }) => (
-  <AnimatedTouchable
+  <TrackRowMenu
+    track={track}
+    as={AnimatedTouchable}
     entering={FadeInDown.delay(index * 25).duration(250)}
     style={[
       styles.resultRow,
@@ -93,7 +96,7 @@ const SearchResultRow = ({
     >
       <Ionicons name="ellipsis-horizontal" size={18} color="#666" />
     </TouchableOpacity>
-  </AnimatedTouchable>
+  </TrackRowMenu>
 );
 
 // ─── Artist Card ──────────────────────────────────────────────────────────

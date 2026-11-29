@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import { areTrackIdsEqual, getTrackId } from '../../shared/domain/trackAdapter';
 
@@ -67,7 +68,8 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
   const artist = track.artist || 'Unknown Artist';
 
   return (
-    <TouchableOpacity
+    <TrackRowMenu
+      track={track}
       style={styles.trackRow}
       activeOpacity={0.75}
       onPress={handlePress}
@@ -113,7 +115,7 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
       >
         <Ionicons name="ellipsis-horizontal" size={18} color="#8e8e93" />
       </TouchableOpacity>
-    </TouchableOpacity>
+    </TrackRowMenu>
   );
 });
 
