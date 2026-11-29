@@ -33,6 +33,8 @@ export const isMediaSessionCurrent = (s) => sessionKey(s) === sessionKey(mediaSe
 
 // A scheduler task and a playback selection can own the same HTTP request.
 // Cancel the transport only after its last caller has left.
+const hasCurrentCaller = entry => [...entry.waiters].some(waiter => waiter.priority === 'current');
+
 function waitForTicket(entry, caller) {
   const { signal } = caller;
   entry.waiters.add(caller);
@@ -131,6 +133,13 @@ export class MediaDelivery {
     this.cache.clear(); this.negative.clear();
     for (const entry of this.pending.values()) entry.controller.abort();
   }
+  clearForAppStateChange() {
+    this.cache.clear();
+    this.negative.clear();
+    for (const entry of this.pending.values()) {
+      if (!hasCurrentCaller(entry)) entry.controller.abort();
+    }
+  }
   resolve(track, { mode = this.enabled ? 'cdn' : 'direct', force = false, signal, priority = 'current', timeout = 3000, consumeNegotiation, pendingOnly = false } = {}) {
     if (pendingOnly && !this.pending.size) return null;
     const trackId = String(track?.id ?? track?.track_id ?? track);
@@ -146,7 +155,6 @@ export class MediaDelivery {
     const hit = this.cache.get(key);
     if (!pendingOnly && !force && hit && now < hit.reuseUntil) { this.cache.delete(key); this.cache.set(key, hit); return Promise.resolve({ ...hit, headers: {} }); }
     const caller = { signal, priority, consumeNegotiation };
-    const hasCurrentCaller = entry => [...entry.waiters].some(waiter => waiter.priority === 'current');
     if (existing && !existing.controller.signal.aborted) {
       const forceNewTicket = !pendingOnly && force && priority === 'current' && !hasCurrentCaller(existing);
       if (!forceNewTicket) return waitForTicket(existing, caller);

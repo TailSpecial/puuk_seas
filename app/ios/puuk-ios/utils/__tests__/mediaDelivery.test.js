@@ -13,6 +13,17 @@ let now, fetcher, resolver, owner;
 beforeEach(()=>{now=1000;owner={...session};fetcher=jest.fn(async()=>response(ticket()));resolver=new MediaDelivery({fetch:fetcher,clock:()=>now,session:()=>owner,enabled:true,token:async()=>'access'});});
 afterEach(()=>{resolver.invalidate();jest.useRealTimers();jest.restoreAllMocks();});
 const validate=d=>validateMediaTicket(d,{trackId:ID,session,startedAt:1000,now:1000,requested:'cdn'});
+test('locking and unlocking the phone preserves an in-flight playback ticket', async () => {
+  const gate = deferred();
+  fetcher.mockImplementationOnce(() => gate.promise);
+  const pending = resolver.resolve(ID, { priority: 'current' });
+  await ticks();
+  resolver.clearForAppStateChange();
+  resolver.clearForAppStateChange();
+  gate.resolve(response(ticket()));
+  await expect(pending).resolves.toMatchObject({ trackId: ID });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
 test('monotonic request-start expiry and the 30s lease ignore client epoch rollback',()=>{
  const d=validate(ticket());expect(d.usableUntil).toBe(1771000);expect(d.reuseUntil).toBe(31000);
  jest.spyOn(Date,'now').mockReturnValue(-1000000000);expect(validate(ticket()).reuseUntil).toBe(31000);

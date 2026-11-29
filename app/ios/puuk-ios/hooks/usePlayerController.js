@@ -589,7 +589,11 @@ export default function usePlayerController({ setTracks }) {
     }) : () => {};
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') defaultPlaybackCoordinator.foreground();
-      else { defaultAudioCache.setForeground(false); defaultPreloadScheduler.cancelAll(); mediaDelivery.invalidate(); }
+      else {
+        defaultAudioCache.setForeground(false);
+        defaultPreloadScheduler.cancelAll();
+        mediaDelivery.clearForAppStateChange();
+      }
     });
     defaultAudioCache.setOnline(getCurrentNetworkPolicy()?.isConnected !== false);
     const network = subscribeNetworkPolicy(policy => {

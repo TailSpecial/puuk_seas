@@ -852,6 +852,19 @@ describe('PlaybackCoordinator', () => {
   });
 
   describe('Immediate lock screen metadata on track transition', () => {
+    test('a handoff unloads the old audio without revoking the lock screen or ending background time', async () => {
+      await coordinator.play(mockPlayer, { id: 1 });
+      jest.clearAllMocks();
+      coordinator.cancelCurrent('superseded', mockPlayer);
+      expect(mockPlayer.replace).toHaveBeenCalledWith(null);
+      expect(mockPlayer.pause).not.toHaveBeenCalled();
+      expect(mockPlayer.setActiveForLockScreen).not.toHaveBeenCalledWith(false);
+
+      coordinator.cancelCurrent('dismiss', mockPlayer);
+      expect(mockPlayer.pause).toHaveBeenCalled();
+      expect(mockPlayer.setActiveForLockScreen).toHaveBeenCalledWith(false);
+    });
+
     test('play() applies lock screen metadata immediately before replace() resolves', async () => {
       let resolveReplace;
       mockPlayer.replace.mockImplementationOnce(

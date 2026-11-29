@@ -9,6 +9,7 @@ import {
   authFetch,
 } from '../../shared/api/api';
 import { recordPlayStart } from '../../shared/api/artists';
+import { resolveLockScreenCover } from '../../shared/media/CoverImage';
 import { recordOutcome, recordStarted } from '../../offline/outbox/runtime';
 import { createOfflineId } from '../../offline/session';
 
@@ -92,6 +93,8 @@ jest.mock('../../shared/api/artists', () => ({
 }));
 jest.mock('../../shared/media/CoverImage', () => ({
   resolveCoverUri: (uri) => uri,
+  isServerCoverUri: (uri) => uri?.startsWith('/api/cover/'),
+  resolveLockScreenCover: jest.fn().mockResolvedValue(undefined),
   prefetchCover: jest.fn(),
 }));
 
@@ -757,6 +760,38 @@ describe('usePlayerController with accepted real coordinator', () => {
     expect(controller.currentTrack.id).toBe('B');
     expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(2);
     expect(controller.upNextQueue.map((t) => t.id)).toEqual(['C']);
+  });
+
+  test('natural finish keeps the lock screen active until the downloaded next song plays with its cover', async () => {
+    await act(async () => {
+      controller.playTrackList([track('A'), { ...track('B'), coverArt: '/api/cover/B' }]);
+      await flush();
+    });
+    await progress(99);
+    let completeLookup;
+    mockAcquirePlayable.mockImplementationOnce(() => new Promise(resolve => { completeLookup = resolve; }));
+    resolveLockScreenCover.mockResolvedValueOnce('file:///covers/B.jpg');
+    mockPlayer.setActiveForLockScreen.mockClear();
+    mockPlayer.pause.mockClear();
+
+    await act(async () => {
+      mockPlayer.emit({ nativeEvent: 'finish', didJustFinish: true, playing: false, currentTime: 100 });
+      await flush();
+    });
+    expect(controller.currentTrack.id).toBe('B');
+    expect(controller.isLoading).toBe(true);
+    expect(mockPlayer.setActiveForLockScreen).not.toHaveBeenCalledWith(false);
+    expect(mockPlayer.pause).not.toHaveBeenCalled();
+    await act(async () => {
+      completeLookup({ uri: 'file:///B', release() {} });
+      await flush();
+    });
+    await progress(1);
+    expect(controller.currentPlayback).toMatchObject({ status: 'playing', positionSeconds: 1 });
+    expect(controller.isLoading).toBe(false);
+    expect(controller.isStartingPlayback).toBe(false);
+    expect(mockPlayer.setActiveForLockScreen).toHaveBeenCalledWith(true,
+      expect.objectContaining({ title: 'B', artworkUrl: 'file:///covers/B.jpg' }), expect.anything());
   });
 
   test('next-only Retry forces queue sync, joins taps and cannot replace current or clear current error', async () => {

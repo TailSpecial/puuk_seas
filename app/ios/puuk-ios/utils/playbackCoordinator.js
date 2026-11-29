@@ -390,9 +390,7 @@ export class PlaybackCoordinator {
   }
 
   foreground() {
-    this._mediaController?.abort();
-    this._mediaController = new AbortController();
-    mediaDelivery.invalidate();
+    this.mediaDelivery?.clearForAppStateChange?.();
     this.cache.setForeground?.(true);
   }
 
@@ -598,14 +596,20 @@ export class PlaybackCoordinator {
     }
 
     const p = player || this._player;
-    if (p && typeof p.pause === 'function') {
-      try {
-        p.pause();
-      } catch (e) {}
+    // Replacing the item already stops its audio. An explicit native pause also
+    // ends the background task that bridges finish/Next to the following song.
+    const handingOff = reason === 'superseded';
+    if (!handingOff) {
+      try { p?.pause?.(); } catch {}
+      try { p?.setActiveForLockScreen?.(false); } catch {}
     }
-
-    try { p?.setActiveForLockScreen?.(false); } catch {}
-    try { this._unloadSource(p); } catch {}
+    try {
+      this._unloadSource(p);
+    } catch {
+      if (handingOff) {
+        try { p?.pause?.(); } catch {}
+      }
+    }
     this.cache?.setActiveTrackId?.(null);
     this._recordDiagnostic('cancelled');
     this._notifyState();
@@ -2087,7 +2091,10 @@ export class PlaybackCoordinator {
       title: track?.title,
     });
 
-    if (!offlineLease) void this.updateLockScreenMetadata(player, track, isCurrent);
+    if (track?.coverArt && typeof player.setActiveForLockScreen === 'function') {
+      const offlineOnly = options.offlineOnly || this.cache.online === false;
+      void this.updateLockScreenMetadata(player, track, isCurrent, offlineOnly);
+    }
     if (!this.identityAvailable) void this._applyPendingUserSeek(player);
 
     // Сбрасываем ошибку сети при успешном начале воспроизведения
@@ -2277,13 +2284,13 @@ export class PlaybackCoordinator {
    * Обновляет метаданные экрана блокировки (Now Playing Info) для трека.
    * Безопасен к асинхронным гонкам и смене активного трека.
    */
-  async updateLockScreenMetadata(player, track, isCurrent = null) {
+  async updateLockScreenMetadata(player, track, isCurrent = null, offlineOnly = false) {
     if (!player || typeof player.setActiveForLockScreen !== 'function') return;
     if (isCurrent && !isCurrent()) return;
 
     try {
       const generation = getAuthSessionGeneration();
-      const artworkUrl = await resolveLockScreenCover(track?.coverArt).catch(() => undefined);
+      const artworkUrl = await resolveLockScreenCover(track?.coverArt, { offlineOnly }).catch(() => undefined);
       if (generation !== getAuthSessionGeneration()) return;
       if (isCurrent && !isCurrent()) return;
 
