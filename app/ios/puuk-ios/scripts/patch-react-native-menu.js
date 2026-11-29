@@ -97,9 +97,7 @@ function patchMenuFile(file, marker, replacements) {
   let patched = source;
   for (const [anchor, replacement] of replacements) {
     if (!patched.includes(anchor)) {
-      throw new Error(
-        `Unable to patch track link dragging in ${path.basename(file)}.`,
-      );
+      throw new Error(`Unable to patch Puuk menu in ${path.basename(file)}.`);
     }
     patched = patched.replace(anchor, replacement);
   }
@@ -272,6 +270,51 @@ if (fs.existsSync(fabricMenuFile)) {
 
 @end
 #endif`,
+    ],
+  ]);
+
+  patchMenuFile(nativeSpec, 'puukPreview?:', [
+    [
+      'puukDragUrl?: string;',
+      `puukDragUrl?: string;
+	puukPreview?: {
+		title: string;
+		subtitle?: string;
+		detail?: string;
+		symbol?: string;
+	};`,
+    ],
+  ]);
+  fs.copyFileSync(
+    path.join(__dirname, 'PuukMenuPreview.h'),
+    path.join(path.dirname(fabricMenuFile), 'PuukMenuPreview.h'),
+  );
+  patchMenuFile(fabricMenuFile, 'PuukCreateMenuPreview(', [
+    [
+      '#import "MenuView.h"',
+      '#import "MenuView.h"\n#import "PuukMenuPreview.h"',
+    ],
+    [
+      `        if (menu.children.count) {
+            return [UIContextMenuConfiguration configurationWithIdentifier:nil
+                                                           previewProvider:nil`,
+      `        if (menu.children.count) {
+            const auto &props = *std::static_pointer_cast<MenuViewProps const>(_props);
+            const auto &preview = props.puukPreview;
+            UIContextMenuContentPreviewProvider provider = nil;
+            if (!preview.title.empty()) {
+                NSString *title = [NSString stringWithUTF8String:preview.title.c_str()];
+                NSString *subtitle = [NSString stringWithUTF8String:preview.subtitle.c_str()];
+                NSString *detail = [NSString stringWithUTF8String:preview.detail.c_str()];
+                NSString *symbol = [NSString stringWithUTF8String:preview.symbol.c_str()];
+                UIImage *artwork = PuukFindMenuArtwork(self);
+                CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;
+                provider = ^UIViewController *{
+                    return PuukCreateMenuPreview(title, subtitle, detail, symbol, artwork, width);
+                };
+            }
+            return [UIContextMenuConfiguration configurationWithIdentifier:nil
+                                                           previewProvider:provider`,
     ],
   ]);
 }

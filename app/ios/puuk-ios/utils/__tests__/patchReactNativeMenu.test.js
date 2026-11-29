@@ -64,6 +64,15 @@ describe('patch-react-native-menu', () => {
     expect(fs.readFileSync(fabricFile, 'utf8')).toBe(patched);
     expect(fs.readFileSync(specFile, 'utf8')).toBe(spec);
     expect(spec).toContain('puukDragUrl?: string;');
+    expect(spec).toContain('puukPreview?: {');
+    expect(patched).toContain('#import "PuukMenuPreview.h"');
+    expect(patched).toContain('PuukCreateMenuPreview(');
+    expect(patched).toContain('previewProvider:provider');
+    expect(
+      fs.readFileSync(path.join(path.dirname(fabricFile), 'PuukMenuPreview.h')),
+    ).toEqual(
+      fs.readFileSync(path.join(rootDir, 'scripts', 'PuukMenuPreview.h')),
+    );
     expect(patched).toContain(
       '[self addInteraction:_rowContextMenuInteraction]',
     );
