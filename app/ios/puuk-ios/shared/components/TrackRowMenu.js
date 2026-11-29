@@ -3,6 +3,7 @@ import { Platform, TouchableOpacity } from 'react-native';
 import Constants from 'expo-constants';
 import { MenuView } from '@react-native-menu/menu';
 import {
+  formatTrackShareUrl,
   SHARE_LINKS_ENABLED,
   presentShareEntity,
 } from '../../utils/shareLinks';
@@ -117,12 +118,22 @@ export default function TrackRowMenu({
     if (event === 'edit_track') return handlers?.onEditTrack?.(track);
   };
 
+  let dragUrl;
+  if (SHARE_LINKS_ENABLED) {
+    try {
+      dragUrl = formatTrackShareUrl(track);
+    } catch {
+      // Some local tracks have no shareable catalog ID.
+    }
+  }
+
   return (
     <MenuView
       style={menuStyle}
       actions={menuActions}
       themeVariant="dark"
       shouldOpenOnLongPress
+      puukDragUrl={dragUrl}
       onOpenMenu={() => {
         menuWasShown.current = true;
       }}

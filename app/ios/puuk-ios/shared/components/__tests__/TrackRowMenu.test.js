@@ -3,11 +3,16 @@ import { Text, TouchableOpacity } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import Constants from 'expo-constants';
 import { MenuView } from '@react-native-menu/menu';
+import * as shareLinks from '../../../utils/shareLinks';
 import TrackRowMenu, { TrackMenuContext } from '../TrackRowMenu';
 
 jest.mock('@react-native-menu/menu', () => ({ MenuView: 'MenuView' }));
 jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
-jest.mock('../../../utils/shareLinks', () => ({ SHARE_LINKS_ENABLED: false }));
+jest.mock('../../../utils/shareLinks', () => ({
+  ...jest.requireActual('../../../utils/shareLinks'),
+  __esModule: true,
+  SHARE_LINKS_ENABLED: false,
+}));
 
 const track = {
   id: 'track-1',
@@ -36,6 +41,7 @@ async function renderRow(handlers, onPress, selectedTrack = track) {
 
 afterEach(() => {
   Constants.executionEnvironment = 'bare';
+  shareLinks.SHARE_LINKS_ENABLED = false;
 });
 
 it('preserves ordinary taps and suppresses playback when a hold opens the menu', async () => {
@@ -78,6 +84,29 @@ it('dispatches track, album and artist actions for the held row', async () => {
   expect(onPlayNext).toHaveBeenCalledWith(track);
   expect(onAlbumPress).toHaveBeenCalledWith('album-1');
   expect(onArtistPress).toHaveBeenCalledWith('artist-2');
+  await act(async () => renderer.unmount());
+});
+
+it('passes the canonical link to the native row only for shareable tracks', async () => {
+  shareLinks.SHARE_LINKS_ENABLED = true;
+  const shareId = '12345678-1234-4234-8234-123456789abc';
+  const renderer = await renderRow({}, undefined, {
+    ...track,
+    share_id: shareId,
+  });
+  const menu = renderer.root.findByType(MenuView);
+
+  expect(menu.props.puukDragUrl).toBe(`https://web.puuk.fun/track/${shareId}`);
+  expect(menu.props.shouldOpenOnLongPress).toBe(true);
+
+  await act(async () => {
+    renderer.update(
+      <TrackMenuContext.Provider value={{}}>
+        <TrackRowMenu track={track} />
+      </TrackMenuContext.Provider>,
+    );
+  });
+  expect(renderer.root.findByType(MenuView).props.puukDragUrl).toBeUndefined();
   await act(async () => renderer.unmount());
 });
 
