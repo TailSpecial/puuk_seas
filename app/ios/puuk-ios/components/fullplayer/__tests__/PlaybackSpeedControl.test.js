@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Modal, StyleSheet, View } from 'react-native';
+import { Modal } from 'react-native';
 import PlaybackSpeedControl from '../PlaybackSpeedControl';
 
 let mockCloseCompletion;
@@ -145,13 +145,15 @@ test('reverb slider previews, commits, resets and closes independently of speed'
   );
   const slider = byLabel('Реверберация');
   const visual = renderer.root.findByProps({ testID: 'reverb-visualizer' });
-  const reflections = () =>
-    visual
-      .findAllByType(View)
-      .map((node) => StyleSheet.flatten(node.props.style))
-      .filter((style) => style?.transform && typeof style.opacity === 'number');
-  expect(reflections()).toHaveLength(15);
-  expect(reflections().every(({ opacity }) => opacity === 0)).toBe(true);
+  const rims = () => visual.findAllByProps({ testID: 'reverb-chamber-rim' });
+  const rimWidth = () => {
+    const path = rims().find((node) => node.props.d).props.d;
+    const xs = [...path.matchAll(/[ML]([\d.]+)/g)].map((match) =>
+      Number(match[1]),
+    );
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  expect(rims()).toHaveLength(0);
   expect(slider.props).toMatchObject({
     minimumValue: 0,
     maximumValue: 100,
@@ -161,13 +163,15 @@ test('reverb slider previews, commits, resets and closes independently of speed'
   await act(async () => slider.props.onValueChange(42));
   expect(reverbChange).toHaveBeenLastCalledWith(42, { commit: false });
   expect(slider.props.accessibilityValue.text).toBe('42%');
-  expect(reflections().every(({ opacity }) => opacity > 0)).toBe(true);
+  const previewWidth = rimWidth();
+  expect(previewWidth).toBeGreaterThan(0);
   await act(async () => slider.props.onSlidingComplete(42));
   expect(reverbChange).toHaveBeenLastCalledWith(42);
   await act(async () => byLabel('Реверберация 42%. Выключить').props.onPress());
   expect(reverbChange).toHaveBeenLastCalledWith(0);
-  expect(reflections().every(({ opacity }) => opacity === 0)).toBe(true);
+  expect(rims()).toHaveLength(0);
   await act(async () => slider.props.onValueChange(100));
+  expect(rimWidth()).toBeGreaterThan(previewWidth);
   await act(async () => byLabel('Закрыть настройки звука').props.onPress());
   expect(reverbChange).toHaveBeenLastCalledWith(100);
   expect(speedChange).not.toHaveBeenCalled();
