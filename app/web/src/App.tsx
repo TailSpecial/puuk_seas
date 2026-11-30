@@ -195,7 +195,7 @@ function AppContent() {
             <span>Главная</span>
           </button>
 
-          <main className={styles.mainStage} aria-label="Apple Music Player Stage">
+          <main className={styles.mainStage} aria-label="Музыкальный плеер">
             <ApplePlayerDeck onAddToPlaylist={setTrackForPlaylist} />
             <AppleLyricsStream />
           </main>
@@ -217,7 +217,12 @@ function AppContent() {
       {/* Single instance: add-to-playlist dialog (opened from any track row) */}
       <AddToPlaylistModal track={trackForPlaylist} onClose={() => setTrackForPlaylist(null)} />
 
-      <Toaster theme="dark" position="bottom-right" />
+      <Toaster
+        containerAriaLabel="Уведомления"
+        toastOptions={{ closeButtonAriaLabel: 'Закрыть уведомление' }}
+        theme="dark"
+        position="bottom-right"
+      />
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
 import { getCoverUrl, updateTrackMetadata, searchMetadata, searchOnlineLyrics, resyncTrack, deleteTrack, fetchTrack } from '../../api/tracks';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { ApiRequestError } from '../../api/client';
 import { toast } from 'sonner';
 
 export type EditorTab = 'tags' | 'cover' | 'lyrics' | 'specs';
@@ -138,7 +139,7 @@ export function useTagEditorForm(initialTrack: Track, onClose: () => void) {
         setErrorMessage('По запросу ничего не найдено');
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Ошибка онлайн поиска';
+      const msg = err instanceof ApiRequestError ? err.message : 'Не удалось выполнить поиск в интернете';
       setErrorMessage(msg);
     } finally {
       setIsSearchingMetadata(false);
@@ -189,7 +190,7 @@ export function useTagEditorForm(initialTrack: Track, onClose: () => void) {
         setErrorMessage('Тексты в LRCLIB не найдены');
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Ошибка поиска текстов';
+      const msg = err instanceof ApiRequestError ? err.message : 'Не удалось найти текст песни';
       setErrorMessage(msg);
     } finally {
       setIsSearchingLyrics(false);
@@ -251,7 +252,7 @@ export function useTagEditorForm(initialTrack: Track, onClose: () => void) {
       queryClient.setQueryData(['track', currentTrackData.id], refreshed);
       queryClient.invalidateQueries({ queryKey: ['tracks'] });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Ошибка пересканирования файла';
+      const msg = err instanceof ApiRequestError ? err.message : 'Не удалось повторно просканировать файл';
       setErrorMessage(msg);
     } finally {
       setIsResyncing(false);
@@ -297,7 +298,7 @@ export function useTagEditorForm(initialTrack: Track, onClose: () => void) {
       queryClient.invalidateQueries({ queryKey: ['history'] });
       onClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Не удалось сохранить теги';
+      const msg = err instanceof ApiRequestError ? err.message : 'Не удалось сохранить теги';
       setErrorMessage(msg);
     } finally {
       setIsSaving(false);
@@ -325,7 +326,7 @@ export function useTagEditorForm(initialTrack: Track, onClose: () => void) {
       toast.success(result.file_deleted ? 'Трек и файл удалены из библиотеки' : 'Трек удалён из библиотеки (файл на диске не найден)');
       onClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Не удалось удалить трек';
+      const msg = err instanceof ApiRequestError ? err.message : 'Не удалось удалить трек';
       setErrorMessage(msg);
       setIsDeleteConfirmOpen(false);
     } finally {

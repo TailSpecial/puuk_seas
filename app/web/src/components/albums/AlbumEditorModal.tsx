@@ -11,6 +11,7 @@ import {
   Info,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { ApiRequestError } from '../../api/client';
 import { toast } from 'sonner';
 import { useAlbumEditorStore } from '../../store/useAlbumEditorStore';
 import { updateAlbum } from '../../api/tracks';
@@ -94,7 +95,7 @@ function AlbumEditorForm({ onClose }: { onClose: () => void }) {
       }
       onClose();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Не удалось сохранить альбом');
+      setErrorMessage(err instanceof ApiRequestError ? err.message : 'Не удалось сохранить альбом');
     } finally {
       setIsSaving(false);
     }
@@ -155,7 +156,7 @@ function AlbumEditorForm({ onClose }: { onClose: () => void }) {
               className={styles.input}
               value={albumArtist}
               onChange={(e) => setAlbumArtist(e.target.value)}
-              placeholder="Daft Punk / Various Artists"
+              placeholder="Daft Punk / Разные исполнители"
             />
           </div>
 

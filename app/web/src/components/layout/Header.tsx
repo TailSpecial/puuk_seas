@@ -26,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
       case 'library':
         return 'Медиатека';
       default:
-        return 'Puuk Music';
+        return 'Puuk';
     }
   };
 

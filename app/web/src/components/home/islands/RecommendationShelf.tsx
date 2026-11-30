@@ -26,7 +26,7 @@ export const RecommendationShelf: React.FC<RecommendationShelfProps> = ({
 
   return (
     <section className={styles.recommendationShelf}>
-      <h3 className={styles.shelfTitle}>hey, check this out. you'll like this.</h3>
+      <h3 className={styles.shelfTitle}>Вам может понравиться</h3>
 
       <div className={styles.shelfCardsContainer}>
         {tracks.map((track) => {
@@ -53,7 +53,7 @@ export const RecommendationShelf: React.FC<RecommendationShelfProps> = ({
                 <button
                   type="button"
                   className={`${styles.shelfPlayOverlayBtn} ${isPlaying ? styles.visiblePlayBtn : ''}`}
-                  aria-label="Play track"
+                  aria-label="Воспроизвести трек"
                   onClick={(e) => {
                     e.stopPropagation();
                     onTrackClick(track);

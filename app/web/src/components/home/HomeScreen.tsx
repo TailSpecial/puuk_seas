@@ -23,6 +23,7 @@ import { Album, Artist, Track } from '../../types/track';
 import { PlaylistsView, PlaylistGridItem } from '../../views/PlaylistsView';
 import { PlaylistDetail } from '../../views/PlaylistDetail';
 import { AlbumDetail } from '../../views/AlbumDetail';
+import { formatGenreMixTitle } from './islands/genrePlaylistUtils';
 import type { PersonalizedPlaylistSection } from '../../types/recommendations';
 import { PlaylistFormModal } from '../playlists/PlaylistFormModal';
 import { UploadMusicModal } from '../playlists/UploadMusicModal';
@@ -228,7 +229,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
   const handleOpenPersonalizedPlaylist = (section: PersonalizedPlaylistSection) => {
     setSelectedPlaylist({
       id: `personalized-${section.id}`,
-      name: section.title,
+      name: formatGenreMixTitle(section),
       coverUrl: getCoverUrl(section.tracks[0]),
       trackCount: section.tracks.length,
       subtitle: section.description,
@@ -254,7 +255,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
   return (
     <div className={styles.screenWrapper}>
       {/* 1. Left Capsule (Sidebar Island) */}
-      <aside className={styles.sidebarIsland} aria-label="Navigation">
+      <aside className={styles.sidebarIsland} aria-label="Навигация">
         <div className={styles.brandGroup}>
           <h1
             className={styles.brandTitle}
@@ -280,7 +281,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
             className={`${styles.navItem} ${activeTab === 'home' ? styles.activeNavItem : ''}`}
             onClick={() => handleNavChange('home')}
           >
-            home
+            Главная
           </button>
 
           <button
@@ -291,7 +292,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
               setSearchQuery('');
             }}
           >
-            library
+            Медиатека
           </button>
 
           <button
@@ -303,7 +304,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
               input?.focus();
             }}
           >
-            search
+            Поиск
           </button>
         </nav>
 
@@ -317,7 +318,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
               aria-expanded={isCreateMenuOpen}
               title="Создать плейлист или загрузить музыку"
             >
-              create
+              Создать
             </button>
 
             <AnimatePresence initial={false}>
@@ -340,7 +341,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
                       setIsPlaylistFormOpen(true);
                     }}
                   >
-                    <span>Playlist</span>
+                    <span>Плейлист</span>
                   </button>
                   <button
                     type="button"
@@ -351,7 +352,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
                       setIsUploadOpen(true);
                     }}
                   >
-                    <span>Upload music</span>
+                    <span>Загрузить музыку</span>
                   </button>
                 </motion.div>
               )}
@@ -373,7 +374,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
             <input
               id="sketch-search-input"
               type="text"
-              placeholder="search"
+              placeholder="Поиск"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -465,7 +466,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
         >
           <div className={styles.searchHeaderRow}>
             <div className={styles.searchTitleGroup}>
-              <span className={styles.searchEyebrow}>search</span>
+              <span className={styles.searchEyebrow}>Поиск</span>
               <span className={styles.handwrittenTitle}>
                 {searchQuery.trim().length === 1 ? 'ещё пара букв…' : 'результаты'}
               </span>
@@ -667,7 +668,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
           <>
             {/* Greeting */}
             <div className={styles.greetingSection}>
-              <h2 className={styles.greetingTitle}>welcome, {displayName}</h2>
+              <h2 className={styles.greetingTitle}>Привет, {displayName}</h2>
             </div>
 
             {/* 3. Hero Islands 2x2 Layout from Sketch */}

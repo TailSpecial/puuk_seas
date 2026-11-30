@@ -202,7 +202,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
       className={`${styles.dockContainer} ${isTrackInfoOpen ? styles.dockHiddenOnCompact : ''}`}
       data-track-info-open={isTrackInfoOpen}
       role="region"
-      aria-label="Floating Player Dock"
+      aria-label="Панель воспроизведения"
     >
       {/* 1. Left Pill: Shuffle & Repeat */}
       <div className={`${styles.glassCapsule} ${styles.modesCapsule}`}>
@@ -211,7 +211,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
           onClick={toggleShuffle}
           className={`${styles.modeBtn} ${isShuffled ? styles.activeMode : ''}`}
           title={isShuffled ? 'Перемешивание включено' : 'Перемешать'}
-          aria-label="Toggle shuffle"
+          aria-label="Переключить случайный порядок"
         >
           <Shuffle size={18} />
           {isShuffled && <span className={styles.activeDot} />}
@@ -228,7 +228,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
                 ? 'Повторять всю очередь'
                 : 'Повтор выключен'
           }
-          aria-label="Toggle repeat"
+          aria-label="Переключить повтор"
         >
           {repeatMode === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
           {repeatMode !== 'off' && <span className={styles.activeDot} />}
@@ -242,7 +242,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
           onClick={previousTrack}
           className={styles.transportBtn}
           title="Предыдущий трек"
-          aria-label="Previous track"
+          aria-label="Предыдущий трек"
         >
           <SkipBack size={20} />
         </button>
@@ -252,7 +252,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
           onClick={togglePlay}
           className={`${styles.transportBtn} ${styles.playPauseBtn}`}
           title={canPause ? 'Пауза' : 'Воспроизведение'}
-          aria-label={canPause ? 'Pause' : 'Play'}
+          aria-label={canPause ? 'Пауза' : 'Воспроизвести'}
           aria-busy={status === 'loading'}
         >
           {canPause ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
@@ -263,7 +263,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
           onClick={nextTrack}
           className={styles.transportBtn}
           title="Следующий трек"
-          aria-label="Next track"
+          aria-label="Следующий трек"
         >
           <SkipForward size={20} />
         </button>
@@ -275,13 +275,13 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
         <div
           className={styles.coverWrapper}
           onClick={hasLyrics ? onOpenLyrics : undefined}
-          title={hasLyrics ? "Открыть полный плеер и текст" : (currentTrack?.title || "Puuk Music")}
+          title={hasLyrics ? "Открыть полный плеер и текст" : (currentTrack?.title || "Puuk")}
           style={!hasLyrics ? { cursor: 'default' } : undefined}
         >
           {coverUrl ? (
             <AuthorizedImage
               src={coverUrl}
-              alt={currentTrack?.title || 'Cover'}
+              alt={currentTrack?.title || 'Обложка'}
               className={styles.coverImg}
             />
           ) : (
@@ -298,7 +298,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
             className={styles.trackTitle}
           />
           <MarqueeLabel
-            text={currentTrack?.artist || 'Puuk Music'}
+            text={currentTrack?.artist || 'Puuk'}
             className={styles.trackArtist}
           />
         </div>
@@ -333,7 +333,7 @@ export const FloatingPlayerDock: React.FC<FloatingPlayerDockProps> = ({
             disabled={!hasLyrics}
             className={`${styles.actionIconBtn} ${isLyricsPeekOpen || isLyricsActive ? styles.activeActionBtn : ''}`}
             title={!hasLyrics ? 'Текст песни отсутствует' : (isLyricsPeekOpen ? 'Скрыть текст' : 'Текст песни')}
-            aria-label="Toggle lyrics peek"
+            aria-label="Показать или скрыть текст песни"
             aria-expanded={isLyricsPeekOpen}
           >
             <Captions size={19} />

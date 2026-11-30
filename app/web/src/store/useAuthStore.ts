@@ -49,7 +49,8 @@ export const useAuthStore = create<AuthStoreState>((set) => ({
       void queryClient.invalidateQueries();
     } catch (err: unknown) {
       if (operation !== authOperation) return;
-      set({ error: (err as Error).message || 'Authentication failed', isLoading: false });
+      set({ error: err instanceof ApiRequestError && err.status === 401
+          ? 'Проверьте имя пользователя и пароль' : 'Не удалось войти. Повторите попытку.', isLoading: false });
       throw err;
     }
   },
@@ -70,7 +71,8 @@ export const useAuthStore = create<AuthStoreState>((set) => ({
       void queryClient.invalidateQueries();
     } catch (err: unknown) {
       if (operation !== authOperation) return;
-      set({ error: (err as Error).message || 'Invalid Telegram code', isLoading: false });
+      set({ error: err instanceof ApiRequestError && [400, 401].includes(err.status)
+          ? 'Код из Telegram неверен или истёк' : 'Не удалось войти по коду. Повторите попытку.', isLoading: false });
       throw err;
     }
   },

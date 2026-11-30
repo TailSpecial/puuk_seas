@@ -31,15 +31,15 @@ export const UploadMusicModal: React.FC<UploadMusicModalProps> = ({ isOpen, onCl
             transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
             role="dialog"
             aria-modal="true"
-            aria-label="Upload music"
+            aria-label="Загрузка музыки"
           >
             <header className={styles.header}>
-              <h2 className={styles.title}>Upload music</h2>
+              <h2 className={styles.title}>Загрузка музыки</h2>
               <button
                 type="button"
                 className={styles.closeBtn}
                 onClick={onClose}
-                aria-label="Close"
+                aria-label="Закрыть"
               >
                 <X size={18} />
               </button>
@@ -49,12 +49,12 @@ export const UploadMusicModal: React.FC<UploadMusicModalProps> = ({ isOpen, onCl
               <div className={styles.iconWrap}>
                 <Upload size={26} />
               </div>
-              <p className={styles.message}>Music uploads are coming later</p>
+              <p className={styles.message}>Загрузка музыки появится позже</p>
             </div>
 
             <div className={styles.actionsRow}>
               <button type="button" className={styles.closeActionBtn} onClick={onClose}>
-                Close
+                Закрыть
               </button>
             </div>
           </motion.div>

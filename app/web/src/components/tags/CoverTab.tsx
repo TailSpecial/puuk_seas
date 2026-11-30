@@ -12,7 +12,7 @@ export const CoverTab: React.FC<{ form: TagEditorFormApi }> = ({ form }) => (
         {form.coverAction === 'remove' ? (
           <div className={styles.coverRemovedBadge}>Будет удалена</div>
         ) : form.coverPreviewUrl ? (
-          <AuthorizedImage src={form.coverPreviewUrl} alt="Cover Preview" className={styles.coverImagePreview} />
+          <AuthorizedImage src={form.coverPreviewUrl} alt="Предпросмотр обложки" className={styles.coverImagePreview} />
         ) : (
           <div className={styles.coverPlaceholder}>
             <Music2 size={40} />

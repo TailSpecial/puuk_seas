@@ -309,7 +309,7 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
             disabled={tracks.length === 0}
           >
             <Play size={15} fill="currentColor" />
-            <span>Play</span>
+            <span>Воспроизвести</span>
           </button>
 
           <button
@@ -319,7 +319,7 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
             disabled={tracks.length === 0}
           >
             <Shuffle size={15} />
-            <span>Shuffle</span>
+            <span>Перемешать</span>
           </button>
         </div>
       </aside>

@@ -117,7 +117,7 @@ export const LoginModal: React.FC<{ mandatory?: boolean; onCancelDestination?: (
                     <label className={styles.label}>Имя пользователя</label>
                     <input
                       type="text"
-                      placeholder="Username"
+                      placeholder="Имя пользователя"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       className={styles.input}

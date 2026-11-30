@@ -124,7 +124,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpen, onDeleted,
       transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
     >
       <header className={styles.gridHeader}>
-        <h1 className={styles.gridTitle}>playlists</h1>
+        <h1 className={styles.gridTitle}>Плейлисты</h1>
         {isAuthorized && (
           <button
             type="button"
@@ -133,7 +133,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpen, onDeleted,
             title="Создать новый плейлист"
           >
             <Plus size={15} />
-            <span>new playlist</span>
+            <span>Новый плейлист</span>
           </button>
         )}
       </header>

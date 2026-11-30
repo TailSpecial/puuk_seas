@@ -83,7 +83,7 @@ export const Sidebar: React.FC = () => {
         >
           <Radio size={18} className={styles.waveIcon} />
           <span className={styles.waveText}>Моя Волна</span>
-          {isWaveActive && <span className={styles.liveBadge}>LIVE</span>}
+          {isWaveActive && <span className={styles.liveBadge}>В ЭФИРЕ</span>}
         </button>
       </nav>
 

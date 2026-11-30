@@ -13,9 +13,9 @@ const FIELD_DEFS: Array<{ key: FieldKey; label: string; placeholder: string }> =
   { key: 'title', label: 'Название трека', placeholder: 'Название' },
   { key: 'artist', label: 'Исполнитель', placeholder: 'Исполнитель трека' },
   { key: 'album', label: 'Альбом', placeholder: 'Название альбома' },
-  { key: 'albumArtist', label: 'Исполнитель альбома', placeholder: 'Album Artist' },
+  { key: 'albumArtist', label: 'Исполнитель альбома', placeholder: 'Исполнитель альбома' },
   { key: 'year', label: 'Год', placeholder: '2024' },
-  { key: 'genre', label: 'Жанр', placeholder: 'Electronic, Pop, Rock...' },
+  { key: 'genre', label: 'Жанр', placeholder: 'Электроника, поп, рок…' },
   { key: 'trackNumber', label: 'Номер трека / позиция', placeholder: '1 или 1/12' },
   { key: 'discNumber', label: 'Номер диска', placeholder: '1 или 1/2' },
 ];

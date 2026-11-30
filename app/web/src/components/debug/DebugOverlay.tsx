@@ -22,6 +22,24 @@ function readLoudnessSnapshot(): LoudnessSnapshot {
   };
 }
 
+const statusLabels: Readonly<Record<string, string>> = {
+  active: 'Активна',
+  analyzed: 'Готово',
+  closed: 'Закрыт',
+  error: 'Ошибка',
+  failed: 'Ошибка анализа',
+  idle: 'Ожидание',
+  interrupted: 'Прерван',
+  loading: 'Загрузка',
+  paused: 'Пауза',
+  pending: 'В очереди',
+  playing: 'Воспроизведение',
+  processing: 'Анализ',
+  running: 'Работает',
+  suspended: 'Приостановлен',
+  unavailable: 'Недоступна',
+};
+
 export const DebugOverlay: React.FC = () => {
   const isDebugOpen = usePlayerStore((state) => state.isDebugOpen);
   const setIsDebugOpen = usePlayerStore((state) => state.setIsDebugOpen);
@@ -68,12 +86,12 @@ export const DebugOverlay: React.FC = () => {
           exit={{ opacity: 0, x: 20 }}
           transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
           role="dialog"
-          aria-label="Audio Engine Diagnostics"
+          aria-label="Диагностика звука"
         >
           <header className={styles.header}>
             <div className={styles.titleRow}>
               <Activity size={16} className={styles.headerIcon} />
-              <span className={styles.title}>AudioEngine Telemetry</span>
+              <span className={styles.title}>Диагностика воспроизведения</span>
             </div>
             <button
               type="button"
@@ -89,49 +107,49 @@ export const DebugOverlay: React.FC = () => {
             <div className={styles.section}>
               <div className={styles.sectionTitle}>
                 <Cpu size={14} />
-                <span>Web Audio Graph</span>
+                <span>Схема обработки звука</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Context State:</span>
+                <span className={styles.statLabel}>Состояние аудиоконтекста</span>
                 <span className={`${styles.statValue} ${styles.highlight}`}>
-                  {audioContextState}
+                  {statusLabels[audioContextState] ?? '—'}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Analyser FFT:</span>
-                <span className={styles.statValue}>128 bins</span>
+                <span className={styles.statLabel}>Спектральный анализ</span>
+                <span className={styles.statValue}>128 полос</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Pipeline:</span>
-                <span className={styles.statValue}>Source → Gain → Analyser → Dest</span>
+                <span className={styles.statLabel}>Цепочка обработки</span>
+                <span className={styles.statValue}>Источник → усиление → анализ → вывод</span>
               </div>
             </div>
 
             <div className={styles.section}>
               <div className={styles.sectionTitle}>
                 <Disc size={14} />
-                <span>Playback Telemetry</span>
+                <span>Воспроизведение</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Engine Status:</span>
+                <span className={styles.statLabel}>Состояние плеера</span>
                 <span className={`${styles.statValue} ${styles.statusBadge}`}>
-                  {status.toUpperCase()}
+                  {statusLabels[status]}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Track ID:</span>
-                <span className={styles.statValue}>{currentTrack?.id || 'none'}</span>
+                <span className={styles.statLabel}>Идентификатор трека</span>
+                <span className={styles.statValue}>{currentTrack?.id || 'нет'}</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Format:</span>
+                <span className={styles.statLabel}>Формат</span>
                 <span className={styles.statValue}>
                   {currentTrack?.format?.toUpperCase() || 'PCM / MP3'}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Position:</span>
+                <span className={styles.statLabel}>Позиция</span>
                 <span className={`${styles.statValue} tabular-nums`}>
-                  {currentTime.toFixed(2)}s / {duration.toFixed(2)}s
+                  {currentTime.toFixed(2)} с / {duration.toFixed(2)} с
                 </span>
               </div>
             </div>
@@ -139,16 +157,16 @@ export const DebugOverlay: React.FC = () => {
             <div className={styles.section}>
               <div className={styles.sectionTitle}>
                 <Volume2 size={14} />
-                <span>Gain & Queue</span>
+                <span>Громкость и очередь</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Gain Level:</span>
+                <span className={styles.statLabel}>Уровень громкости</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   {(volume * 100).toFixed(0)}%
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Queue Items:</span>
+                <span className={styles.statLabel}>Треков в очереди</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   {queue.length}
                 </span>
@@ -158,48 +176,48 @@ export const DebugOverlay: React.FC = () => {
             <div className={styles.section}>
               <div className={styles.sectionTitle}>
                 <Volume2 size={14} />
-                <span>Loudness Normalization</span>
+                <span>Выравнивание громкости</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Web Audio:</span>
+                <span className={styles.statLabel}>Обработка звука</span>
                 <span className={`${styles.statValue} ${styles.statusBadge} ${loudness.degraded ? styles.statusWarn : ''}`}>
-                  {loudness.webAudio}
+                  {statusLabels[loudness.webAudio]}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Track Status:</span>
+                <span className={styles.statLabel}>Состояние анализа</span>
                 <span className={styles.statValue}>
-                  {currentTrack?.loudness_status ?? '—'}
+                  {statusLabels[currentTrack?.loudness_status ?? ''] ?? '—'}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Track Gain:</span>
+                <span className={styles.statLabel}>Поправка для трека</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   {currentTrack?.normalization_gain_db != null
-                    ? `${currentTrack.normalization_gain_db.toFixed(2)} dB`
+                    ? `${currentTrack.normalization_gain_db.toFixed(2)} дБ`
                     : '—'}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Applied Gain:</span>
+                <span className={styles.statLabel}>Применённая поправка</span>
                 <span className={`${styles.statValue} tabular-nums`}>
-                  {loudness.appliedGainDb.toFixed(2)} dB
+                  {loudness.appliedGainDb.toFixed(2)} дБ
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Effective Gain:</span>
+                <span className={styles.statLabel}>Итоговый коэффициент</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   ×{loudness.effectiveGain.toFixed(3)}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Mode:</span>
+                <span className={styles.statLabel}>Режим</span>
                 <span className={`${styles.statValue} ${loudness.degraded ? styles.statusWarn : ''}`}>
                   {loudness.webAudio === 'active'
-                    ? 'GainNode (full)'
+                    ? 'Регулировка усиления'
                     : loudness.degraded
-                      ? 'Fallback: boost clipped at 100%'
-                      : 'Fallback (attenuation only)'}
+                      ? 'Запасной режим с ограничением до 100%'
+                      : 'Запасной режим с понижением громкости'}
                 </span>
               </div>
             </div>
@@ -207,18 +225,18 @@ export const DebugOverlay: React.FC = () => {
             <div className={styles.section}>
               <div className={styles.sectionTitle}>
                 <AlignLeft size={14} />
-                <span>LRC Parser Cache</span>
+                <span>Кэш текста песни</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Parsed Lines:</span>
+                <span className={styles.statLabel}>Обработано строк</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   {lyrics.length}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Sync Mode:</span>
+                <span className={styles.statLabel}>Синхронизация</span>
                 <span className={styles.statValue}>
-                  {lyrics.length > 0 ? 'Millisecond Timestamped' : 'Unparsed / Idle'}
+                  {lyrics.length > 0 ? 'С точностью до миллисекунд' : 'Ожидание обработки'}
                 </span>
               </div>
             </div>
@@ -226,34 +244,34 @@ export const DebugOverlay: React.FC = () => {
             <div className={styles.section}>
               <div className={styles.sectionTitle}>
                 <Waves size={14} />
-                <span>Wave Telemetry</span>
+                <span>Диагностика Моей Волны</span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Wave:</span>
+                <span className={styles.statLabel}>Моя Волна</span>
                 <span className={`${styles.statValue} ${styles.statusBadge}`}>
-                  {isWaveActive ? 'ACTIVE' : 'OFF'}
+                  {isWaveActive ? 'Включена' : 'Выключена'}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Loading:</span>
+                <span className={styles.statLabel}>Загрузка</span>
                 <span className={`${styles.statValue} ${styles.statusBadge}`}>
-                  {isWaveLoading ? 'FETCHING' : 'IDLE'}
+                  {isWaveLoading ? 'Идёт загрузка' : 'Ожидание'}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Played Count:</span>
+                <span className={styles.statLabel}>Прослушано треков</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   {wavePlayedIds.length}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Upcoming Buffer:</span>
+                <span className={styles.statLabel}>В запасе</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   {upcomingBufferCount}
                 </span>
               </div>
               <div className={styles.statsRow}>
-                <span className={styles.statLabel}>Buffer Cap:</span>
+                <span className={styles.statLabel}>Ёмкость запаса</span>
                 <span className={`${styles.statValue} tabular-nums`}>
                   {WAVE_MAX_BUFFER_SIZE}
                 </span>
@@ -268,7 +286,7 @@ export const DebugOverlay: React.FC = () => {
               onClick={() => audioEngine.play()}
             >
               <RefreshCw size={12} />
-              <span>Resume Context</span>
+              <span>Возобновить воспроизведение</span>
             </button>
             <span className={styles.footerHint}>Клавиша [ ~ ]</span>
           </footer>

@@ -42,7 +42,7 @@ const CoverArtwork: React.FC<{
     <>
       <AuthorizedImage
         src={coverUrl}
-        alt={section.title}
+        alt=""
         className={styles.coverImg}
         loading="lazy"
         draggable={false}
@@ -121,7 +121,7 @@ export const GenrePlaylistCarousel: React.FC<GenrePlaylistCarouselProps> = ({
       tabIndex={0}
       onKeyDown={handleKeyDown}
       role="region"
-      aria-label="Personalized Genre Playlists Carousel"
+      aria-label="Миксы по жанрам"
     >
       {/* Top Controls Bar */}
       <div className={styles.topBar}>
@@ -218,7 +218,7 @@ export const GenrePlaylistCarousel: React.FC<GenrePlaylistCarouselProps> = ({
 
       {/* Bottom Bar: Centered "you'll like this" Plaque */}
       <div className={styles.bottomBar}>
-        <span className={styles.centeredPlaque}>you'll like this</span>
+        <span className={styles.centeredPlaque}>Для вас</span>
       </div>
     </div>
   );

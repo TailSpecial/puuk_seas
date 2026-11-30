@@ -3,6 +3,7 @@ import { Play, Pause, Music2, Clock, Heart, Loader2, ListPlus } from 'lucide-rea
 import { useQuery } from '@tanstack/react-query';
 import { Track } from '../../../types/track';
 import styles from '../HomeScreen.module.css';
+import { pluralTracksCount } from './genrePlaylistUtils';
 import { GenrePlaylistCarousel } from './GenrePlaylistCarousel';
 import { fetchPersonalizedRecommendations } from '../../../api/recommendations';
 import type { PersonalizedPlaylistSection } from '../../../types/recommendations';
@@ -29,11 +30,13 @@ export const FreshMixCard: React.FC<{
   >
     <img
       src="/your_mix_bg.png"
-      alt="your mix"
+      alt=""
       className={styles.freshMixBg}
       draggable={false}
     />
-    <span className={styles.yourMixTitle}>{isStarting ? 'Загрузка…' : 'your mix'}</span>
+    <span className={styles.yourMixTitle} lang={isStarting ? 'ru' : 'en'}>
+      {isStarting ? 'Загрузка…' : 'your mix'}
+    </span>
   </button>
 );
 
@@ -62,7 +65,7 @@ export const YoullLikeThisCard: React.FC<{
     <div
       className={`${styles.glassCard} ${styles.youllLikeThisCard}`}
       role="region"
-      aria-label="you'll like this"
+      aria-label="Персональные подборки"
     >
       {isAuthLoading ? (
         <div className={styles.youllLikeThisPlaceholder}>
@@ -114,9 +117,9 @@ export const FavoritesCard: React.FC<{ favorites: Track[]; onPlayFirst: () => vo
       </div>
 
       <div className={styles.favoritesMeta}>
-        <span className={styles.handwrittenTitle}>you're favorites</span>
+        <span className={styles.handwrittenTitle}>Избранное</span>
         <span className={styles.cardSubtitle}>
-          {favorites.length} {favorites.length === 1 ? 'трек' : 'треков'}
+          {pluralTracksCount(favorites.length)}
         </span>
       </div>
     </div>
@@ -153,7 +156,7 @@ export const FreshTracksCard: React.FC<
       </div>
 
       <div className={styles.freshTracksMeta}>
-        <span className={styles.handwrittenTitle}>fresh tracks</span>
+        <span className={styles.handwrittenTitle}>Новые треки</span>
         <span className={styles.cardSubtitle}>Недавние новинки</span>
       </div>
     </div>

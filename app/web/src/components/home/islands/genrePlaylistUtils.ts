@@ -26,6 +26,11 @@ export function pluralTracksCount(n: number): string {
   return `${n} ${word}`;
 }
 
+export function formatGenreMixTitle(section: PersonalizedPlaylistSection): string {
+  const genre = section.genre.trim();
+  return genre ? `Микс · ${genre}` : 'Микс по жанру';
+}
+
 /**
  * Маппер секций в карточки карусели. Ссылка на секцию сохраняется как есть —
  * открытие карточки возвращает ровно тот же массив треков (identity, без срезки).
@@ -33,7 +38,7 @@ export function pluralTracksCount(n: number): string {
 export function toCarouselItems(sections: PersonalizedPlaylistSection[]): GenrePlaylistCard[] {
   return sections.map((section) => ({
     id: section.id,
-    title: section.title,
+    title: formatGenreMixTitle(section),
     section,
   }));
 }

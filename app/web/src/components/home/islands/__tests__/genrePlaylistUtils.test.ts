@@ -32,14 +32,14 @@ describe('toCarouselItems', () => {
     assert.deepEqual(toCarouselItems([]), []);
   });
 
-  it('1–3 секции → карточки с title = section.title и стабильным id', () => {
+  it('1–3 секции → карточки с русской подписью и стабильным id', () => {
     const sections = [section('electronic', 5), section('jazz', 8), section('rock', 3)];
     const cards = toCarouselItems(sections);
 
     assert.equal(cards.length, 3);
     cards.forEach((card, i) => {
       assert.equal(card.id, sections[i].id);
-      assert.equal(card.title, sections[i].title);
+      assert.equal(card.title, `Микс · ${sections[i].genre}`);
       assert.equal(card.section, sections[i]);
     });
   });
