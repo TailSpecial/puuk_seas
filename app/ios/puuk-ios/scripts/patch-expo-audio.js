@@ -2284,6 +2284,27 @@ const acceptedInputs = {
   ],
 };
 
+// Generation 13 adds a read-only clock for the native lyrics view.
+for (const [name, hashes] of Object.entries(acceptedInputs)) {
+  hashes.push(name === 'AudioPlayer.swift'
+    ? 'c543bea55e5ae77b9674de9f521f0c4ca96350138e64ca3306a8544054c15bbd' : hashes[12]);
+}
+
+function patchLyricsClock() {
+  const file = path.join(iosDir, 'AudioPlayer.swift');
+  const anchor = '  private func sourceContext() -> SourceContext? {';
+  fs.writeFileSync(file, replaceOnce(fs.readFileSync(file, 'utf8'), anchor, `  // Read the same AVPlayerItem used by playback, including pauses and backward seeks.
+  public func puukLyricsPosition(for attempt: String?) -> Double? {
+    sourceLock.lock(); defer { sourceLock.unlock() }
+    guard let context = sourceContext(), isCurrent(context),
+      context.attemptId == attempt else { return nil }
+    let time = context.item.currentTime().seconds
+    return time.isFinite ? time : nil
+  }
+
+` + anchor));
+}
+
 function patchExpectedIntentInstallation() {
   const playerFile = path.join(iosDir, 'AudioPlayer.swift');
   let s = fs.readFileSync(playerFile, 'utf8');
@@ -2462,7 +2483,7 @@ function run() {
   if (!supportedGeneration)
     throw new Error('Unsupported mixed SDK source generations');
   const hasLockScreenHandoff = [...before].every(([file, content]) =>
-    digest(content) === acceptedInputs[path.basename(file)][11]);
+    acceptedInputs[path.basename(file)].slice(11).includes(digest(content)));
   const hasFavoriteCommand = [...before].every(
     ([file, content]) =>
       acceptedInputs[path.basename(file)].slice(7).includes(digest(content)),
@@ -2524,7 +2545,10 @@ function run() {
     if (!hasExpectedIntent) patchExpectedIntentInstallation();
     patchLockScreenHandoff();
   }
-  patchFavoriteTitles();
+  const hasFavoriteTitles = [...before].every(([file, content]) =>
+    acceptedInputs[path.basename(file)][12] === digest(content));
+  if (!hasFavoriteTitles) patchFavoriteTitles();
+  patchLyricsClock();
   // Verify complete outputs too: a missing legacy transform must not produce partial success.
   for (const name of Object.keys(acceptedInputs)) {
     const file = path.join(iosDir, name);

@@ -44,7 +44,12 @@ export function parseLrc(lrcString) {
       
       parsed.push({ time: timeInSeconds, text });
     } else if (trimmed !== '') {
-      parsed.push({ time: null, text: trimmed });
+      const previous = parsed[parsed.length - 1];
+      if (previous?.time != null) {
+        previous.text += '\n' + trimmed;
+      } else {
+        parsed.push({ time: null, text: trimmed });
+      }
     }
   }
   

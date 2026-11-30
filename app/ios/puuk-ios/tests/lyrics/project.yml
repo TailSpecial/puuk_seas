@@ -1,0 +1,23 @@
+name: LyricsRendering
+options:
+  deploymentTarget:
+    iOS: '16.4'
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+targets:
+  LyricsRenderingTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - LyricsRenderTests.swift
+      - ../../modules/puuk-lyrics/ios/LyricsDocument.swift
+      - ../../modules/puuk-lyrics/ios/LyricRowView.swift
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: fun.puuk.lyrics-rendering-tests
+schemes:
+  LyricsRenderingTests:
+    build:
+      targets:
+        LyricsRenderingTests: all
+    test:
+      targets: [LyricsRenderingTests]
