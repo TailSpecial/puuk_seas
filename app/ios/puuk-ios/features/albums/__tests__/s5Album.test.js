@@ -103,7 +103,7 @@ test('album skips unrelated offline events and coalesces updates during a read',
     });
     expect(readPlayableIds).toHaveBeenCalledTimes(2);
     expect(renderer.root.findAll(({ props }) =>
-      Array.isArray(props.children) && props.children.join('') === 'Скачано 2 из 2',
+      props.children === 'Downloaded 2 of 2',
     ).length).toBeGreaterThan(0);
   } finally {
     await act(async () => renderer.unmount());

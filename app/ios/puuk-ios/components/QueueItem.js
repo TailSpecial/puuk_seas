@@ -1,3 +1,5 @@
+import { musicLabel } from '../shared/localization/musicLabel';
+import { useTranslation } from '../shared/localization/useLanguage';
 import React, { useMemo } from 'react';
 import {
   View,
@@ -41,6 +43,7 @@ export default function QueueItem({
   onArtistPress,
   onAlbumPress,
 }) {
+  const translate = useTranslation();
   const translation = useSharedValue(0);
   const lift = useSharedValue(0);
   const drag = useMemo(
@@ -87,34 +90,34 @@ export default function QueueItem({
       artists: normalizeCredits(item.artists, item.artist_id, item.artist),
     });
     const actions = [
-      { title: 'Играть следующим', action: onPlayNext },
+      { title: translate('playNext'), action: onPlayNext },
       ...(canMoveUp
-        ? [{ title: 'Переместить выше', action: () => onMove(-1) }]
+        ? [{ title: translate('moveUp'), action: () => onMove(-1) }]
         : []),
       ...(canMoveDown
-        ? [{ title: 'Переместить ниже', action: () => onMove(1) }]
+        ? [{ title: translate('moveDown'), action: () => onMove(1) }]
         : []),
       ...(onArtistPress
         ? artists.map((artist) => ({
-            title: `К исполнителю: ${artist.name}`,
+            title: translate('goToNamedArtist', { name: artist.name }),
             action: () => onArtistPress(artist.id),
           }))
         : []),
       ...(item.album_id && onAlbumPress
         ? [
             {
-              title: 'Перейти к альбому',
+              title: translate('goToAlbum'),
               action: () => onAlbumPress(item.album_id),
             },
           ]
         : []),
-      { title: 'Убрать из очереди', action: onRemove },
+      { title: translate('removeFromQueue'), action: onRemove },
     ];
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: item.title,
-        message: describeWaveTrace(item.wave_trace),
-        options: ['Отмена', ...actions.map((action) => action.title)],
+        message: describeWaveTrace(item.wave_trace, translate),
+        options: [translate('cancel'), ...actions.map((action) => action.title)],
         cancelButtonIndex: 0,
         destructiveButtonIndex: actions.length,
       },
@@ -144,16 +147,16 @@ export default function QueueItem({
             onPress={onPress}
             onLongPress={openMenu}
             accessibilityRole="button"
-            accessibilityLabel={`Воспроизвести ${item.title}, ${item.artist}`}
+            accessibilityLabel={translate('playItemBy', { title: musicLabel(item.title, translate), artist: musicLabel(item.artist, translate) })}
           >
             <CoverImage source={item.coverArt} style={styles.cover} />
             <View style={styles.info}>
               <Text numberOfLines={1} style={styles.title}>
-                {item.title}
+                {musicLabel(item.title, translate)}
               </Text>
               <Text numberOfLines={1} style={styles.artist}>
-                {item.artist}
-                {item.queueOrigin === 'manual' ? ' · добавлено тобой' : ''}
+                {musicLabel(item.artist, translate)}
+                {item.queueOrigin === 'manual' ? translate('addedByYou') : ''}
               </Text>
             </View>
           </TouchableOpacity>
@@ -163,8 +166,8 @@ export default function QueueItem({
                 onPress={openMenu}
                 style={styles.handle}
                 accessibilityRole="button"
-                accessibilityLabel={`Действия с ${item.title}`}
-                accessibilityHint="Перетащите для изменения порядка или нажмите для меню"
+                accessibilityLabel={translate('actionsFor', { title: musicLabel(item.title, translate) })}
+                accessibilityHint={translate('reorderOrOpenMenu')}
               >
                 <Ionicons
                   name="reorder-three-outline"

@@ -1,3 +1,5 @@
+import { localizedErrorMessage } from '../../shared/localization/errorMessage';
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -20,6 +22,8 @@ import { normalizeAlbum } from '../../shared/domain/artistCredits';
 import ArtistCreditsEditor from '../../shared/components/ArtistCreditsEditor';
 
 export default function AlbumEditScreen({ route, navigation }) {
+  const language = useLanguage();
+  const translate = useTranslation();
   const { albumId, album: initialAlbum } = route.params;
 
   const edited = useRef({});
@@ -54,7 +58,7 @@ export default function AlbumEditScreen({ route, navigation }) {
   const handlePickCover = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert('Permission Required', 'Allow access to your photo library to choose a cover.');
+      Alert.alert(translate('permissionRequired'), translate('photoPermission'));
       return;
     }
 
@@ -84,7 +88,7 @@ export default function AlbumEditScreen({ route, navigation }) {
 
   const handleSave = async () => {
     if (!title.trim()) {
-      Alert.alert('Error', 'Album title cannot be empty');
+      Alert.alert(translate('error'), translate('albumTitleRequired'));
       return;
     }
 
@@ -100,7 +104,7 @@ export default function AlbumEditScreen({ route, navigation }) {
       const res = await authFetch(`/api/albums/${albumId}`, { method: 'PATCH', body: payload });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(parseApiErrorMessage(errData, 'Failed to update album'));
+        throw new Error(parseApiErrorMessage(errData, translate('albumUpdateFailed')));
       }
 
       const result = await res.json();
@@ -111,18 +115,18 @@ export default function AlbumEditScreen({ route, navigation }) {
 
       if (result.status === 'partial') {
         Alert.alert(
-          'Частично сохранено',
-          `Не удалось обновить ${result.failed_tracks?.length || 0} трек(ов).`,
-          [{ text: 'OK', onPress: () => navigation.goBack() }]
+          translate('partiallySaved'),
+          translate('albumTracksUpdateFailed', { tracks: translate('trackCount', { count: result.failed_tracks?.length || 0 }) }),
+          [{ text: translate('ok'), onPress: () => navigation.goBack() }]
         );
       } else {
-        Alert.alert('Готово', result.merged ? 'Альбомы объединены' : 'Альбом обновлён', [
-          { text: 'OK', onPress: () => navigation.goBack() },
+        Alert.alert(translate('done'), result.merged ? translate('albumsMerged') : translate('albumUpdated'), [
+          { text: translate('ok'), onPress: () => navigation.goBack() },
         ]);
       }
     } catch (e) {
-      const msg = e?.message || (typeof e === 'string' ? e : parseApiErrorMessage(e, 'Failed to update album'));
-      Alert.alert('Error', msg);
+      const msg = e?.message || (typeof e === 'string' ? e : parseApiErrorMessage(e, translate('albumUpdateFailed')));
+      Alert.alert(translate('error'), localizedErrorMessage(msg, translate('albumUpdateFailed'), language));
     } finally {
       setIsSaving(false);
     }
@@ -137,7 +141,7 @@ export default function AlbumEditScreen({ route, navigation }) {
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <Ionicons name="chevron-back" size={28} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Album</Text>
+        <Text style={styles.headerTitle}>{translate('editAlbum')}</Text>
       </View>
 
       <ScrollView
@@ -148,31 +152,31 @@ export default function AlbumEditScreen({ route, navigation }) {
         <View style={styles.warningBox}>
           <Ionicons name="information-circle-outline" size={16} color="#FFDAB9" />
           <Text style={styles.warningText}>
-            Название, год и обложка будут записаны в теги всех {trackCount || ''} трек(ов) этого альбома.
+            {translate('albumTagWriteHint', { count: trackCount > 0 ? ` (${trackCount})` : '' })}
           </Text>
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Название альбома</Text>
+          <Text style={styles.label}>{translate('albumTitleLabel')}</Text>
           <TextInput
             style={styles.input}
             value={title}
             onChangeText={mark('title', setTitle)}
-            placeholder="Album title"
+            placeholder={translate('albumTitle')}
             placeholderTextColor="#555"
           />
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Исполнители альбома</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Изменить исполнителей" style={styles.input} onPress={() => { edited.current.credits = true; setCreditsOpen(true); }}>
-            <Text style={{ color: '#fff' }}>{credits?.artists?.map((a) => a.name).join(', ') || 'Добавить исполнителей'} — изменить</Text>
+          <Text style={styles.label}>{translate('albumArtists')}</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('editArtists')} style={styles.input} onPress={() => { edited.current.credits = true; setCreditsOpen(true); }}>
+            <Text style={{ color: '#fff' }}>{translate('editCreditsFrom', { artists: credits?.artists?.map((a) => a.name).join(', ') || translate('addArtists') })}</Text>
           </TouchableOpacity>
-          <ArtistCreditsEditor visible={creditsOpen} onClose={() => setCreditsOpen(false)} entity={credits} entityId={albumId} scope="album" onSaved={(dto) => { edited.current.credits = true; setCredits(normalizeAlbum(dto)); Alert.alert('Сохранено', 'Состав уже сохранён в Puuk.'); }} />
+          <ArtistCreditsEditor visible={creditsOpen} onClose={() => setCreditsOpen(false)} entity={credits} entityId={albumId} scope="album" onSaved={(dto) => { edited.current.credits = true; setCredits(normalizeAlbum(dto)); Alert.alert(translate('saved'), translate('creditsAlreadySaved')); }} />
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Год</Text>
+          <Text style={styles.label}>{translate('year')}</Text>
           <TextInput
             style={styles.input}
             value={year}
@@ -197,11 +201,11 @@ export default function AlbumEditScreen({ route, navigation }) {
           <View style={styles.coverButtons}>
             <TouchableOpacity style={styles.coverBtn} onPress={handlePickCover}>
               <Ionicons name="image-outline" size={16} color="#fff" />
-              <Text style={styles.coverBtnText}>Выбрать</Text>
+              <Text style={styles.coverBtnText}>{translate('choose')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.coverBtn} onPress={handleRemoveCover}>
               <Ionicons name="trash-outline" size={16} color="#ff6b6b" />
-              <Text style={[styles.coverBtnText, { color: '#ff6b6b' }]}>Удалить</Text>
+              <Text style={[styles.coverBtnText, { color: '#ff6b6b' }]}>{translate('remove')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -214,7 +218,7 @@ export default function AlbumEditScreen({ route, navigation }) {
           {isSaving ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.saveButtonText}>Сохранить альбом</Text>
+            <Text style={styles.saveButtonText}>{translate('saveAlbum')}</Text>
           )}
         </TouchableOpacity>
       </ScrollView>

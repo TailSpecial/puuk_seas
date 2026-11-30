@@ -1,3 +1,5 @@
+import { useTranslation } from '../localization/useLanguage';
+import { musicLabel } from '../localization/musicLabel';
 import React, { createContext, useContext } from 'react';
 import { Platform, TouchableOpacity } from 'react-native';
 import EntityPreviewMenu, { hasNativePreviewMenu } from './EntityPreviewMenu';
@@ -26,6 +28,7 @@ export default function TrackRowMenu({
   onOpenFallback,
   ...rowProps
 }) {
+  const translate = useTranslation();
   const handlers = useContext(TrackMenuContext);
   if (
     Platform.OS !== 'ios' ||
@@ -44,20 +47,20 @@ export default function TrackRowMenu({
     [
       SHARE_LINKS_ENABLED && {
         id: 'share',
-        title: 'Поделиться',
+        title: translate('share'),
         image: 'square.and.arrow.up',
       },
       {
         id: 'play_next',
-        title: 'Играть следующим',
+        title: translate('playNext'),
         image: 'text.line.first.and.arrowtriangle.forward',
       },
       {
         id: 'add_to_playlist',
-        title: 'Add to Playlist',
+        title: translate('addToPlaylist'),
         image: 'add-to-playlist',
       },
-      { id: 'edit_track', title: 'Edit Track', image: 'pencil' },
+      { id: 'edit_track', title: translate('editTrack'), image: 'pencil' },
     ].filter(Boolean);
 
   const artists = getSelectableArtists({
@@ -72,13 +75,13 @@ export default function TrackRowMenu({
   const albumAction = track.album_id &&
     handlers?.onAlbumPress && {
       id: 'album',
-      title: 'Перейти к альбому',
-      subtitle: track.album || undefined,
+      title: translate('goToAlbum'),
+      subtitle: musicLabel(track.album, translate) || undefined,
       image: 'square.stack',
     };
   const artistAction = artistActions.length > 0 && {
     id: artistActions.length === 1 ? artistActions[0].id : 'artists',
-    title: 'Перейти к исполнителю',
+    title: translate('goToArtist'),
     image: 'go-to-artist-singing',
     ...(artistActions.length > 1 ? { subactions: artistActions } : {}),
   };
@@ -114,14 +117,14 @@ export default function TrackRowMenu({
       {...rowProps}
       actions={menuActions}
       preview={{
-        title: track.title || 'Unknown Track',
-        subtitle: track.artist || artists.map(({ name }) => name).join(', '),
-        detail: previewAlbumTitle || track.album,
+        title: musicLabel(track.title, translate) || translate('unknownTrack'),
+        subtitle: musicLabel(track.artist, translate) || artists.map(({ name }) => name).join(', '),
+        detail: musicLabel(previewAlbumTitle || track.album, translate),
         symbol: 'music.note',
       }}
       previewArtwork={previewArtwork}
       accessibilityActionName="track_actions"
-      accessibilityActionLabel="Действия с треком"
+      accessibilityActionLabel={translate('trackOptions')}
       onOpenFallback={openFallback}
       onSelect={selectAction}
       dragUrl={dragUrl}

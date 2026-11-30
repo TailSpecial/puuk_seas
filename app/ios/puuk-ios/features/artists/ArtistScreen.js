@@ -1,3 +1,6 @@
+import { musicLabel } from '../../shared/localization/musicLabel';
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
+import { localizedErrorMessage } from '../../shared/localization/errorMessage';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
@@ -28,43 +31,15 @@ function formatDuration(seconds) {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
-function formatStats(artist) {
+function formatStats(artist, translate) {
   const parts = [];
   if (typeof artist?.track_count === 'number') {
-    const n = artist.track_count;
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    let word = 'треков';
-    if (mod100 < 11 || mod100 > 19) {
-      if (mod10 === 1) word = 'трек';
-      else if (mod10 >= 2 && mod10 <= 4) word = 'трека';
-    }
-    parts.push(`${n} ${word}`);
+    parts.push(translate('trackCount', { count: artist.track_count }));
   }
   if (typeof artist?.album_count === 'number') {
-    const n = artist.album_count;
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    let word = 'альбомов';
-    if (mod100 < 11 || mod100 > 19) {
-      if (mod10 === 1) word = 'альбом';
-      else if (mod10 >= 2 && mod10 <= 4) word = 'альбома';
-    }
-    parts.push(`${n} ${word}`);
+    parts.push(translate('albumCount', { count: artist.album_count }));
   }
   return parts.join(' · ');
-}
-
-function formatPlayCount(n) {
-  if (typeof n !== 'number' || n <= 0) return '';
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  let word = 'прослушиваний';
-  if (mod100 < 11 || mod100 > 19) {
-    if (mod10 === 1) word = 'прослушивание';
-    else if (mod10 >= 2 && mod10 <= 4) word = 'прослушивания';
-  }
-  return `${n} ${word}`;
 }
 
 export default function ArtistScreen({
@@ -75,6 +50,8 @@ export default function ArtistScreen({
   onPressEdit,
   currentUser,
 }) {
+  const translate = useTranslation();
+  const language = useLanguage();
   const artistId = route?.params?.artistId || route?.params?.id;
   const effectiveUser = currentUser ?? route?.params?.currentUser;
   const isAdmin = effectiveUser?.role === 'admin';
@@ -156,9 +133,8 @@ export default function ArtistScreen({
         msg.includes('The Internet connection appears to be offline')
       ) {
         setIsOffline(true);
-        setErrorMessage('Сеть недоступна');
       } else {
-        setErrorMessage(msg || 'Не удалось загрузить данные артиста');
+        setErrorMessage({ message: msg });
       }
     } finally {
       if (requestId === latestRequestIdRef.current) {
@@ -197,7 +173,7 @@ export default function ArtistScreen({
         onPress={() => navigation?.goBack?.()}
         style={styles.backButton}
         accessibilityRole="button"
-        accessibilityLabel="Назад"
+        accessibilityLabel={translate('back')}
         hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
       >
         <Ionicons name="chevron-back" size={28} color="#fff" />
@@ -208,10 +184,10 @@ export default function ArtistScreen({
         numberOfLines={1}
         ellipsizeMode="tail"
       >
-        {artist?.name || ''}
+        {musicLabel(artist?.name, translate) || ''}
       </Text>
       {SHARE_LINKS_ENABLED && artist && !isLoading && !errorMessage && (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Поделиться исполнителем" onPress={() => presentShareEntity(artist, 'artist')} style={{ padding: 12 }}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('shareArtist')} onPress={() => presentShareEntity(artist, 'artist')} style={{ padding: 12 }}>
           <Ionicons name="share-outline" size={22} color="#fff" />
         </TouchableOpacity>
       )}
@@ -227,7 +203,7 @@ export default function ArtistScreen({
             }
           }}
           accessibilityRole="button"
-          accessibilityLabel="Редактировать артиста"
+          accessibilityLabel={translate('editArtist')}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <Ionicons name="create-outline" size={22} color="#fff" />
@@ -246,7 +222,7 @@ export default function ArtistScreen({
           <ActivityIndicator
             color="#6C3AED"
             size="large"
-            accessibilityLabel="Загрузка артиста"
+            accessibilityLabel={translate('loadingArtist')}
           />
         </View>
       </SafeAreaView>
@@ -259,16 +235,16 @@ export default function ArtistScreen({
         {renderHeader()}
         <View style={styles.center} testID="not-found-state">
           <Ionicons name="alert-circle-outline" size={36} color="#8e8e93" />
-          <Text style={styles.stateText}>Артист не найден</Text>
-          <Text style={styles.stateSubText}>Профиль больше недоступен. Вернитесь назад, чтобы продолжить.</Text>
+          <Text style={styles.stateText}>{translate('artistNotFound')}</Text>
+          <Text style={styles.stateSubText}>{translate('artistProfileUnavailable')}</Text>
           {navigation?.goBack ? (
             <TouchableOpacity
               style={styles.actionButton}
               onPress={() => navigation.goBack()}
               accessibilityRole="button"
-              accessibilityLabel="Назад"
+              accessibilityLabel={translate('back')}
             >
-              <Text style={styles.actionButtonText}>Назад</Text>
+              <Text style={styles.actionButtonText}>{translate('back')}</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -282,17 +258,15 @@ export default function ArtistScreen({
         {renderHeader()}
         <View style={styles.center} testID="offline-state" accessibilityRole="alert">
           <Ionicons name="cloud-offline-outline" size={36} color="#8e8e93" />
-          <Text style={styles.stateText}>Сеть недоступна</Text>
-          <Text style={styles.stateSubText}>
-            Проверьте подключение к интернету и повторите попытку
-          </Text>
+          <Text style={styles.stateText}>{translate('offlineNetwork')}</Text>
+          <Text style={styles.stateSubText}>{translate('checkInternetRetry')}</Text>
           <TouchableOpacity
             style={styles.actionButton}
             onPress={fetchArtist}
             accessibilityRole="button"
-            accessibilityLabel="Повторить"
+            accessibilityLabel={translate('retry')}
           >
-            <Text style={styles.actionButtonText}>Повторить</Text>
+            <Text style={styles.actionButtonText}>{translate('retry')}</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -305,21 +279,21 @@ export default function ArtistScreen({
         {renderHeader()}
         <View style={styles.center} testID="error-state">
           <Ionicons name="alert-circle-outline" size={36} color="#8e8e93" />
-          <Text style={styles.stateText}>{errorMessage}</Text>
+          <Text style={styles.stateText}>{localizedErrorMessage(errorMessage.message, translate('artistLoadFailed'), language)}</Text>
           <TouchableOpacity
             style={styles.actionButton}
             onPress={fetchArtist}
             accessibilityRole="button"
-            accessibilityLabel="Повторить"
+            accessibilityLabel={translate('retry')}
           >
-            <Text style={styles.actionButtonText}>Повторить</Text>
+            <Text style={styles.actionButtonText}>{translate('retry')}</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
   }
 
-  const statsText = formatStats(artist);
+  const statsText = formatStats(artist, translate);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -335,14 +309,14 @@ export default function ArtistScreen({
               style={styles.avatarImage}
               testID="artist-artwork"
               accessibilityRole="image"
-              accessibilityLabel={artist?.name || 'Обложка артиста'}
+              accessibilityLabel={musicLabel(artist?.name, translate) || translate('artistCover')}
             />
           ) : (
             <View
               style={styles.avatarPlaceholder}
               testID="artist-no-artwork"
               accessibilityRole="image"
-              accessibilityLabel="Нет обложки артиста"
+              accessibilityLabel={translate('noArtistCover')}
             >
               <Ionicons name="person" size={56} color="#8e8e93" />
             </View>
@@ -353,11 +327,11 @@ export default function ArtistScreen({
             numberOfLines={2}
             ellipsizeMode="tail"
           >
-            {artist?.name}
+            {musicLabel(artist?.name, translate)}
           </Text>
           {isAdmin && artist && (
-            <TouchableOpacity testID="artist-bulk-button" style={styles.actionButton} accessibilityRole="button" accessibilityLabel="Исправить исполнителя" onPress={() => navigation.navigate('ArtistCreditBulk', { artistId, artistName: artist.name })}>
-              <Text style={styles.actionButtonText}>Исправить исполнителя</Text>
+            <TouchableOpacity testID="artist-bulk-button" style={styles.actionButton} accessibilityRole="button" accessibilityLabel={translate('correctArtist')} onPress={() => navigation.navigate('ArtistCreditBulk', { artistId, artistName: artist.name })}>
+              <Text style={styles.actionButtonText}>{translate('correctArtist')}</Text>
             </TouchableOpacity>
           )}
           {statsText ? (
@@ -367,7 +341,7 @@ export default function ArtistScreen({
 
         {/* ── Popular Tracks (Top 10 sorted by API, no artist link) ── */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Популярные треки</Text>
+          <Text style={styles.sectionTitle}>{translate('popularTracks')}</Text>
           {popularTracks.length > 0 ? (
             <View style={styles.tracksContainer}>
               {popularTracks.map((track, index) => {
@@ -375,10 +349,10 @@ export default function ArtistScreen({
                 const durationText = formatDuration(track.duration);
                 const metaParts = [];
                 if (track.album) {
-                  metaParts.push(track.album);
+                  metaParts.push(musicLabel(track.album, translate));
                 }
                 if (typeof track.play_count === 'number' && track.play_count > 0) {
-                  metaParts.push(formatPlayCount(track.play_count));
+                  metaParts.push(translate('playCount', { count: track.play_count }));
                 }
                 const trackMetaText = metaParts.join(' · ');
 
@@ -391,7 +365,7 @@ export default function ArtistScreen({
                     activeOpacity={0.6}
                     onPress={() => onPlayTrack && onPlayTrack(track)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Воспроизвести ${track.title || 'трек'}`}
+                    accessibilityLabel={translate('playItem', { title: musicLabel(track.title, translate) || translate('trackLowercase') })}
                   >
                     <Text style={styles.trackNumber}>{index + 1}</Text>
                     {track.coverArt ? (
@@ -406,7 +380,7 @@ export default function ArtistScreen({
                         numberOfLines={1}
                         ellipsizeMode="tail"
                       >
-                        {track.title}
+                        {musicLabel(track.title, translate)}
                       </Text>
                       {trackMetaText ? (
                         <Text
@@ -428,7 +402,7 @@ export default function ArtistScreen({
                         onPress={() => onPressEllipsis(track)}
                         style={styles.ellipsisBtn}
                         accessibilityRole="button"
-                        accessibilityLabel="Действия с треком"
+                        accessibilityLabel={translate('trackOptions')}
                       >
                         <Ionicons
                           name="ellipsis-horizontal"
@@ -452,8 +426,8 @@ export default function ArtistScreen({
             >
               <Text style={styles.emptyText}>
                 {(artist?.track_count ?? 0) === 0
-                  ? 'Нет треков'
-                  : 'Нет популярных треков'}
+                  ? translate('noTracks')
+                  : translate('noPopularTracks')}
               </Text>
             </View>
           )}
@@ -461,7 +435,7 @@ export default function ArtistScreen({
 
         {/* ── Albums (open via navigation.navigate('Album', {albumId, albumTitle, coverArt})) ── */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Альбомы</Text>
+          <Text style={styles.sectionTitle}>{translate('albums')}</Text>
           {albums.length > 0 ? (
             <View style={styles.albumsContainer}>
               {albums.map((album, index) => {
@@ -483,7 +457,7 @@ export default function ArtistScreen({
                       }
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`Альбом ${album.title || ''}`}
+                    accessibilityLabel={translate('namedAlbum', { title: musicLabel(album.title, translate) || '' })}
                   >
                     <CoverImage
                       source={album.coverArt}
@@ -495,7 +469,7 @@ export default function ArtistScreen({
                         numberOfLines={1}
                         ellipsizeMode="tail"
                       >
-                        {album.title}
+                        {musicLabel(album.title, translate)}
                       </Text>
                       {Boolean(album.year) && (
                         <Text
@@ -514,7 +488,7 @@ export default function ArtistScreen({
             </View>
           ) : (
             <View style={styles.emptyContainer} testID="no-albums-state">
-              <Text style={styles.emptyText}>Нет альбомов</Text>
+              <Text style={styles.emptyText}>{translate('noAlbums')}</Text>
             </View>
           )}
         </View>

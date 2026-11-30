@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +18,7 @@ export default function PlayerNetworkBanner({
   onRetryNext,
   onSkip,
 }) {
+  const translate = useTranslation();
   // Подготовка после нажатия «Повторить».
   if (current?.status === 'recovering') {
     return (
@@ -24,7 +26,7 @@ export default function PlayerNetworkBanner({
         style={[styles.bannerContainer, styles.recoveringBanner]}
         accessible={true}
         accessibilityRole="alert"
-        accessibilityLabel="Загрузка трека"
+        accessibilityLabel={translate('loadingTrack')}
       >
         <View style={styles.contentRow}>
           <Ionicons
@@ -33,9 +35,7 @@ export default function PlayerNetworkBanner({
             color="#ffd60a"
             style={styles.icon}
           />
-          <Text style={styles.recoveringText} numberOfLines={1}>
-            Загрузка трека…
-          </Text>
+          <Text style={styles.recoveringText} numberOfLines={1}>{translate('loadingTrackProgress')}</Text>
         </View>
       </View>
     );
@@ -51,7 +51,7 @@ export default function PlayerNetworkBanner({
         style={[styles.bannerContainer, styles.warningBanner]}
         accessible={true}
         accessibilityRole="alert"
-        accessibilityLabel="Буферизация потока"
+        accessibilityLabel={translate('bufferingStream')}
       >
         <View style={styles.contentRow}>
           <Ionicons
@@ -60,9 +60,7 @@ export default function PlayerNetworkBanner({
             color="#ff9f0a"
             style={styles.icon}
           />
-          <Text style={styles.warningText} numberOfLines={1}>
-            Буферизация…
-          </Text>
+          <Text style={styles.warningText} numberOfLines={1}>{translate('buffering')}</Text>
         </View>
       </View>
     );
@@ -73,15 +71,15 @@ export default function PlayerNetworkBanner({
   if (isCurrentError) {
     const kind = current?.error?.kind;
     const isRetryable = current?.error?.retryable !== false;
-    let message = 'Ошибка воспроизведения';
+    let message = translate('playbackFailed');
     if (kind === 'auth') {
-      message = 'Ошибка авторизации';
+      message = translate('playbackAuthFailed');
     } else if (kind === 'not_found') {
-      message = 'Трек недоступен';
+      message = translate('trackUnavailable');
     } else if (kind === 'timeout') {
-      message = 'Таймаут воспроизведения';
+      message = translate('playbackTimedOut');
     } else if (kind === 'transient') {
-      message = 'Ошибка сети при воспроизведении';
+      message = translate('playbackNetworkError');
     }
 
     const retryHandler = onRetryCurrent || onRetry;
@@ -114,9 +112,9 @@ export default function PlayerNetworkBanner({
               activeOpacity={0.7}
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel="Повторить"
+              accessibilityLabel={translate('retry')}
             >
-              <Text style={styles.actionText}>Повторить</Text>
+              <Text style={styles.actionText}>{translate('retry')}</Text>
             </TouchableOpacity>
           )}
           {onSkip && (
@@ -126,11 +124,9 @@ export default function PlayerNetworkBanner({
               activeOpacity={0.7}
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel="Пропустить"
+              accessibilityLabel={translate('skip')}
             >
-              <Text style={[styles.actionText, styles.skipText]}>
-                Пропустить
-              </Text>
+              <Text style={[styles.actionText, styles.skipText]}>{translate('skip')}</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -147,7 +143,7 @@ export default function PlayerNetworkBanner({
 
   if (isNextError) {
     const nextRetryHandler = onRetryNext || onRetry;
-    const message = 'Сбой загрузки следующего трека';
+    const message = translate('nextTrackLoadFailed');
 
     return (
       <View
@@ -175,9 +171,9 @@ export default function PlayerNetworkBanner({
               activeOpacity={0.7}
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel="Повторить"
+              accessibilityLabel={translate('retry')}
             >
-              <Text style={styles.actionText}>Повторить</Text>
+              <Text style={styles.actionText}>{translate('retry')}</Text>
             </TouchableOpacity>
           )}
           {onSkip && (
@@ -187,11 +183,9 @@ export default function PlayerNetworkBanner({
               activeOpacity={0.7}
               accessible={true}
               accessibilityRole="button"
-              accessibilityLabel="Пропустить"
+              accessibilityLabel={translate('skip')}
             >
-              <Text style={[styles.actionText, styles.skipText]}>
-                Пропустить
-              </Text>
+              <Text style={[styles.actionText, styles.skipText]}>{translate('skip')}</Text>
             </TouchableOpacity>
           )}
         </View>

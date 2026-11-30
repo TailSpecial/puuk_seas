@@ -1,3 +1,4 @@
+import { useTranslation } from '../localization/useLanguage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
@@ -28,6 +29,7 @@ export default function ArtistSelector({
   disabled,
   onAlbumSelect,
 }) {
+  const translate = useTranslation();
   const artists = getSelectableArtists({
     artists: normalizeCredits(
       entity?.artists,
@@ -51,8 +53,8 @@ export default function ArtistSelector({
   const close = () => setOpenedTarget(null);
   const label =
     artists.length > 1
-      ? `Выбрать артиста: ${display}`
-      : `Страница артиста ${display}`;
+      ? translate('chooseNamedArtist', { name: display })
+      : translate('artistPage', { name: display });
   if (!artists.length || !onSelect || disabled)
     return (
       <Text
@@ -75,7 +77,7 @@ export default function ArtistSelector({
     const actions = [
       {
         id: artists.length === 1 ? artistActions[0].id : 'artists',
-        title: 'Перейти к исполнителю',
+        title: translate('goToArtist'),
         image: 'go-to-artist-singing',
         ...(artists.length > 1 ? { subactions: artistActions } : {}),
       },
@@ -83,7 +85,7 @@ export default function ArtistSelector({
         ? [
             {
               id: 'album',
-              title: 'Перейти к альбому',
+              title: translate('goToAlbum'),
               subtitle: entity.album || undefined,
               image: 'square.stack',
             },
@@ -122,7 +124,7 @@ export default function ArtistSelector({
           testID={triggerTestID}
           accessibilityRole="button"
           accessibilityLabel={label}
-          accessibilityHint="Открывает меню исполнителей и альбома"
+          accessibilityHint={translate('artistMenuHint')}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           style={controlStyle}
         >
@@ -163,13 +165,13 @@ export default function ArtistSelector({
           <View style={styles.overlay}>
             <TouchableWithoutFeedback accessible={false}>
               <View style={styles.menu} accessibilityViewIsModal>
-                <Text style={styles.heading}>Выберите артиста</Text>
+                <Text style={styles.heading}>{translate('chooseArtist')}</Text>
                 <ScrollView style={styles.list}>
                   {artists.map((artist) => (
                     <TouchableOpacity
                       key={artist.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`Страница артиста ${artist.name}`}
+                      accessibilityLabel={translate('artistPage', { name: artist.name })}
                       style={styles.item}
                       onPress={() => {
                         if (
@@ -187,11 +189,11 @@ export default function ArtistSelector({
                 </ScrollView>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel="Отмена"
+                  accessibilityLabel={translate('cancel')}
                   style={styles.item}
                   onPress={close}
                 >
-                  <Text style={styles.text}>Отмена</Text>
+                  <Text style={styles.text}>{translate('cancel')}</Text>
                 </TouchableOpacity>
               </View>
             </TouchableWithoutFeedback>

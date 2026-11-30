@@ -1,3 +1,4 @@
+import { useTranslation } from '../../../shared/localization/useLanguage';
 import React, {
   useState,
   useEffect,
@@ -183,6 +184,7 @@ const AppleLyricsView = ({
   onRegisterResetTimer,
   isControlsInteractionActive = false,
 }) => {
+  const translate = useTranslation();
   const trackId = getTrackId(currentTrack);
   const { lines: lyrics, plainText: plainLyricsText, isSynced: hasSyncedLyrics, hasWords: hasWordLyrics } =
     useMemo(() => parseLyricsResult(lyricsResult, trackId), [lyricsResult, trackId]);
@@ -958,7 +960,7 @@ const AppleLyricsView = ({
                 </View>
               </ScrollView>
             ) : (
-              <Text style={styles.noLyricsText}>Lyrics not found</Text>
+              <Text style={styles.noLyricsText}>{translate('lyricsNotFound')}</Text>
             )}
           </Animated.View>
 

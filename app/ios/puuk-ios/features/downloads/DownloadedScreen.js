@@ -14,11 +14,16 @@ import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import { getOfflineCoverUri } from '../../offline/artwork';
 import { removeOfflineCollection } from '../../offline/collections';
 import { isOfflineSessionCurrent } from '../../offline';
-import { getSettings } from '../../shared/storage/settings';
+import { musicLabel } from '../../shared/localization/musicLabel';
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import useDownloaded from './useDownloaded';
 
-export const formatBytes = (bytes) =>
-  `${((bytes || 0) / 1024 ** 3).toFixed(2)} GiB`;
+export const formatBytes = (bytes, ru = false) => {
+  const amount = ((bytes || 0) / 1024 ** 3).toFixed(2);
+  if (!ru) return `${amount} GiB`;
+  const grouped = amount.replace(/\B(?=(\d{3})+\.)/g, '\u00a0');
+  return `${grouped.replace('.', ',')} ГиБ`;
+};
 export function reasonText(reason, ru) {
   const messages = {
     queued: ['Queued', 'В очереди'],
@@ -50,7 +55,8 @@ export default function DownloadedScreen({
   const focused = useIsFocused();
   const data = useDownloaded(focused && !isCovered);
   const [busy, setBusy] = useState(null);
-  const ru = getSettings().language === 'ru';
+  const ru = useLanguage() === 'ru';
+  const translate = useTranslation();
   const text = (en, russian) => (ru ? russian : en);
   const remove = async (item) => {
     setBusy(item.key.collectionId);
@@ -117,8 +123,8 @@ export default function DownloadedScreen({
           {data.budget && (
             <Text style={s.note}>
               {text('On this device', 'На устройстве')}:{' '}
-              {formatBytes(data.budget.usedBytes)} /{' '}
-              {formatBytes(data.budget.limitBytes)}
+              {formatBytes(data.budget.usedBytes, ru)} /{' '}
+              {formatBytes(data.budget.limitBytes, ru)}
             </Text>
           )}
           {data.budget?.overLimitBytes > 0 && (
@@ -131,7 +137,7 @@ export default function DownloadedScreen({
           )}
           {data.wave && (
             <Text style={s.note}>
-              {text('My Wave ready', 'Моя Волна готово')}:{' '}
+              {text('My Wave ready', 'Запас «Моей Волны»')}:{' '}
               {Math.floor(data.wave.readyMinutes)} / {data.wave.targetMinutes}{' '}
               {text('min', 'мин')}
               {reasonText(data.wave.pauseReason, ru)
@@ -241,9 +247,9 @@ export default function DownloadedScreen({
             text('Status unavailable', 'Статус недоступен');
           const contents = (
             <>
-              <Text style={s.title}>{track.title}</Text>
+              <Text style={s.title}>{musicLabel(track.title, translate)}</Text>
               <Text style={s.note}>
-                {track.artist ? `${track.artist} · ` : ''}
+                {track.artist ? `${musicLabel(track.artist, translate)} · ` : ''}
                 {status}
               </Text>
             </>
@@ -256,7 +262,7 @@ export default function DownloadedScreen({
                   previewArtwork={getOfflineCoverUri(track.coverArt)}
                   accessibilityRole="button"
                   style={s.track}
-                  accessibilityLabel={`${text('Play', 'Воспроизвести')} ${track.title}, ${track.artist || ''}`}
+                  accessibilityLabel={`${text('Play', 'Воспроизвести')} ${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}`}
                   onPress={() =>
                     onPlayTrackList(section.ready, section.readyIndexes[index])
                   }
@@ -267,7 +273,7 @@ export default function DownloadedScreen({
                 <View
                   accessible
                   style={s.track}
-                  accessibilityLabel={`${track.title}, ${track.artist || ''}, ${status}`}
+                  accessibilityLabel={`${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}, ${status}`}
                 >
                   {contents}
                 </View>

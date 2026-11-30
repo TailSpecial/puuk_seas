@@ -11,6 +11,7 @@ jest.mock('../../../offline/collections', () => ({
 jest.mock('../../../offline', () => ({ isOfflineSessionCurrent: () => true }));
 jest.mock('../../../shared/storage/settings', () => ({
   getSettings: () => ({ language: 'en' }),
+  addSettingsListener: () => () => {},
 }));
 const button = (root, label) =>
   root.findAll((node) => node.props.accessibilityLabel === label)[0];
@@ -78,6 +79,7 @@ test('partial offline collection plays only ready tracks, opens and removes the 
   expect(text).toContain('6.00 GiB');
   expect(text).toContain('Waiting for network');
   expect(text).toContain('Over the limit');
+  await act(async () => tree.unmount());
 });
 test('empty and unavailable library have clear states', async () => {
   useDownloaded.mockReturnValue({ ...data, collections: [] });
@@ -93,6 +95,7 @@ test('empty and unavailable library have clear states', async () => {
     tree.update(<DownloadedScreen navigation={{ goBack: jest.fn() }} />),
   );
   expect(renderedText(tree.toJSON())).toContain('unavailable');
+  await act(async () => tree.unmount());
 });
 
 test('shows each download state and unsupported without hiding playable tracks', async () => {
@@ -145,6 +148,7 @@ test('shows each download state and unsupported without hiding playable tracks',
   ])
     expect(output).toContain(label);
   expect(button(tree.root, 'Play Track 7, ')).toBeTruthy();
+  await act(async () => tree.unmount());
 });
 
 test('opens a large downloaded playlist without mounting every track', async () => {

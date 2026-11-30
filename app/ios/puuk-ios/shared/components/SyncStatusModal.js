@@ -1,3 +1,5 @@
+import { useLanguage, useTranslation } from '../localization/useLanguage';
+import { localizedErrorMessage } from '../localization/errorMessage';
 import React from 'react';
 import {
   Modal,
@@ -19,6 +21,8 @@ export default function SyncStatusModal({
   errors = [],
   accentColor = '#FFDAB9',
 }) {
+  const translate = useTranslation();
+  const language = useLanguage();
   if (!visible) return null;
 
   const handleRetry = () => {
@@ -30,16 +34,16 @@ export default function SyncStatusModal({
   };
 
   const title = isServerUnavailable
-    ? 'Сервер недоступен'
+    ? translate('serverUnavailable')
     : isNetworkError
-      ? 'Ошибка подключения'
-      : 'Синхронизация данных';
+      ? translate('connectionError')
+      : translate('syncingData');
 
   const message = isServerUnavailable
-    ? 'Сервер Puuk временно недоступен (ошибка 5xx). Ваши локальные данные сохранены.'
+    ? translate('syncServerUnavailable')
     : isNetworkError
-      ? 'Не удалось установить соединение с сервером. Проверьте подключение к сети.'
-      : 'Некоторые данные не удалось обновить из-за ошибки сети.';
+      ? translate('syncConnectionFailed')
+      : translate('syncUpdateFailed');
 
   return (
     <Modal
@@ -71,7 +75,13 @@ export default function SyncStatusModal({
                 <View style={styles.errorsList}>
                   {errors.map(({ id, error }) => (
                     <Text key={id} style={styles.errorItem}>
-                      • {error?.message || id}
+                      • {error?.messageKey
+                        ? translate(error.messageKey)
+                        : localizedErrorMessage(
+                            error?.message,
+                            translate(error?.isTimeout ? 'serverTimedOut' : 'updateDataFailed'),
+                            language,
+                          )}
                     </Text>
                   ))}
                 </View>
@@ -83,7 +93,7 @@ export default function SyncStatusModal({
                 activeOpacity={0.8}
                 testID="sync-modal-retry-button"
               >
-                <Text style={styles.retryButtonText}>Повторить</Text>
+                <Text style={styles.retryButtonText}>{translate('retry')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -92,7 +102,7 @@ export default function SyncStatusModal({
                 activeOpacity={0.7}
                 testID="sync-modal-close-button"
               >
-                <Text style={styles.closeButtonText}>Закрыть</Text>
+                <Text style={styles.closeButtonText}>{translate('close')}</Text>
               </TouchableOpacity>
             </View>
           </TouchableWithoutFeedback>

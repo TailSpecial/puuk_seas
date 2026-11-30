@@ -1,3 +1,5 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
+import { musicLabel } from '../../shared/localization/musicLabel';
 import React, { useCallback, useMemo } from 'react';
 import {
   View,
@@ -45,6 +47,7 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
   onPlayTrack,
   onPressEllipsis,
 }) {
+  const translate = useTranslation();
   const isCurrent = areTrackIdsEqual(track, currentTrack);
   const trackId = getTrackId(track);
 
@@ -64,8 +67,8 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
     [onPressEllipsis, track],
   );
 
-  const title = track.title || 'Unknown Track';
-  const artist = track.artist || 'Unknown Artist';
+  const title = musicLabel(track.title, translate) || translate('unknownTrack');
+  const artist = musicLabel(track.artist, translate) || translate('unknownArtist');
 
   return (
     <TrackRowMenu
@@ -74,7 +77,7 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
       activeOpacity={0.75}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Воспроизвести ${title}, ${artist}`}
+      accessibilityLabel={translate('playItemBy', { title: title, artist: artist })}
       testID={`recently-listened-card-${trackId}`}
     >
       <View style={styles.coverWrapper}>
@@ -83,7 +86,7 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
         {isCurrent && (
           <View
             style={styles.playbackBadge}
-            accessibilityLabel={isPlaying ? 'Воспроизводится' : 'На паузе'}
+            accessibilityLabel={isPlaying ? translate('playing') : translate('paused')}
             testID={`recently-listened-${isPlaying ? 'playing' : 'paused'}-${trackId}`}
           >
             <Ionicons
@@ -109,7 +112,7 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
         activeOpacity={0.7}
         onPress={handleEllipsis}
         accessibilityRole="button"
-        accessibilityLabel={`Действия для трека ${title}`}
+        accessibilityLabel={translate('actionsForTrack', { title: title })}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         testID={`recently-listened-ellipsis-${trackId}`}
       >
@@ -130,6 +133,7 @@ export default function RecentlyListenedSection({
   onPlayTrack,
   onPressEllipsis,
 }) {
+  const translate = useTranslation();
   const windowDims = useWindowDimensions();
   const screenWidth = windowDims?.width || 390;
 
@@ -187,7 +191,7 @@ export default function RecentlyListenedSection({
     <View style={styles.container} testID="recently-listened-section">
       <View style={styles.sectionHeader}>
         <View style={styles.headerTitleCol}>
-          <Text style={styles.sectionTitle}>Recently listened</Text>
+          <Text style={styles.sectionTitle}>{translate('recentlyListened')}</Text>
         </View>
       </View>
 

@@ -99,10 +99,10 @@ export default function useTracksPagination({
                 status: err?.status,
                 isServer: err?.status >= 500,
                 isNetwork: isNetworkError(err),
-                message:
+                messageKey:
                   err?.status >= 500
-                    ? 'Сервер временно недоступен'
-                    : 'Ошибка загрузки каталога',
+                    ? 'serverTemporarilyUnavailable'
+                    : 'catalogLoadFailed',
               });
             }
           },
@@ -143,10 +143,10 @@ export default function useTracksPagination({
             status: err?.status,
             isServer: err?.status >= 500,
             isNetwork: isNetworkError(err),
-            message:
+            messageKey:
               err?.status >= 500
-                ? 'Сервер временно недоступен'
-                : 'Ошибка загрузки каталога',
+                ? 'serverTemporarilyUnavailable'
+                : 'catalogLoadFailed',
           });
           console.warn(
             '[useTracksPagination] Fetch initial page error:',
@@ -295,10 +295,10 @@ export default function useTracksPagination({
               status: err?.status,
               isServer: err?.status >= 500,
               isNetwork: isNetworkError(err),
-              message:
+              messageKey:
                 err?.status >= 500
-                  ? 'Сервер временно недоступен'
-                  : 'Ошибка загрузки каталога',
+                  ? 'serverTemporarilyUnavailable'
+                  : 'catalogLoadFailed',
             });
           }
         },
@@ -327,10 +327,10 @@ export default function useTracksPagination({
           status: err?.status,
           isServer: err?.status >= 500,
           isNetwork: isNetworkError(err),
-          message:
+          messageKey:
             err?.status >= 500
-              ? 'Сервер временно недоступен'
-              : 'Ошибка загрузки каталога',
+              ? 'serverTemporarilyUnavailable'
+              : 'catalogLoadFailed',
         });
         console.warn(
           '[useTracksPagination] Refresh tracks error:',

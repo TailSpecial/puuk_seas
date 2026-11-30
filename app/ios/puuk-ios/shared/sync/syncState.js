@@ -64,10 +64,11 @@ class SyncStateManager {
       );
       const isNetwork = Boolean(result.isNetwork || err.isNetwork);
       const isTimeout = Boolean(result.isTimeout || err.isTimeout);
-      const message =
-        result.message ||
-        err.message ||
-        (isServer ? 'Сервер временно недоступен' : 'Ошибка сети');
+      const message = result.message || err.message;
+      const fallbackKey = isTimeout
+        ? 'serverTimedOut'
+        : isServer ? 'serverTemporarilyUnavailable' : 'networkError';
+      const messageKey = result.messageKey ?? (message ? undefined : fallbackKey);
 
       this.operations.set(id, {
         ...op,
@@ -78,6 +79,7 @@ class SyncStateManager {
           isNetwork,
           isTimeout,
           message,
+          messageKey,
           cause: err,
         },
         finishedAt: Date.now(),

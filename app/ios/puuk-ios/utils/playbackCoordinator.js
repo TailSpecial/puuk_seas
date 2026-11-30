@@ -1,3 +1,5 @@
+import { translateMessage } from '../shared/localization/translations';
+import { musicLabel } from '../shared/localization/musicLabel';
 import { acquirePlayable, getOfflineSession, isOfflineSessionCurrent, markMissing } from '../offline';
 /**
  * Playback Coordinator.
@@ -30,6 +32,16 @@ import { getTrackId, areTrackIdsEqual } from '../shared/domain/trackAdapter';
 let expoPreloadNative = null;
 
 export const BYPASS_AUDIO_CACHE = false;
+
+function lockScreenLabels(track) {
+  const { language } = getSettings();
+  const translate = (key) => translateMessage(key, language);
+  return {
+    title: musicLabel(track?.title, translate) || translate('unknownTrack'),
+    artist: musicLabel(track?.artist, translate) || translate('unknownArtist'),
+    albumTitle: musicLabel(track?.album, translate) || 'Puuk',
+  };
+}
 
 const isDev =
   typeof __DEV__ !== 'undefined'
@@ -2229,9 +2241,7 @@ export class PlaybackCoordinator {
       player.setActiveForLockScreen(
         true,
         {
-          title: track?.title || 'Unknown Track',
-          artist: track?.artist || 'Unknown Artist',
-          albumTitle: track?.album || 'Puuk',
+          ...lockScreenLabels(track),
           artworkUrl,
         },
         {
@@ -2302,9 +2312,7 @@ export class PlaybackCoordinator {
       player.setActiveForLockScreen(
         true,
         {
-          title: track?.title || 'Unknown Track',
-          artist: track?.artist || 'Unknown Artist',
-          albumTitle: track?.album || 'Puuk',
+          ...lockScreenLabels(track),
           artworkUrl,
         },
         {

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../../shared/localization/useLanguage';
 import React, { useLayoutEffect, useState, useCallback, useMemo, memo } from 'react';
 import { Pressable, View, Text, StyleSheet } from 'react-native';
 import MaskedView from '@react-native-masked-view/masked-view';
@@ -104,6 +105,7 @@ const AnimatedLyricLine = ({
   wordWindowSecond = null,
   playbackMs,
 }) => {
+  const translate = useTranslation();
   const reducedMotion = useLyricsReducedMotion();
   const progressive = isManualScrolling
     ? isActive
@@ -267,7 +269,7 @@ const AnimatedLyricLine = ({
         disabled={!onPress}
         accessibilityLabel={text}
         accessibilityRole="button"
-        accessibilityHint="Tap to seek to this line"
+        accessibilityHint={translate('seekLyric')}
         style={({ pressed }) => [{ opacity: pressed ? 0.8 : 1 }]}
       >
         <Animated.View style={animatedLineStyle}>

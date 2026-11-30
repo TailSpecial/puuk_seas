@@ -1,3 +1,5 @@
+import { useTranslation } from '../shared/localization/useLanguage';
+import { musicLabel } from '../shared/localization/musicLabel';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../utils/shareLinks';
 import React, {
   useState,
@@ -106,6 +108,7 @@ const FullPlayerModal = ({
   onArtistPress,
   onAlbumPress,
 }) => {
+  const translate = useTranslation();
   const trackId = getTrackId(currentTrack);
   const coverVersion = currentTrack?.cover_version;
   const [fetchedAccent, setFetchedAccent] = useState(null);
@@ -1105,11 +1108,11 @@ const FullPlayerModal = ({
 
   const fallbackTrack = useMemo(
     () => ({
-      title: 'Puuk Music',
-      artist: 'Select a track to start',
+      title: 'Puuk',
+      artist: translate('selectTrack'),
       coverArt: null,
     }),
-    [],
+    [translate],
   );
 
   const activeTrack = currentTrack || fallbackTrack;
@@ -1117,11 +1120,11 @@ const FullPlayerModal = ({
   const getTrackDetails = (track) => {
     if (!track) return { displayTitle: '', displayArtist: '' };
     return {
-      displayTitle: track.title || 'Puuk Music',
+      displayTitle: musicLabel(track.title, translate) || 'Puuk',
       displayArtist:
         Array.isArray(track.artists) && track.artists.length
           ? track.artists.map((artist) => artist.name).join(', ')
-          : track.artist || 'Select a track to start',
+          : musicLabel(track.artist, translate) || translate('selectTrack'),
     };
   };
 
@@ -1136,11 +1139,11 @@ const FullPlayerModal = ({
       if (nativeEvent.event === 'share' && SHARE_LINKS_ENABLED) {
         presentShareEntity(activeTrack, 'track');
       } else if (nativeEvent.event === 'wave_trace') {
-        Alert.alert(activeTrack.title || 'Почему этот трек?', describeWaveTrace(activeTrack.wave_trace));
+        Alert.alert(activeTrack.title || translate('whyThisTrack'), describeWaveTrace(activeTrack.wave_trace, translate));
       } else if (nativeEvent.event === 'dislike') {
         if (!dislikePending && onToggleDislike) {
           Promise.resolve(onToggleDislike(activeTrack)).catch(() => {
-            Alert.alert('Couldn’t save changes', 'Check your connection and try again.');
+            Alert.alert(translate('saveChangesFailed'), translate('checkConnection'));
           });
         }
       } else if (nativeEvent.event === 'add_to_playlist') {
@@ -1157,47 +1160,47 @@ const FullPlayerModal = ({
           if (!response.ok) throw new Error('Recording review unavailable');
           const { status } = await response.json();
           Alert.alert({
-            queued: 'Трек отправлен на проверку',
-            running: 'Проверка трека уже идёт',
-            confirmed: 'Версия трека подтверждена',
-            mismatch: 'Подтвердилась другая версия',
-            changed: 'Аудиофайл уже изменился',
-          }[status] || 'Для этого трека нет эталона для проверки');
-        }).catch(() => Alert.alert('Не удалось отправить трек на проверку'));
+            queued: translate('reviewQueued'),
+            running: translate('reviewRunning'),
+            confirmed: translate('reviewConfirmed'),
+            mismatch: translate('reviewMismatch'),
+            changed: translate('reviewChanged'),
+          }[status] || translate('reviewReferenceMissing'));
+        }).catch(() => Alert.alert(translate('reviewSubmitFailed')));
       }
     },
-    [activeTrack, onAddToPlaylist, onEditTrack, onToggleDislike, dislikePending],
+    [activeTrack, onAddToPlaylist, onEditTrack, onToggleDislike, dislikePending, translate],
   );
 
   const menuActions = useMemo(
     () => [
-      ...(SHARE_LINKS_ENABLED ? [{ id: 'share', title: 'Поделиться', image: Platform.select({ ios: 'square.and.arrow.up' }) }] : []),
+      ...(SHARE_LINKS_ENABLED ? [{ id: 'share', title: translate('share'), image: Platform.select({ ios: 'square.and.arrow.up' }) }] : []),
       ...(currentTrack?.wave_trace ? [{
         id: 'wave_trace',
-        title: 'Почему этот трек?',
+        title: translate('whyThisTrack'),
         image: Platform.select({ ios: 'info.circle' }),
       }] : []),
       ...(currentTrack?.audio_revision ? [{
         id: 'wrong_recording',
-        title: 'Не та версия',
+        title: translate('wrongVersion'),
         image: Platform.select({ ios: 'flag' }),
       }] : []),
       ...(onToggleDislike ? [{
         id: 'dislike',
-        title: trackIsDisliked ? 'Remove Dislike' : 'Dislike',
+        title: trackIsDisliked ? translate('removeDislike') : translate('dislike'),
         image: Platform.select({ ios: trackIsDisliked ? 'hand.thumbsdown.fill' : 'hand.thumbsdown' }),
         attributes: { disabled: dislikePending || getTrackId(currentTrack) === null },
       }] : []),
       {
         id: 'add_to_playlist',
-        title: 'Add to Playlist',
+        title: translate('addToPlaylist'),
         image: Platform.select({ ios: 'add-to-playlist', android: 'ic_menu_add' }),
       },
       ...(onEditTrack
         ? [
             {
               id: 'edit_track',
-              title: 'Edit Track',
+              title: translate('editTrack'),
               image: Platform.select({
                 ios: 'pencil',
                 android: 'ic_menu_edit',
@@ -1206,7 +1209,7 @@ const FullPlayerModal = ({
           ]
         : []),
     ],
-    [onEditTrack, onToggleDislike, trackIsDisliked, dislikePending, currentTrack],
+    [onEditTrack, onToggleDislike, trackIsDisliked, dislikePending, currentTrack, translate],
   );
 
   return (
@@ -1338,10 +1341,10 @@ const FullPlayerModal = ({
                         accessibilityRole="image"
                         accessibilityLabel={
                           displayTitle
-                            ? `${displayTitle} by ${displayArtist}, album cover`
-                            : 'Album cover'
+                            ? translate('albumCoverDescription', { title: displayTitle, artist: displayArtist })
+                            : translate('albumCover')
                         }
-                        accessibilityHint="Swipe left for next track, swipe right for previous track, swipe down to close"
+                        accessibilityHint={translate('playerSwipeHint')}
                       >
                         <Animated.View
                           style={[

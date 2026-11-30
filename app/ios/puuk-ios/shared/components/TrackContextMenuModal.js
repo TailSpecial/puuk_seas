@@ -1,3 +1,5 @@
+import { useTranslation } from '../localization/useLanguage';
+import { musicLabel } from '../localization/musicLabel';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
 import React from 'react';
 import {
@@ -18,6 +20,7 @@ export default function TrackContextMenuModal({
   onEditTrack,
   onPlayNext,
 }) {
+  const translate = useTranslation();
   if (!track) return null;
 
   return (
@@ -33,17 +36,17 @@ export default function TrackContextMenuModal({
             <View style={styles.menuContainer}>
               <View style={styles.header}>
                 <Text style={styles.headerTitle} numberOfLines={1}>
-                  {track.title}
+                  {musicLabel(track.title, translate)}
                 </Text>
                 <Text style={styles.headerArtist} numberOfLines={1}>
-                  {track.artist}
+                  {musicLabel(track.artist, translate)}
                 </Text>
               </View>
 
               {[
-                ...(SHARE_LINKS_ENABLED ? [{ title: 'Поделиться', icon: 'share-outline', action: track => presentShareEntity(track, 'track') }] : []),
+                ...(SHARE_LINKS_ENABLED ? [{ title: translate('share'), icon: 'share-outline', action: track => presentShareEntity(track, 'track') }] : []),
                 {
-                  title: 'Играть следующим',
+                  title: translate('playNext'),
                   icon: 'play-skip-forward-outline',
                   action: onPlayNext,
                 },
@@ -82,7 +85,7 @@ export default function TrackContextMenuModal({
                   color="#fff"
                   style={styles.menuIcon}
                 />
-                <Text style={styles.menuText}>Add to Playlist</Text>
+                <Text style={styles.menuText}>{translate('addToPlaylist')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -98,7 +101,7 @@ export default function TrackContextMenuModal({
                   color="#fff"
                   style={styles.menuIcon}
                 />
-                <Text style={styles.menuText}>Edit Track</Text>
+                <Text style={styles.menuText}>{translate('editTrack')}</Text>
               </TouchableOpacity>
             </View>
           </TouchableWithoutFeedback>

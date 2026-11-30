@@ -3,6 +3,7 @@ import { Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
 import { MenuView } from '@react-native-menu/menu';
 import CoverImage from '../media/CoverImage';
+import { useTranslation } from '../localization/useLanguage';
 
 export function hasNativePreviewMenu() {
   return (
@@ -17,20 +18,21 @@ export default function EntityPreviewMenu({
   menuStyle,
   preview,
   previewArtwork,
-  actions = [{ id: 'open', title: 'Открыть', image: 'arrow.up.right' }],
+  actions,
   onSelect,
   onOpenFallback,
   onPress,
   onPressIn,
-  accessibilityActionLabel = 'Действия',
+  accessibilityActionLabel,
   accessibilityActionName = 'menu_actions',
   dragUrl,
   ...rowProps
 }) {
+  const translate = useTranslation();
   const menuWasShown = useRef(false);
   const accessibleRow = onOpenFallback && {
     accessibilityActions: [
-      { name: accessibilityActionName, label: accessibilityActionLabel },
+      { name: accessibilityActionName, label: accessibilityActionLabel ?? translate('actions') },
     ],
     onAccessibilityAction: ({ nativeEvent }) => {
       if (nativeEvent.actionName === accessibilityActionName) onOpenFallback();
@@ -50,7 +52,7 @@ export default function EntityPreviewMenu({
 
   return (
     <MenuView
-      actions={actions}
+      actions={actions ?? [{ id: 'open', title: translate('open'), image: 'arrow.up.right' }]}
       style={menuStyle}
       themeVariant="dark"
       shouldOpenOnLongPress

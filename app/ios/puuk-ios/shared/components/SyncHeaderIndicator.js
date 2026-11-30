@@ -1,3 +1,4 @@
+import { useTranslation } from '../localization/useLanguage';
 import React, { useState } from 'react';
 import {
   View,
@@ -15,6 +16,7 @@ export default function SyncHeaderIndicator({
   syncStatus: propSyncStatus,
   onRetry: propOnRetry,
 }) {
+  const translate = useTranslation();
   const hookStatus = useSyncStatus();
   const status = propSyncStatus || hookStatus;
   const { isLoading, hasError, isServerUnavailable, isNetworkError, errors } =
@@ -44,10 +46,10 @@ export default function SyncHeaderIndicator({
   };
 
   const accessibleLabel = isLoading
-    ? 'Синхронизация данных'
+    ? translate('syncingData')
     : isServerUnavailable
-      ? 'Сервер недоступен, нажмите для повтора'
-      : 'Ошибка синхронизации, нажмите для повтора';
+      ? translate('serverUnavailableRetry')
+      : translate('syncErrorRetry');
 
   return (
     <>

@@ -1,3 +1,5 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
+import { musicLabel } from '../../shared/localization/musicLabel';
 import React from 'react';
 import {
   ActionSheetIOS,
@@ -26,25 +28,26 @@ export default function PlaylistTrackMenu({
   accessory,
   ...playbackProps
 }) {
+  const translate = useTranslation();
   const actions = [
     SHARE_LINKS_ENABLED && {
       id: 'share',
-      title: 'Поделиться',
+      title: translate('share'),
       image: 'square.and.arrow.up',
     },
     onAddToPlaylist && {
       id: 'add_to_playlist',
-      title: 'Add to Playlist',
+      title: translate('addToPlaylist'),
       image: 'add-to-playlist',
     },
     onEditTrack && {
       id: 'edit_track',
-      title: 'Edit Track',
+      title: translate('editTrack'),
       image: 'pencil',
     },
     onRemove && {
       id: 'remove',
-      title: isFavorites ? 'Remove from Favorites' : 'Remove from Playlist',
+      title: isFavorites ? translate('removeFromFavorites') : translate('removeFromPlaylist'),
       image: 'trash',
       attributes: { destructive: true },
     },
@@ -57,14 +60,14 @@ export default function PlaylistTrackMenu({
     if (id === 'remove') return onRemove?.(track);
   };
 
-  const label = `Действия с ${track.title}`;
+  const label = translate('actionsFor', { title: musicLabel(track.title, translate) });
   const icon = <Ionicons name="ellipsis-horizontal" size={20} color="#aaa" />;
 
   const openFallbackMenu = () => {
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         {
-          options: ['Cancel', ...actions.map((action) => action.title)],
+          options: [translate('cancel'), ...actions.map((action) => action.title)],
           cancelButtonIndex: 0,
           destructiveButtonIndex: actions.flatMap((action, index) =>
             action.attributes?.destructive ? [index + 1] : [],
@@ -85,7 +88,7 @@ export default function PlaylistTrackMenu({
           style: action.attributes?.destructive ? 'destructive' : 'default',
           onPress: () => selectAction(action.id),
         })),
-        { text: 'Cancel', style: 'cancel' },
+        { text: translate('cancel'), style: 'cancel' },
       ],
       { cancelable: true },
     );

@@ -1,3 +1,5 @@
+import { useTranslation } from '../localization/useLanguage';
+import { musicLabel } from '../localization/musicLabel';
 import React from 'react';
 import EntityPreviewMenu from './EntityPreviewMenu';
 import {
@@ -5,21 +7,21 @@ import {
   presentShareEntity,
 } from '../../utils/shareLinks';
 
-const albumActions = [
-  { id: 'open', title: 'Открыть альбом', image: 'arrow.up.right' },
-  ...(SHARE_LINKS_ENABLED
-    ? [{ id: 'share', title: 'Поделиться', image: 'square.and.arrow.up' }]
-    : []),
-];
-
 export default function AlbumPreviewMenu({ album, ...rowProps }) {
+  const translate = useTranslation();
+  const albumActions = [
+    { id: 'open', title: translate('openAlbum'), image: 'arrow.up.right' },
+    ...(SHARE_LINKS_ENABLED
+      ? [{ id: 'share', title: translate('share'), image: 'square.and.arrow.up' }]
+      : []),
+  ];
   return (
     <EntityPreviewMenu
       {...rowProps}
       actions={albumActions}
       preview={{
-        title: album.title || 'Unknown Album',
-        subtitle: album.album_artist || album.artist,
+        title: musicLabel(album.title, translate) || translate('unknownAlbum'),
+        subtitle: musicLabel(album.album_artist || album.artist, translate),
         detail: album.year ? String(album.year) : undefined,
         symbol: 'opticaldisc',
       }}

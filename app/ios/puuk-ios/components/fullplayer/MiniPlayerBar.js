@@ -1,3 +1,5 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
+import { musicLabel } from '../../shared/localization/musicLabel';
 import React from 'react';
 import { ActivityIndicator, TouchableOpacity, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,9 +35,10 @@ const MiniPlayerBar = ({
   onToggleLike,
   isLiked,
 }) => {
+  const translate = useTranslation();
   const styles = propStyles || defaultStyles;
-  const title = displayTitle || currentTrack?.title || 'Puuk Music';
-  const artist = currentTrack?.artist || 'Select a track to start';
+  const title = musicLabel(displayTitle || currentTrack?.title, translate) || 'Puuk';
+  const artist = musicLabel(currentTrack?.artist, translate) || translate('selectTrack');
   const trackIsLiked =
     isLiked !== undefined ? isLiked : !!currentTrack?.is_liked;
 
@@ -179,7 +182,7 @@ const MiniPlayerBar = ({
         <TouchableOpacity
           testID="mini-play-button"
           accessibilityRole="button"
-          accessibilityLabel={isPlaying || isStartingPlayback ? 'Пауза' : 'Воспроизвести'}
+          accessibilityLabel={translate(isPlaying || isStartingPlayback ? 'pause' : 'playAction')}
           accessibilityState={{ busy: !!isStartingPlayback }}
           style={styles.miniPlayerButton}
           onPress={(e) => {

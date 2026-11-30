@@ -1,3 +1,4 @@
+import { useTranslation } from './shared/localization/useLanguage';
 import React, {
   useState,
   useEffect,
@@ -86,6 +87,7 @@ import useSavedCreditsSync from './hooks/useSavedCreditsSync';
 const { width, height } = Dimensions.get('window');
 
 function AppContent() {
+  const translate = useTranslation();
   const insets = useSafeAreaInsets();
   const [trackToAdd, setTrackToAdd] = useState(null);
   const [trackToManage, setTrackToManage] = useState(null);
@@ -209,7 +211,7 @@ function AppContent() {
   useSavedCreditsSync(currentTrack, currentUser);
 
   const activeTrack = currentTrack;
-  const displayTitle = activeTrack?.title || 'Puuk Music';
+  const displayTitle = activeTrack?.title || 'Puuk';
 
   const nextTrack = useMemo(() => {
     if (controllerNextTrack) return controllerNextTrack;
@@ -639,7 +641,7 @@ function AppContent() {
         return;
       }
       if (enqueueTrack(track, 'next')) {
-        setQueueNotice({ text: 'Будет играть следующим' });
+        setQueueNotice({ key: 'playingNext' });
       }
     },
     [hasCurrentTrack, playTrack, enqueueTrack],
@@ -680,11 +682,11 @@ function AppContent() {
           status: res.status,
           isServer: res.isServer,
           isNetwork: res.isNetwork,
-          message: res.isServer
-            ? 'Сервер временно недоступен'
+          messageKey: res.isServer
+            ? 'serverTemporarilyUnavailable'
             : res.isNetwork
-              ? 'Нет связи с сервером'
-              : 'Ошибка проверки сессии',
+              ? 'serverConnectionLost'
+              : 'sessionCheckFailed',
         });
       }
     } catch (err) {
@@ -1026,7 +1028,7 @@ function AppContent() {
           }}
         >
           <Text style={{ color: 'white', textAlign: 'center', fontSize: 15 }}>
-            {queueNotice.text}
+            {translate(queueNotice.key)}
           </Text>
         </View>
       )}

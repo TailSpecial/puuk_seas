@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -274,6 +275,7 @@ const PARTICLES = [
 const particleGroups = [1, 2, 3].map(group => PARTICLES.filter(particle => particle.group === group));
 
 export default function YourMixCard({ onPress, isVisible = true }) {
+  const translate = useTranslation();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const W = windowWidth || 390;
@@ -507,7 +509,7 @@ export default function YourMixCard({ onPress, isVisible = true }) {
         onPress={handlePress}
         style={styles.touchable}
         accessibilityRole="button"
-        accessibilityLabel="your mix"
+        accessibilityLabel={translate('yourMix')}
         accessibilityState={{ busy: isStarting, disabled: isStarting }}
         disabled={isStarting}
         testID="your-mix-card"
@@ -843,7 +845,7 @@ export default function YourMixCard({ onPress, isVisible = true }) {
               { paddingTop: topHeaderOffset + 30, paddingBottom: 24 },
             ]}
           >
-            <Text style={styles.titleText}>your mix</Text>
+            <Text style={styles.titleText}>{translate('yourMix')}</Text>
             {isStarting && <ActivityIndicator color="#fff" style={styles.loading} />}
           </View>
         </AnimatedView>

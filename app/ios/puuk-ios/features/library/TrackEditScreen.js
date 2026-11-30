@@ -1,3 +1,5 @@
+import { localizedErrorMessage } from '../../shared/localization/errorMessage';
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -28,6 +30,9 @@ import styles from './trackEditScreenStyles';
 import ArtistCreditsEditor from '../../shared/components/ArtistCreditsEditor';
 
 export default function TrackEditScreen({ route, navigation }) {
+  const language = useLanguage();
+  const translate = useTranslation();
+  const errorCopy = (message, key) => localizedErrorMessage(message, translate(key), language);
   const routeTrack = route?.params?.track;
   const track =
     normalizeTrack(routeTrack, { serverUrl: SERVER_URL }) || routeTrack || {};
@@ -128,8 +133,8 @@ export default function TrackEditScreen({ route, navigation }) {
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         Alert.alert(
-          'Permission Required',
-          'Please allow access to your photo library to choose a cover image.',
+          translate('permissionRequired'),
+          translate('photoPermissionTrack'),
         );
         return;
       }
@@ -154,7 +159,7 @@ export default function TrackEditScreen({ route, navigation }) {
       }
     } catch (e) {
       console.warn('Image picker error:', e);
-      Alert.alert('Error', 'Failed to pick image from photo library');
+      Alert.alert(translate('error'), translate('imagePickFailed'));
     }
   };
 
@@ -181,8 +186,8 @@ export default function TrackEditScreen({ route, navigation }) {
     const q = metadataQuery.trim();
     if (!q) {
       Alert.alert(
-        'Empty query',
-        'Please enter track title or artist to search',
+        translate('emptyQuery'),
+        translate('metadataSearchPrompt'),
       );
       return;
     }
@@ -195,20 +200,17 @@ export default function TrackEditScreen({ route, navigation }) {
         const data = await res.json();
         setMetadataResults(data);
         if (!data || data.length === 0) {
-          Alert.alert('Not Found', 'No metadata matches found for this query');
+          Alert.alert(translate('notFound'), translate('metadataNotFound'));
         }
       } else {
         const errData = await res.json().catch(() => ({}));
         Alert.alert(
-          'Error',
-          parseApiErrorMessage(
-            errData,
-            'Failed to search metadata from internet',
-          ),
+          translate('error'),
+          errorCopy(parseApiErrorMessage(errData), 'metadataSearchFailed'),
         );
       }
     } catch (e) {
-      Alert.alert('Error', 'Network error while searching metadata');
+      Alert.alert(translate('error'), translate('metadataSearchNetworkError'));
     } finally {
       setIsSearchingMetadata(false);
     }
@@ -250,12 +252,12 @@ export default function TrackEditScreen({ route, navigation }) {
       } else {
         const errData = await res.json().catch(() => ({}));
         Alert.alert(
-          'Error',
-          parseApiErrorMessage(errData, 'Failed to search lyrics'),
+          translate('error'),
+          errorCopy(parseApiErrorMessage(errData), 'lyricsSearchFailed'),
         );
       }
     } catch (e) {
-      Alert.alert('Error', 'Failed to search lyrics');
+      Alert.alert(translate('error'), translate('lyricsSearchFailed'));
     } finally {
       setIsSearchingLyrics(false);
     }
@@ -271,11 +273,11 @@ export default function TrackEditScreen({ route, navigation }) {
   // Save all changes
   const handleSave = async () => {
     if (trackId === null) {
-      Alert.alert('Error', 'Invalid track identifier');
+      Alert.alert(translate('error'), translate('invalidTrackId'));
       return;
     }
     if (!title.trim()) {
-      Alert.alert('Error', 'Track title cannot be empty');
+      Alert.alert(translate('error'), translate('trackTitleRequired'));
       return;
     }
 
@@ -307,7 +309,7 @@ export default function TrackEditScreen({ route, navigation }) {
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(
-          parseApiErrorMessage(errData, 'Failed to update track'),
+          parseApiErrorMessage(errData, translate('updateTrackFailed')),
         );
       }
 
@@ -325,16 +327,16 @@ export default function TrackEditScreen({ route, navigation }) {
           coverAction === 'remove' ? null : coverPreview || track.coverArt,
       });
 
-      Alert.alert('Success', 'Track metadata and cover updated successfully', [
-        { text: 'OK', onPress: () => navigation.goBack() },
+      Alert.alert(translate('success'), translate('trackUpdated'), [
+        { text: translate('ok'), onPress: () => navigation.goBack() },
       ]);
     } catch (e) {
       const msg =
         e?.message ||
         (typeof e === 'string'
           ? e
-          : parseApiErrorMessage(e, 'Failed to update track'));
-      Alert.alert('Error', msg);
+          : parseApiErrorMessage(e, translate('updateTrackFailed')));
+      Alert.alert(translate('error'), errorCopy(msg, 'updateTrackFailed'));
     } finally {
       setIsSaving(false);
     }
@@ -345,16 +347,16 @@ export default function TrackEditScreen({ route, navigation }) {
   // Delete track from library (irreversible: Qdrant vector, audio file, DB row)
   const handleDelete = () => {
     if (trackId === null) {
-      Alert.alert('Error', 'Invalid track identifier');
+      Alert.alert(translate('error'), translate('invalidTrackId'));
       return;
     }
     Alert.alert(
-      'Delete Track',
-      `«${title.trim() || track.title}» will be removed from the library together with its audio file on disk. This cannot be undone.`,
+      translate('deleteTrack'),
+      translate('deleteTrackPrompt', { title: title.trim() || track.title }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: translate('cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: translate('delete'),
           style: 'destructive',
           onPress: async () => {
             setIsDeleting(true);
@@ -366,7 +368,7 @@ export default function TrackEditScreen({ route, navigation }) {
               if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
                 throw new Error(
-                  parseApiErrorMessage(errData, 'Failed to delete track'),
+                  parseApiErrorMessage(errData, translate('deleteTrackFailed')),
                 );
               }
               DeviceEventEmitter.emit('PUUK_TRACK_DELETED', {
@@ -379,8 +381,8 @@ export default function TrackEditScreen({ route, navigation }) {
                 e?.message ||
                 (typeof e === 'string'
                   ? e
-                  : parseApiErrorMessage(e, 'Failed to delete track'));
-              Alert.alert('Error', msg);
+                  : parseApiErrorMessage(e, translate('deleteTrackFailed')));
+              Alert.alert(translate('error'), errorCopy(msg, 'deleteTrackFailed'));
             } finally {
               setIsDeleting(false);
             }
@@ -403,7 +405,7 @@ export default function TrackEditScreen({ route, navigation }) {
         >
           <Ionicons name="chevron-back" size={28} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Track</Text>
+        <Text style={styles.headerTitle}>{translate('editTrack')}</Text>
         <TouchableOpacity
           style={styles.deleteButton}
           onPress={handleDelete}
@@ -460,9 +462,7 @@ export default function TrackEditScreen({ route, navigation }) {
                 color={accentColor}
                 style={{ marginRight: 6 }}
               />
-              <Text style={[styles.coverActionText, { color: accentColor }]}>
-                Choose Photo
-              </Text>
+              <Text style={[styles.coverActionText, { color: accentColor }]}>{translate('choosePhoto')}</Text>
             </TouchableOpacity>
 
             {coverPreview && (
@@ -477,9 +477,7 @@ export default function TrackEditScreen({ route, navigation }) {
                   color="#ff6b6b"
                   style={{ marginRight: 4 }}
                 />
-                <Text style={[styles.coverRevertText, { color: '#ff6b6b' }]}>
-                  Remove
-                </Text>
+                <Text style={[styles.coverRevertText, { color: '#ff6b6b' }]}>{translate('remove')}</Text>
               </TouchableOpacity>
             )}
 
@@ -495,20 +493,16 @@ export default function TrackEditScreen({ route, navigation }) {
                   color="#8E8E93"
                   style={{ marginRight: 4 }}
                 />
-                <Text style={styles.coverRevertText}>Reset</Text>
+                <Text style={styles.coverRevertText}>{translate('reset')}</Text>
               </TouchableOpacity>
             )}
           </View>
 
           {coverAction === 'replace' && (
-            <Text style={[styles.coverStatusText, { color: accentColor }]}>
-              • New cover ready to save
-            </Text>
+            <Text style={[styles.coverStatusText, { color: accentColor }]}>{translate('newCoverReady')}</Text>
           )}
           {coverAction === 'remove' && (
-            <Text style={[styles.coverStatusText, { color: '#ff6b6b' }]}>
-              • Cover will be removed
-            </Text>
+            <Text style={[styles.coverStatusText, { color: '#ff6b6b' }]}>{translate('coverWillBeRemoved')}</Text>
           )}
         </View>
 
@@ -521,19 +515,16 @@ export default function TrackEditScreen({ route, navigation }) {
               color={accentColor}
               style={{ marginRight: 6 }}
             />
-            <Text style={styles.sectionTitle}>Auto-fill from Internet</Text>
+            <Text style={styles.sectionTitle}>{translate('metadataAutofill')}</Text>
           </View>
-          <Text style={styles.sectionSubtitle}>
-            Fetch title, artist, album, and high-res cover art from iTunes &
-            Deezer
-          </Text>
+          <Text style={styles.sectionSubtitle}>{translate('metadataAutofillDescription')}</Text>
 
           <View style={styles.searchRow}>
             <TextInput
               style={[styles.input, { flex: 1, marginBottom: 0 }]}
               value={metadataQuery}
               onChangeText={setMetadataQuery}
-              placeholder="Artist or Track name..."
+              placeholder={translate('metadataPlaceholder')}
               placeholderTextColor="#666"
               autoCorrect={false}
             />
@@ -555,10 +546,10 @@ export default function TrackEditScreen({ route, navigation }) {
             <View style={styles.resultsContainer}>
               <View style={styles.resultsHeader}>
                 <Text style={styles.resultsCountText}>
-                  Found {metadataResults.length} matches:
+                  {translate('metadataMatches', { count: metadataResults.length })}
                 </Text>
                 <TouchableOpacity onPress={() => setMetadataResults([])}>
-                  <Text style={styles.closeResultsText}>Close</Text>
+                  <Text style={styles.closeResultsText}>{translate('close')}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -588,7 +579,7 @@ export default function TrackEditScreen({ route, navigation }) {
                       { backgroundColor: accentColor },
                     ]}
                   >
-                    <Text style={styles.applyBadgeText}>Apply</Text>
+                    <Text style={styles.applyBadgeText}>{translate('apply')}</Text>
                   </View>
                 </TouchableOpacity>
               ))}
@@ -598,36 +589,36 @@ export default function TrackEditScreen({ route, navigation }) {
 
         {/* ─── Track Fields ─── */}
         <View style={styles.fieldsContainer}>
-          <Text style={styles.label}>Track Title</Text>
+          <Text style={styles.label}>{translate('trackTitleLabel')}</Text>
           <TextInput
             style={styles.input}
             value={title}
             onChangeText={mark('title', setTitle)}
-            placeholder="Track title"
+            placeholder={translate('trackTitle')}
             placeholderTextColor="#666"
           />
 
-          <Text style={styles.label}>Artist</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Изменить исполнителей" onPress={() => { edited.current.credits = true; setCreditsOpen(true); }} style={styles.input}>
-            <Text style={{ color: '#fff' }}>{artist || 'Добавить исполнителей'} — изменить</Text>
+          <Text style={styles.label}>{translate('artist')}</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('editArtists')} onPress={() => { edited.current.credits = true; setCreditsOpen(true); }} style={styles.input}>
+            <Text style={{ color: '#fff' }}>{translate('editCreditsFrom', { artists: artist || translate('addArtists') })}</Text>
           </TouchableOpacity>
-          <ArtistCreditsEditor visible={creditsOpen} onClose={() => setCreditsOpen(false)} entity={credits} entityId={trackId} scope="track" onSaved={(dto) => { edited.current.credits = true; setCredits(dto); Alert.alert('Сохранено', 'Состав уже сохранён в Puuk.'); }} />
+          <ArtistCreditsEditor visible={creditsOpen} onClose={() => setCreditsOpen(false)} entity={credits} entityId={trackId} scope="track" onSaved={(dto) => { edited.current.credits = true; setCredits(dto); Alert.alert(translate('saved'), translate('creditsAlreadySaved')); }} />
 
-          <Text style={styles.label}>Album</Text>
+          <Text style={styles.label}>{translate('album')}</Text>
           <TextInput
             style={styles.input}
             value={album}
             onChangeText={mark('album', setAlbum)}
-            placeholder="Album name"
+            placeholder={translate('albumName')}
             placeholderTextColor="#666"
           />
 
-          <Text style={styles.label}>Position in Album</Text>
+          <Text style={styles.label}>{translate('albumPosition')}</Text>
           <TextInput
             style={styles.input}
             value={albumPosition}
             onChangeText={mark('albumPosition', setAlbumPosition)}
-            placeholder="Track position (e.g. 1 or 1/12)"
+            placeholder={translate('albumPositionPlaceholder')}
             placeholderTextColor="#666"
             keyboardType="numbers-and-punctuation"
             autoCapitalize="none"
@@ -644,7 +635,7 @@ export default function TrackEditScreen({ route, navigation }) {
               color={accentColor}
               style={{ marginRight: 6 }}
             />
-            <Text style={styles.sectionTitle}>Lyrics (LRCLIB)</Text>
+            <Text style={styles.sectionTitle}>{translate('lyricsSource')}</Text>
           </View>
 
           <View style={styles.searchRow}>
@@ -652,7 +643,7 @@ export default function TrackEditScreen({ route, navigation }) {
               style={[styles.input, { flex: 1, marginBottom: 0 }]}
               value={lyricsQuery}
               onChangeText={setLyricsQuery}
-              placeholder="Search lyrics query..."
+              placeholder={translate('lyricsSearchPlaceholder')}
               placeholderTextColor="#666"
               autoCorrect={false}
             />
@@ -682,22 +673,20 @@ export default function TrackEditScreen({ route, navigation }) {
                     {res.trackName} - {res.artistName}
                   </Text>
                   <Text style={styles.resultMeta}>
-                    [{res.syncedLyrics ? 'SYNCED' : 'PLAIN'}] {res.albumName}
+                    [{res.syncedLyrics ? translate('syncedLyrics') : translate('plainLyrics')}] {res.albumName}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
           )}
 
-          <Text style={[styles.label, { marginTop: 14 }]}>
-            Lyrics text (LRC or Plain)
-          </Text>
+          <Text style={[styles.label, { marginTop: 14 }]}>{translate('lyricsInput')}</Text>
           <TextInput
             style={styles.textArea}
             value={lyrics}
             onChangeText={mark('lyrics', setLyrics)}
             multiline
-            placeholder="No lyrics saved yet..."
+            placeholder={translate('lyricsEmpty')}
             placeholderTextColor="#666"
             textAlignVertical="top"
           />
@@ -713,7 +702,7 @@ export default function TrackEditScreen({ route, navigation }) {
           {isSaving ? (
             <ActivityIndicator color="#1c1c1e" size="small" />
           ) : (
-            <Text style={styles.saveButtonText}>Save Changes</Text>
+            <Text style={styles.saveButtonText}>{translate('saveChanges')}</Text>
           )}
         </TouchableOpacity>
 

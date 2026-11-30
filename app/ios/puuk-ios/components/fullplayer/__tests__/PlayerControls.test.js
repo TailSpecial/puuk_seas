@@ -74,10 +74,10 @@ describe('PlayerControls - bottom plus icon removed', () => {
     let renderer;
     act(() => { renderer = TestRenderer.create(<PlayerControls {...props} currentTime={1} />); });
     const gesture = renderer.root.findByType(GestureDetector).props.gesture;
-    act(() => { renderer.root.findByProps({ accessibilityLabel: 'Пауза' }).props.onPressIn(); });
+    act(() => { renderer.root.findByProps({ accessibilityLabel: 'Pause' }).props.onPressIn(); });
     act(() => { renderer.update(<PlayerControls {...props} currentTime={1.1} />); });
     expect(renderer.root.findByType(GestureDetector).props.gesture).toBe(gesture);
-    const feedback = () => renderer.root.findByProps({ accessibilityLabel: 'Пауза' })
+    const feedback = () => renderer.root.findByProps({ accessibilityLabel: 'Pause' })
       .findAllByType(View).map(node => node.props.style?.transform?.[0]?.scale)
       .filter(value => value !== undefined);
     expect(feedback()).toContain(0.88);
@@ -263,9 +263,9 @@ describe('PlayerControls - bottom plus icon removed', () => {
     });
 
     const root = renderer.root;
-    const prevBtn = root.findByProps({ accessibilityLabel: 'Предыдущий трек' });
-    const nextBtn = root.findByProps({ accessibilityLabel: 'Следующий трек' });
-    const playBtn = root.findByProps({ accessibilityLabel: 'Пауза' });
+    const prevBtn = root.findByProps({ accessibilityLabel: 'Previous track' });
+    const nextBtn = root.findByProps({ accessibilityLabel: 'Next track' });
+    const playBtn = root.findByProps({ accessibilityLabel: 'Pause' });
 
     expect(prevBtn).toBeTruthy();
     expect(nextBtn).toBeTruthy();
@@ -322,7 +322,7 @@ describe('PlayerControls - bottom plus icon removed', () => {
     const playSymbol = root.findByProps({ name: 'play.fill' });
     expect(playSymbol.props.size).toBe(48);
 
-    const playBtn = root.findByProps({ accessibilityLabel: 'Воспроизведение' });
+    const playBtn = root.findByProps({ accessibilityLabel: 'Play' });
     const playStyles = Array.isArray(playBtn.props.style)
       ? playBtn.props.style.flat()
       : [playBtn.props.style];
@@ -330,7 +330,7 @@ describe('PlayerControls - bottom plus icon removed', () => {
       true,
     );
 
-    const prevBtn = root.findByProps({ accessibilityLabel: 'Предыдущий трек' });
+    const prevBtn = root.findByProps({ accessibilityLabel: 'Previous track' });
     const prevStyles = Array.isArray(prevBtn.props.style)
       ? prevBtn.props.style.flat()
       : [prevBtn.props.style];
@@ -376,7 +376,7 @@ describe('PlayerControls - bottom plus icon removed', () => {
     });
 
     const root = renderer.root;
-    const nextBtn = root.findByProps({ accessibilityLabel: 'Следующий трек' });
+    const nextBtn = root.findByProps({ accessibilityLabel: 'Next track' });
     expect(nextBtn.props.accessibilityRole).toBe('button');
 
     const chasingIcons = root.findAllByType('ChasingArrowsIcon');
@@ -429,7 +429,7 @@ describe('PlayerControls - bottom plus icon removed', () => {
 
     // Pull trigger handle should be rendered
     const pullTrigger = root.findByProps({
-      accessibilityLabel: 'Развернуть элементы управления',
+      accessibilityLabel: 'Expand playback controls',
     });
     expect(pullTrigger).toBeDefined();
 
@@ -478,12 +478,12 @@ describe('PlayerControls - bottom plus icon removed', () => {
 
     // Pull trigger should not be rendered
     const pullTriggers = root.findAllByProps({
-      accessibilityLabel: 'Развернуть элементы управления',
+      accessibilityLabel: 'Expand playback controls',
     });
     expect(pullTriggers.length).toBe(0);
 
     // Pressing play button triggers onUserInteraction
-    const playBtn = root.findByProps({ accessibilityLabel: 'Пауза' });
+    const playBtn = root.findByProps({ accessibilityLabel: 'Pause' });
     await act(async () => {
       playBtn.props.onPressIn();
     });
@@ -526,7 +526,7 @@ describe('PlayerControls - bottom plus icon removed', () => {
     const lyricsIcon = root.findByProps({ name: 'text' });
     expect(lyricsIcon.props.color).toBe('#ffffff');
 
-    const lyricsBtn = root.findByProps({ accessibilityLabel: 'Текст песни' });
+    const lyricsBtn = root.findByProps({ accessibilityLabel: 'Lyrics' });
     const lyricsStyle = Array.isArray(lyricsBtn.props.style)
       ? lyricsBtn.props.style.flat()
       : [lyricsBtn.props.style];
@@ -540,7 +540,7 @@ describe('PlayerControls - bottom plus icon removed', () => {
     expect(queueIcon.props.color).toBe('#ffffff');
 
     const queueBtn = root.findByProps({
-      accessibilityLabel: 'Очередь воспроизведения',
+      accessibilityLabel: 'Playback queue',
     });
     const queueStyle = Array.isArray(queueBtn.props.style)
       ? queueBtn.props.style.flat()

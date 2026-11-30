@@ -1,3 +1,5 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
+import { musicLabel } from '../../shared/localization/musicLabel';
 import React, { useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
@@ -34,6 +36,7 @@ const LibraryTrackRow = React.memo(function LibraryTrackRow({
   index,
   onPressEllipsis,
 }) {
+  const translate = useTranslation();
   const handlePress = useCallback(() => {
     if (onPress) onPress(track);
   }, [onPress, track]);
@@ -54,10 +57,10 @@ const LibraryTrackRow = React.memo(function LibraryTrackRow({
       <CoverImage source={track.coverArt} style={styles.libraryRowImage} />
       <View style={styles.libraryRowInfo}>
         <Text style={styles.libraryRowTitle} numberOfLines={1}>
-          {track.title}
+          {musicLabel(track.title, translate)}
         </Text>
         <Text style={styles.libraryRowArtist} numberOfLines={1}>
-          {track.artist}
+          {musicLabel(track.artist, translate)}
         </Text>
       </View>
       <TouchableOpacity
@@ -88,6 +91,7 @@ export default function HomeScreen({
   genreMixes,
   isVisible = true,
 }) {
+  const translate = useTranslation();
   const flatListRef = useRef(null);
   const insets = React.useContext(SafeAreaInsetsContext);
   const topInset = insets?.top || (Platform.OS === 'ios' ? 44 : 0);
@@ -170,7 +174,7 @@ export default function HomeScreen({
           onPlayTrack={onPlayTrack}
           onPressEllipsis={handleEllipsisTrack}
         />
-        {hasTracks && <SectionHeader title="Tracks" />}
+        {hasTracks && <SectionHeader title={translate('tracks')} />}
       </>
     ),
     [

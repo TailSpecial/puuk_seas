@@ -9,6 +9,7 @@ import Animated, {
   interpolate,
   Easing,
 } from 'react-native-reanimated';
+import { useTranslation } from '../localization/useLanguage';
 import SyncHeaderIndicator from './SyncHeaderIndicator';
 
 const TABS = [
@@ -59,6 +60,7 @@ export default function AppHeader({
   syncStatus,
   onRetry,
 }) {
+  const translate = useTranslation();
   const [accentColor, setAccentColor] = useState(
     () => getSettings().accentColor || '#FFDAB9',
   );
@@ -104,7 +106,11 @@ export default function AppHeader({
           TABS.map((tab) => (
             <TabTitleItem
               key={tab.key}
-              title={tab.title}
+              title={
+                tab.key === 'Home'
+                  ? tab.title
+                  : translate(tab.title).toLowerCase()
+              }
               index={tab.index}
               activeIndex={activeIndex}
             />
@@ -144,7 +150,7 @@ export default function AppHeader({
             activeOpacity={0.7}
             hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
             accessibilityRole="button"
-            accessibilityLabel="Профиль"
+            accessibilityLabel={translate('profile')}
           >
             <Ionicons
               name={

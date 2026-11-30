@@ -45,19 +45,19 @@ test('opens speed control, changes speed while dragging, resets and closes', asy
   const button = (label) =>
     renderer.root.findAll((node) => node.props.accessibilityLabel === label)[0];
   await act(async () =>
-    button('Скорость воспроизведения 0.85×').props.onPress(),
+    button('Playback speed 0.85×').props.onPress(),
   );
   expect(renderer.root.findByType(Modal).props.visible).toBe(true);
   await act(async () => renderer.root.findByType(Modal).props.onShow());
   expect(onVisibilityChange).toHaveBeenLastCalledWith(true);
   await act(async () =>
     renderer.root
-      .findByProps({ accessibilityLabel: 'Скорость воспроизведения' })
+      .findByProps({ accessibilityLabel: 'Playback speed' })
       .props.onValueChange(1.125),
   );
   expect(onChange).toHaveBeenLastCalledWith(1.125, { commit: false });
   const slider = renderer.root.findByProps({
-    accessibilityLabel: 'Скорость воспроизведения',
+    accessibilityLabel: 'Playback speed',
   });
   expect(slider.props.minimumValue).toBe(0.75);
   expect(slider.props.maximumValue).toBe(1.5);
@@ -65,20 +65,20 @@ test('opens speed control, changes speed while dragging, resets and closes', asy
   expect(slider.props.accessibilityValue.text).toBe('1.125×');
   await act(async () => slider.props.onSlidingComplete(1.125));
   expect(onChange).toHaveBeenLastCalledWith(1.125);
-  await act(async () => button('Замедлить на 0,005').props.onPress());
+  await act(async () => button('Decrease speed by 0.005').props.onPress());
   expect(onChange).toHaveBeenLastCalledWith(1.12);
-  await act(async () => button('Ускорить на 0,005').props.onPress());
+  await act(async () => button('Increase speed by 0.005').props.onPress());
   expect(onChange).toHaveBeenLastCalledWith(1.125);
   await act(async () =>
-    button('Скорость 1.125×. Сбросить до 1×').props.onPress(),
+    button('Speed 1.125×. Reset to 1×').props.onPress(),
   );
   expect(onChange).toHaveBeenLastCalledWith(1);
   await act(async () =>
     renderer.root
-      .findByProps({ accessibilityLabel: 'Скорость воспроизведения' })
+      .findByProps({ accessibilityLabel: 'Playback speed' })
       .props.onValueChange(0.755),
   );
-  await act(async () => button('Закрыть настройки звука').props.onPress());
+  await act(async () => button('Close audio settings').props.onPress());
   expect(onChange).toHaveBeenLastCalledWith(0.755);
   expect(renderer.root.findAllByType(Modal)).toHaveLength(1);
   await act(async () => mockCloseCompletion(true));
@@ -101,7 +101,7 @@ test('places the popover below a button near the top of the screen', async () =>
     renderer.root
       .findAll(
         (node) =>
-          node.props.accessibilityLabel === 'Скорость воспроизведения 1×',
+          node.props.accessibilityLabel === 'Playback speed 1×',
       )[0]
       .props.onPress();
   });
@@ -109,12 +109,12 @@ test('places the popover below a button near the top of the screen', async () =>
     .findByType(Modal)
     .findAllByType('SpeedSlider')[1];
   expect(reverbSlider.props).toMatchObject({
-    accessibilityLabel: 'Реверберация',
+    accessibilityLabel: 'Reverb',
     disabled: true,
   });
   expect(
     renderer.root.findAllByProps({
-      children: 'Для эффекта нужна новая сборка Puuk.',
+      children: 'Reverb requires a newer build of Puuk.',
     }).length,
   ).toBeGreaterThan(0);
   const panel = renderer.root.findByProps({ accessibilityViewIsModal: true });
@@ -141,9 +141,9 @@ test('reverb slider previews, commits, resets and closes independently of speed'
   const byLabel = (label) =>
     renderer.root.findByProps({ accessibilityLabel: label });
   await act(async () =>
-    byLabel('Скорость воспроизведения 0.85×').props.onPress(),
+    byLabel('Playback speed 0.85×').props.onPress(),
   );
-  const slider = byLabel('Реверберация');
+  const slider = byLabel('Reverb');
   const visual = renderer.root.findByProps({ testID: 'reverb-visualizer' });
   const rims = () => visual.findAllByProps({ testID: 'reverb-chamber-rim' });
   const rimWidth = () => {
@@ -167,12 +167,12 @@ test('reverb slider previews, commits, resets and closes independently of speed'
   expect(previewWidth).toBeGreaterThan(0);
   await act(async () => slider.props.onSlidingComplete(42));
   expect(reverbChange).toHaveBeenLastCalledWith(42);
-  await act(async () => byLabel('Реверберация 42%. Выключить').props.onPress());
+  await act(async () => byLabel('Reverb 42%. Turn off').props.onPress());
   expect(reverbChange).toHaveBeenLastCalledWith(0);
   expect(rims()).toHaveLength(0);
   await act(async () => slider.props.onValueChange(100));
   expect(rimWidth()).toBeGreaterThan(previewWidth);
-  await act(async () => byLabel('Закрыть настройки звука').props.onPress());
+  await act(async () => byLabel('Close audio settings').props.onPress());
   expect(reverbChange).toHaveBeenLastCalledWith(100);
   expect(speedChange).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());

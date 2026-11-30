@@ -1,9 +1,12 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
+import { musicLabel } from '../../shared/localization/musicLabel';
 import React from 'react';
 import { View, Text } from 'react-native';
 import Animated from 'react-native-reanimated';
 import CoverImage from '../../shared/media/CoverImage';
 
 const MiniPlayerTrackCard = ({ track, title, artist, width, style, styles }) => {
+  const translate = useTranslation();
   if (!track && !title) return null;
 
   return (
@@ -26,10 +29,10 @@ const MiniPlayerTrackCard = ({ track, title, artist, width, style, styles }) => 
       <CoverImage source={track?.coverArt} style={styles.miniPlayerImage} />
       <View style={styles.miniPlayerInfo}>
         <Text style={styles.miniPlayerTitle} numberOfLines={1}>
-          {title || track?.title || 'Puuk Music'}
+          {musicLabel(title || track?.title, translate) || 'Puuk'}
         </Text>
         <Text style={styles.miniPlayerArtist} numberOfLines={1}>
-          {artist || track?.artist || 'Select a track to start'}
+          {musicLabel(artist || track?.artist, translate) || translate('selectTrack')}
         </Text>
       </View>
     </Animated.View>

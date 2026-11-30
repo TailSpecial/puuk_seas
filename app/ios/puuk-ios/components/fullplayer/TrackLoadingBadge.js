@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React from 'react';
 import { StyleSheet, ActivityIndicator } from 'react-native';
 import Animated, {
@@ -12,6 +13,7 @@ export default function TrackLoadingBadge({
   isBufferingSlow = false,
   networkStatus = 'good',
 }) {
+  const translate = useTranslation();
   const isSlow = Boolean(isBufferingSlow || networkStatus === 'slow');
   // Background preloading and network quality do not mean the current track is loading.
   const isVisible = Boolean(isLoading || isBufferingSlow);
@@ -31,7 +33,7 @@ export default function TrackLoadingBadge({
       ]}
       pointerEvents="none"
       accessibilityRole="progressbar"
-      accessibilityLabel={isSlow ? 'Buffering slow network' : 'Loading track'}
+      accessibilityLabel={isSlow ? translate('bufferingSlow') : translate('loadingTrack')}
     >
       <ActivityIndicator
         size="small"
@@ -44,9 +46,7 @@ export default function TrackLoadingBadge({
           exiting={FadeOut.duration(150)}
           style={styles.textSlow}
           numberOfLines={1}
-        >
-          kinda slow
-        </Animated.Text>
+        >{translate('slowConnection')}</Animated.Text>
       )}
     </Animated.View>
   );

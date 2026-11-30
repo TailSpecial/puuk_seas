@@ -17,6 +17,7 @@
  */
 
 import { Share, Alert, AccessibilityInfo } from 'react-native';
+import { t } from '../shared/storage/settings';
 
 export const CANONICAL_ORIGIN = 'https://web.puuk.fun';
 export const ALLOWED_ENTITY_TYPES = Object.freeze(['track', 'album', 'artist']);
@@ -39,7 +40,7 @@ export function validateTrackId(id) {
   }
   const normalized = id;
   if (!UUID_REGEX.test(normalized)) {
-    throw new Error('Ссылка недоступна');
+    throw new Error(t('linkUnavailable'));
   }
   return normalized;
 }
@@ -57,7 +58,7 @@ export function validateAlbumId(id) {
   // If number, must be safe integer and strictly positive (> 0)
   if (typeof id === 'number') {
     if (!Number.isInteger(id) || id <= 0) {
-      throw new Error('Ссылка недоступна');
+      throw new Error(t('linkUnavailable'));
     }
     if (!Number.isSafeInteger(id)) {
       throw new Error(
@@ -71,7 +72,7 @@ export function validateAlbumId(id) {
   // If BigInt
   if (typeof id === 'bigint') {
     if (id < MIN_SIGNED_64_INT || id > MAX_SIGNED_64_INT) {
-      throw new Error('Ссылка недоступна');
+      throw new Error(t('linkUnavailable'));
     }
     return id.toString();
   }
@@ -81,21 +82,21 @@ export function validateAlbumId(id) {
     const trimmed = id;
     if (!ALBUM_DECIMAL_REGEX.test(trimmed)) {
       throw new Error(
-        'Ссылка недоступна',
+        t('linkUnavailable'),
       );
     }
     try {
       const b = BigInt(trimmed);
       if (b < MIN_SIGNED_64_INT || b > MAX_SIGNED_64_INT) {
-        throw new Error('Ссылка недоступна');
+        throw new Error(t('linkUnavailable'));
       }
       return trimmed;
     } catch (e) {
-      throw new Error('Ссылка недоступна');
+      throw new Error(t('linkUnavailable'));
     }
   }
 
-  throw new Error('Ссылка недоступна');
+  throw new Error(t('linkUnavailable'));
 }
 
 /**
@@ -112,7 +113,7 @@ export function validateArtistId(id) {
   }
   if (!ARTIST_ID_REGEX.test(trimmed)) {
     throw new Error(
-      'Ссылка недоступна',
+      t('linkUnavailable'),
     );
   }
   return trimmed;
@@ -130,7 +131,7 @@ export function extractEntityShareId(entity, type) {
 
   const effectiveType = type || entity.type;
   if (!effectiveType || !ALLOWED_ENTITY_TYPES.includes(effectiveType)) {
-    throw new Error('Ссылка недоступна');
+    throw new Error(t('linkUnavailable'));
   }
 
   // Prefer lossless share_id if present
@@ -156,7 +157,7 @@ export function extractEntityShareId(entity, type) {
     case 'artist':
       return validateArtistId(candidateId);
     default:
-      throw new Error('Ссылка недоступна');
+      throw new Error(t('linkUnavailable'));
   }
 }
 
@@ -183,7 +184,7 @@ export function formatShareUrl(typeOrEntity, optionalIdOrType) {
   }
 
   if (!ALLOWED_ENTITY_TYPES.includes(type)) {
-    throw new Error('Ссылка недоступна');
+    throw new Error(t('linkUnavailable'));
   }
 
   let canonicalId;
@@ -198,7 +199,7 @@ export function formatShareUrl(typeOrEntity, optionalIdOrType) {
       canonicalId = validateArtistId(id);
       break;
     default:
-      throw new Error('Ссылка недоступна');
+      throw new Error(t('linkUnavailable'));
   }
 
   // Canonical format: https://web.puuk.fun/<type>/<id> (no trailing slash emitted by formatter)
@@ -377,7 +378,7 @@ export async function shareEntity(entityOrUrl, options = {}) {
     if (typeof entityOrUrl === 'string') {
       const parsed = parseShareUrl(entityOrUrl);
       if (!parsed) {
-        throw new Error('Ссылка недоступна');
+        throw new Error(t('linkUnavailable'));
       }
       canonicalUrl = parsed.canonicalUrl;
     } else if (typeof entityOrUrl === 'object' && entityOrUrl !== null) {
@@ -386,11 +387,11 @@ export async function shareEntity(entityOrUrl, options = {}) {
       throw new Error('Invalid input to shareEntity: expected entity object or valid share URL string.');
     }
   } catch (err) {
-    if (options.throwOnError) throw new Error('Не удалось поделиться ссылкой');
+    if (options.throwOnError) throw new Error(t('shareLinkFailed'));
     return {
       status: 'error',
       completed: false,
-      error: new Error('Не удалось поделиться ссылкой'),
+      error: new Error(t('shareLinkFailed')),
       url: null,
     };
   }
@@ -422,11 +423,11 @@ export async function shareEntity(entityOrUrl, options = {}) {
       url: canonicalUrl,
     };
   } catch (err) {
-    if (options.throwOnError) throw new Error('Не удалось поделиться ссылкой');
+    if (options.throwOnError) throw new Error(t('shareLinkFailed'));
     return {
       status: 'error',
       completed: false,
-      error: new Error('Не удалось поделиться ссылкой'),
+      error: new Error(t('shareLinkFailed')),
       url: canonicalUrl,
     };
   }
@@ -439,8 +440,8 @@ export async function presentShareEntity(entity, type) {
   sharePending = true;
   try {
     const result = await shareEntity(entity, { type });
-    if (result.status === 'shared') AccessibilityInfo.announceForAccessibility('Ссылка отправлена');
-    if (result.status === 'error') Alert.alert('Не удалось поделиться', 'Попробуйте ещё раз.');
+    if (result.status === 'shared') AccessibilityInfo.announceForAccessibility(t('linkShared'));
+    if (result.status === 'error') Alert.alert(t('shareFailed'), t('shareTryAgain'));
     return result;
   } finally { sharePending = false; }
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React, { useMemo, useLayoutEffect, useCallback, useEffect } from 'react';
 import { View, Pressable, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -54,6 +55,7 @@ const PlayerControls = ({
   onUserInteraction,
   accentColor,
 }) => {
+  const translate = useTranslation();
   const activeAccentColor = accentColor || '#FFDAB9';
 
   const compactProgress = useSharedValue(isEffectivelyCompact ? 1 : 0);
@@ -341,7 +343,7 @@ const PlayerControls = ({
                   hitSlop={{ top: 20, bottom: 15, left: 30, right: 30 }}
                   style={styles.compactHandleContainer}
                   accessibilityRole="button"
-                  accessibilityLabel="Развернуть элементы управления"
+                  accessibilityLabel={translate('expandControls')}
                 >
                   {({ pressed }) => (
                     <View
@@ -415,7 +417,7 @@ const PlayerControls = ({
                   },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Предыдущий трек"
+                accessibilityLabel={translate('previousTrack')}
               >
                 <Animated.View
                   style={[
@@ -451,7 +453,7 @@ const PlayerControls = ({
                   },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={isPlaying ? 'Пауза' : 'Воспроизведение'}
+                accessibilityLabel={isPlaying ? translate('pause') : translate('play')}
               >
                 <Animated.View
                   style={[
@@ -495,7 +497,7 @@ const PlayerControls = ({
                   },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Следующий трек"
+                accessibilityLabel={translate('nextTrack')}
               >
                 <Animated.View
                   style={[
@@ -541,7 +543,7 @@ const PlayerControls = ({
                     disabled: !hasLyrics,
                     selected: isLyricsView,
                   }}
-                  accessibilityLabel="Текст песни"
+                  accessibilityLabel={translate('lyrics')}
                 >
                   <Animated.View style={lyricsIconAnimatedStyle}>
                     <Ionicons
@@ -567,7 +569,7 @@ const PlayerControls = ({
                       isQueueVisible && styles.toggleSquircleBtnActive,
                     ]}
                     accessibilityState={{ selected: isQueueVisible }}
-                    accessibilityLabel="Очередь воспроизведения"
+                    accessibilityLabel={translate('playbackQueue')}
                   >
                     <Ionicons
                       name="list"

@@ -91,7 +91,7 @@ describe('ArtistArtworkEditScreen', () => {
 
       // Back button works
       const backBtn = renderer.root.findAllByProps({
-        accessibilityLabel: 'Вернуться назад',
+        accessibilityLabel: 'Go back',
       })[0];
       await act(async () => {
         backBtn.props.onPress();
@@ -317,13 +317,13 @@ describe('ArtistArtworkEditScreen', () => {
           (node) =>
             node.type === 'Text' &&
             typeof node.props.children === 'string' &&
-            node.props.children.includes('5 МБ'),
+            node.props.children.includes('5 MB'),
         ).length,
       ).toBeGreaterThan(0);
 
       expect(Alert.alert).toHaveBeenCalledWith(
-        'Ошибка валидации',
-        expect.stringContaining('5 МБ'),
+        'Validation error',
+        expect.stringContaining('5 MB'),
       );
       expect(updateArtistArtwork).not.toHaveBeenCalled();
 
@@ -378,13 +378,13 @@ describe('ArtistArtworkEditScreen', () => {
           (node) =>
             node.type === 'Text' &&
             typeof node.props.children === 'string' &&
-            node.props.children.includes('JPEG, PNG и WebP'),
+            node.props.children.includes('JPEG, PNG or WebP'),
         ).length,
       ).toBeGreaterThan(0);
 
       expect(Alert.alert).toHaveBeenCalledWith(
-        'Ошибка валидации',
-        expect.stringContaining('JPEG, PNG и WebP'),
+        'Validation error',
+        expect.stringContaining('JPEG, PNG or WebP'),
       );
       expect(updateArtistArtwork).not.toHaveBeenCalled();
     });
@@ -527,8 +527,8 @@ describe('ArtistArtworkEditScreen', () => {
       });
 
       expect(Alert.alert).toHaveBeenCalledWith(
-        'Не удалось сохранить',
-        expect.stringContaining('5 МБ'),
+        'Could not save',
+        expect.stringContaining('5 MB'),
       );
       const errorBanner = renderer.root.findByProps({ testID: 'error-banner' });
       expect(errorBanner).toBeDefined();
@@ -580,8 +580,8 @@ describe('ArtistArtworkEditScreen', () => {
       });
 
       expect(Alert.alert).toHaveBeenCalledWith(
-        'Не удалось сохранить',
-        expect.stringContaining('JPEG, PNG и WebP'),
+        'Could not save',
+        expect.stringContaining('JPEG, PNG or WebP'),
       );
     });
 
@@ -631,8 +631,8 @@ describe('ArtistArtworkEditScreen', () => {
       });
 
       expect(Alert.alert).toHaveBeenCalledWith(
-        'Не удалось сохранить',
-        expect.stringContaining('права администратора'),
+        'Could not save',
+        expect.stringContaining('Administrator access'),
       );
     });
   });
@@ -669,13 +669,13 @@ describe('ArtistArtworkEditScreen', () => {
 
       // Dialog confirmation requested
       expect(Alert.alert).toHaveBeenCalledWith(
-        'Удалить изображение?',
-        'Будет отображаться стандартный плейсхолдер.',
+        'Remove artwork?',
+        'The default artwork will be shown.',
         expect.any(Array),
       );
 
       const alertButtons = Alert.alert.mock.calls[0][2];
-      const deleteConfirm = alertButtons.find((btn) => btn.text === 'Удалить');
+      const deleteConfirm = alertButtons.find((btn) => btn.text === 'Remove');
       expect(deleteConfirm).toBeDefined();
 
       await act(async () => {
@@ -713,7 +713,7 @@ describe('ArtistArtworkEditScreen', () => {
       });
 
       const alertButtons = Alert.alert.mock.calls[0][2];
-      const cancelBtn = alertButtons.find((btn) => btn.text === 'Отмена');
+      const cancelBtn = alertButtons.find((btn) => btn.text === 'Cancel');
       expect(cancelBtn).toBeDefined();
 
       expect(deleteArtistArtwork).not.toHaveBeenCalled();
@@ -747,15 +747,15 @@ describe('ArtistArtworkEditScreen', () => {
       });
 
       const alertButtons = Alert.alert.mock.calls[0][2];
-      const deleteConfirm = alertButtons.find((btn) => btn.text === 'Удалить');
+      const deleteConfirm = alertButtons.find((btn) => btn.text === 'Remove');
 
       await act(async () => {
         await deleteConfirm.onPress();
       });
 
       expect(Alert.alert).toHaveBeenCalledWith(
-        'Не удалось удалить',
-        expect.stringContaining('права администратора'),
+        'Could not remove',
+        expect.stringContaining('Administrator access'),
       );
       expect(mockNavigation.goBack).not.toHaveBeenCalled();
     });

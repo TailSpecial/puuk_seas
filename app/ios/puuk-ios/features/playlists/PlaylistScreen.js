@@ -1,3 +1,6 @@
+import { formatMixTitle } from '../../shared/localization/formatMixTitle';
+import { musicLabel } from '../../shared/localization/musicLabel';
+import { useTranslation } from '../../shared/localization/useLanguage';
 import { saveRatingWithFeedback, showRatingError } from '../downloads/ratingFeedback';
 import {
   saveOfflineCollection,
@@ -55,11 +58,12 @@ const PlaylistTrackRow = React.memo(function PlaylistTrackRow({
   onEditTrack,
   onRemove,
 }) {
+  const translate = useTranslation();
   const downloadControl = onSave && (
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel={
-        isSaved ? `${track.title} скачан` : `Скачать ${track.title}`
+        isSaved ? translate('trackDownloaded', { title: musicLabel(track.title, translate) }) : translate('downloadNamed', { title: musicLabel(track.title, translate) })
       }
       disabled={downloadsDisabled || isSaved}
       onPress={() => onSave(track)}
@@ -90,7 +94,7 @@ const PlaylistTrackRow = React.memo(function PlaylistTrackRow({
         style={styles.trackBody}
         activeOpacity={0.6}
         accessibilityRole="button"
-        accessibilityLabel={`Воспроизвести ${track.title}`}
+        accessibilityLabel={translate('playItem', { title: musicLabel(track.title, translate) })}
         onPress={() => onPlay(index)}
       >
         {track.coverArt && (
@@ -98,10 +102,10 @@ const PlaylistTrackRow = React.memo(function PlaylistTrackRow({
         )}
         <View style={styles.trackInfo}>
           <Text style={styles.trackTitle} numberOfLines={1}>
-            {track.title}
+            {musicLabel(track.title, translate)}
           </Text>
           <Text style={styles.trackArtist} numberOfLines={1}>
-            {track.artist}
+            {musicLabel(track.artist, translate)}
           </Text>
         </View>
       </PlaylistTrackMenu>
@@ -121,15 +125,20 @@ export default function PlaylistScreen({
   onAddToPlaylist,
   onEditTrack,
 }) {
+  const translate = useTranslation();
   const {
     playlistId,
-    playlistName,
+    playlistName: suppliedPlaylistName,
+    genreMix,
     tracks: initialTracks,
-    subtitle: customSubtitle,
+    subtitle: suppliedSubtitle,
     coverArt: customCoverArt,
     isReadOnly,
   } = route?.params || {};
   const isFavorites = playlistId === 'favorites';
+  const playlistName = isFavorites ? translate('favorites')
+    : genreMix ? formatMixTitle(genreMix, translate) : suppliedPlaylistName;
+  const customSubtitle = genreMix ? translate('madeForYou') : suppliedSubtitle;
   const hasInitialTracks =
     Array.isArray(initialTracks) && initialTracks.length > 0;
   const isCustomOrReadOnly = Boolean(isReadOnly || hasInitialTracks);
@@ -206,10 +215,10 @@ export default function PlaylistScreen({
       try {
         if (await saveFavoriteOffline(offlineSession, track)) return;
         if (isOfflineSessionCurrent(offlineSession))
-          Alert.alert('Не удалось скачать трек');
+          Alert.alert(translate('trackDownloadFailed'));
       } catch {
         if (isOfflineSessionCurrent(offlineSession))
-          Alert.alert('Не удалось скачать трек');
+          Alert.alert(translate('trackDownloadFailed'));
       } finally {
         if (isOfflineSessionCurrent(offlineSession)) setSavingId(null);
       }
@@ -368,14 +377,14 @@ export default function PlaylistScreen({
       if (trackId === null) return;
 
       Alert.alert(
-        isFavorites ? 'Remove Favorite' : 'Remove Track',
+        isFavorites ? translate('removeFavorite') : translate('removeTrack'),
         isFavorites
-          ? 'Remove this track from your favorites?'
-          : 'Are you sure you want to remove this track from the playlist?',
+          ? translate('removeFavoritePrompt')
+          : translate('removeTrackPrompt'),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: translate('cancel'), style: 'cancel' },
           {
-            text: 'Remove',
+            text: translate('remove'),
             style: 'destructive',
             onPress: async () => {
               try {
@@ -407,7 +416,7 @@ export default function PlaylistScreen({
         ],
       );
     },
-    [isFavorites, offlineSession, playlistId],
+    [isFavorites, offlineSession, playlistId, translate],
   );
 
   const playAtIndex = useCallback(
@@ -502,18 +511,18 @@ export default function PlaylistScreen({
                   onPress={toggleCollection}
                 >
                   <Text style={styles.playlistSubtitleText}>
-                    {savedCollection ? 'Удалить загрузку' : 'Скачать плейлист'}
+                    {savedCollection ? translate('removeDownload') : translate('downloadPlaylist')}
                   </Text>
                 </TouchableOpacity>
               )}
               {progress && (
                 <Text style={styles.playlistSubtitleText}>
-                  Скачано {progress.ready} из {progress.total}
+                  {translate('downloadProgress', { ready: progress.ready, total: progress.total })}
                 </Text>
               )}
               <Text style={styles.playlistSubtitleText}>
                 {customSubtitle ? `${customSubtitle} • ` : ''}
-                {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}
+                {translate('trackCount', { count: tracks.length })}
               </Text>
             </View>
           }
@@ -522,8 +531,8 @@ export default function PlaylistScreen({
             <View style={styles.emptyState}>
               <Text style={styles.emptyStateText}>
                 {isFavorites
-                  ? 'No favorite tracks yet'
-                  : 'No tracks in this playlist yet'}
+                  ? translate('noFavorites')
+                  : translate('emptyPlaylist')}
               </Text>
             </View>
           }

@@ -57,9 +57,9 @@ describe('PlayerNetworkBanner', () => {
     const root = renderer.root;
     const textNodes = root.findAllByType('Text');
     const texts = textNodes.map((n) => n.props.children);
-    expect(texts).toContain('Сбой загрузки следующего трека');
-    expect(texts).toContain('Повторить');
-    expect(texts).toContain('Пропустить');
+    expect(texts).toContain('Could not load the next track');
+    expect(texts).toContain('Retry');
+    expect(texts).toContain('Skip');
 
     // Trigger action buttons
     const retryBtn = root.find((n) => n.props?.onPress === onRetry);
@@ -92,10 +92,10 @@ describe('PlayerNetworkBanner', () => {
     const root = renderer.root;
     const textNodes = root.findAllByType('Text');
     const texts = textNodes.map((n) => n.props.children);
-    expect(texts).toContain('Загрузка трека…');
+    expect(texts).toContain('Loading track…');
     // Retry is already pending.
     const retryButtons = root.findAll(
-      (n) => n.props?.accessibilityLabel === 'Повторить',
+      (n) => n.props?.accessibilityLabel === 'Retry',
     );
     expect(retryButtons.length).toBe(0);
   });
@@ -111,18 +111,18 @@ describe('PlayerNetworkBanner', () => {
       );
     });
     expect(renderer.root.findAllByType('Text').map(node => node.props.children))
-      .toContain('Буферизация…');
+      .toContain('Buffering…');
     expect(renderer.root.findAll(node => node.props?.accessibilityRole === 'button'))
       .toHaveLength(0);
   });
 
   it('renders safe category error strings for current track errors without raw text', () => {
     const errorKinds = [
-      { kind: 'auth', expected: 'Ошибка авторизации' },
-      { kind: 'not_found', expected: 'Трек недоступен', retryable: false },
-      { kind: 'timeout', expected: 'Таймаут воспроизведения' },
-      { kind: 'transient', expected: 'Ошибка сети при воспроизведении' },
-      { kind: 'playback', expected: 'Ошибка воспроизведения' },
+      { kind: 'auth', expected: 'Authentication failed' },
+      { kind: 'not_found', expected: 'Track unavailable', retryable: false },
+      { kind: 'timeout', expected: 'Playback timed out' },
+      { kind: 'transient', expected: 'Network error during playback' },
+      { kind: 'playback', expected: 'Playback failed' },
     ];
 
     for (const { kind, expected, retryable } of errorKinds) {
@@ -157,9 +157,9 @@ describe('PlayerNetworkBanner', () => {
       expect(texts.some((t) => String(t).includes('secret.token'))).toBe(false);
 
       if (retryable === false) {
-        expect(texts).not.toContain('Повторить');
+        expect(texts).not.toContain('Retry');
       } else {
-        expect(texts).toContain('Повторить');
+        expect(texts).toContain('Retry');
         const retryBtn = root.find((n) => n.props?.onPress === onRetryCurrent);
         act(() => {
           retryBtn.props.onPress();
@@ -192,8 +192,8 @@ describe('PlayerNetworkBanner', () => {
     const root = renderer.root;
     const textNodes = root.findAllByType('Text');
     const texts = textNodes.map((n) => n.props.children);
-    expect(texts).toContain('Сбой загрузки следующего трека');
-    expect(texts).toContain('Повторить');
+    expect(texts).toContain('Could not load the next track');
+    expect(texts).toContain('Retry');
 
     const retryBtn = root.find((n) => n.props?.onPress === onRetryNext);
     act(() => {
@@ -227,8 +227,8 @@ describe('PlayerNetworkBanner', () => {
     const textNodes = root.findAllByType('Text');
     const texts = textNodes.map((n) => n.props.children);
 
-    expect(texts).toContain('Таймаут воспроизведения');
-    expect(texts).not.toContain('Сбой загрузки следующего трека');
+    expect(texts).toContain('Playback timed out');
+    expect(texts).not.toContain('Could not load the next track');
 
     const retryBtn = root.find((n) => n.props?.onPress === onRetryCurrent);
     act(() => {
@@ -251,7 +251,7 @@ test('never renders arbitrary compatibility error text or secrets', () => {
   });
   expect(JSON.stringify(renderer.toJSON())).not.toContain('privatevalue');
   expect(JSON.stringify(renderer.toJSON())).toContain(
-    'Сбой загрузки следующего трека',
+    'Could not load the next track',
   );
   act(() => renderer.unmount());
 });

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React, { useState, useEffect } from 'react';
 import {
   Modal,
@@ -15,6 +16,7 @@ import { authFetch } from '../../shared/api/api';
 import { getTrackId } from '../../shared/domain/trackAdapter';
 
 export default function AddToPlaylistModal({ visible, track, onClose }) {
+  const translate = useTranslation();
   const [playlists, setPlaylists] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -41,7 +43,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
   const handleAddToPlaylist = async (playlist) => {
     const trackId = getTrackId(track);
     if (trackId === null) {
-      Alert.alert('Error', 'Invalid track.');
+      Alert.alert(translate('error'), translate('invalidTrack'));
       return;
     }
     try {
@@ -52,13 +54,13 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
       });
       const data = await response.json();
       if (data.status === 'already_exists') {
-        Alert.alert('Notice', 'Track is already in this playlist.');
+        Alert.alert(translate('notice'), translate('trackAlreadyInPlaylist'));
       } else {
-        Alert.alert('Success', 'Track added to playlist!');
+        Alert.alert(translate('success'), translate('trackAdded'));
       }
       onClose();
     } catch (e) {
-      Alert.alert('Error', 'Failed to add track.');
+      Alert.alert(translate('error'), translate('addTrackFailed'));
     }
   };
 
@@ -72,7 +74,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
       <View style={styles.overlay}>
         <View style={styles.container}>
           <View style={styles.header}>
-            <Text style={styles.title}>Add to Playlist</Text>
+            <Text style={styles.title}>{translate('addToPlaylist')}</Text>
             <TouchableOpacity onPress={onClose}>
               <Ionicons name="close" size={24} color="#fff" />
             </TouchableOpacity>
@@ -100,7 +102,7 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
                 </TouchableOpacity>
               )}
               ListEmptyComponent={
-                <Text style={styles.emptyText}>You have no playlists</Text>
+                <Text style={styles.emptyText}>{translate('noPlaylists')}</Text>
               }
             />
           )}

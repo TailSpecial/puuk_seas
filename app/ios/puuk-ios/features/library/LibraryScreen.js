@@ -1,3 +1,6 @@
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
+import { musicLabel } from '../../shared/localization/musicLabel';
+import { translateMessage } from '../../shared/localization/translations';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
@@ -54,16 +57,16 @@ import {
 
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 const playlistManagementActions = [
-  { id: 'rename', title: 'Rename', image: 'pencil' },
+  { id: 'rename', label: 'rename', image: 'pencil' },
   {
     id: 'delete',
-    title: 'Delete Playlist',
+    label: 'deletePlaylist',
     image: 'trash',
     attributes: { destructive: true },
   },
 ];
 const playlistActions = [
-  { id: 'open', title: 'Open Playlist', image: 'arrow.up.right' },
+  { id: 'open', label: 'openPlaylist', image: 'arrow.up.right' },
   ...playlistManagementActions,
 ];
 
@@ -83,18 +86,18 @@ const normalizePlaylists = (data) => {
 };
 
 // Relative time formatting for history
-function formatRelativeTime(dateStr) {
+function formatRelativeTime(dateStr, language) {
   if (!dateStr) return '';
   try {
     const date = new Date(dateStr);
     const now = new Date();
     const diffSec = Math.floor((now - date) / 1000);
 
-    if (diffSec < 60) return 'Just now';
-    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-    if (diffSec < 172800) return 'Yesterday';
-    return date.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+    if (diffSec < 60) return translateMessage('justNow', language);
+    if (diffSec < 3600) return translateMessage('minutesAgo', language, { count: Math.floor(diffSec / 60) });
+    if (diffSec < 86400) return translateMessage('hoursAgo', language, { count: Math.floor(diffSec / 3600) });
+    if (diffSec < 172800) return translateMessage('yesterday', language);
+    return date.toLocaleDateString(language, { day: 'numeric', month: 'short' });
   } catch (e) {
     return '';
   }
@@ -112,6 +115,8 @@ const LibraryTrackItemRow = React.memo(function LibraryTrackItemRow({
   onToggleFavorite,
   onPressEllipsis,
 }) {
+  const language = useLanguage();
+  const translate = useTranslation();
   const handlePlay = useCallback(() => {
     if (onPlayTrack) onPlayTrack(track);
   }, [onPlayTrack, track]);
@@ -151,15 +156,15 @@ const LibraryTrackItemRow = React.memo(function LibraryTrackItemRow({
           ]}
           numberOfLines={1}
         >
-          {track.title}
+          {musicLabel(track.title, translate)}
         </Text>
         <View style={styles.trackMetaRow}>
           <Text style={styles.trackArtist} numberOfLines={1}>
-            {track.artist}
+            {musicLabel(track.artist, translate)}
           </Text>
           {showTime && track.played_at && (
             <Text style={styles.trackTimeAgo}>
-              • {formatRelativeTime(track.played_at)}
+              • {formatRelativeTime(track.played_at, language)}
             </Text>
           )}
         </View>
@@ -207,6 +212,7 @@ export default function LibraryScreen({
   currentUser,
   onOpenAuthModal,
 }) {
+  const translate = useTranslation();
   const [accentColor, setAccentColor] = useState(
     () => getSettings().accentColor || '#FFDAB9',
   );
@@ -400,12 +406,12 @@ export default function LibraryScreen({
   // Create new playlist
   const handleCreatePlaylist = useCallback(() => {
     Alert.prompt(
-      'New Playlist',
-      'Enter name for the new playlist',
+      translate('newPlaylist'),
+      translate('newPlaylistPrompt'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: translate('cancel'), style: 'cancel' },
         {
-          text: 'Create',
+          text: translate('create'),
           onPress: async (name) => {
             const trimmed = name?.trim();
             if (!trimmed) return;
@@ -421,17 +427,17 @@ export default function LibraryScreen({
                 });
                 fetchLibraryData(true);
               } else {
-                Alert.alert('Error', 'Failed to create playlist');
+                Alert.alert(translate('error'), translate('createPlaylistFailed'));
               }
             } catch (e) {
-              Alert.alert('Error', 'Network error while creating playlist');
+              Alert.alert(translate('error'), translate('createPlaylistNetworkError'));
             }
           },
         },
       ],
       'plain-text',
     );
-  }, [fetchLibraryData]);
+  }, [fetchLibraryData, translate]);
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(
@@ -502,8 +508,8 @@ export default function LibraryScreen({
     ActionSheetIOS.showActionSheetWithOptions(
       {
         options: [
-          'Cancel',
-          ...playlistManagementActions.map(({ title }) => title),
+          translate('cancel'),
+          ...playlistManagementActions.map(({ label }) => translate(label)),
         ],
         destructiveButtonIndex: 2,
         cancelButtonIndex: 0,
@@ -520,12 +526,12 @@ export default function LibraryScreen({
   const selectPlaylistAction = (playlist, action) => {
     if (action === 'rename') {
       Alert.prompt(
-        'Rename',
-        'Enter new playlist name',
+        translate('rename'),
+        translate('renamePlaylistPrompt'),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: translate('cancel'), style: 'cancel' },
           {
-            text: 'Save',
+            text: translate('save'),
             onPress: async (newName) => {
               const trimmed = newName?.trim();
               if (!trimmed) return;
@@ -545,7 +551,7 @@ export default function LibraryScreen({
                   fetchLibraryData(true);
                 }
               } catch (e) {
-                Alert.alert('Error', 'Failed to update playlist');
+                Alert.alert(translate('error'), translate('updatePlaylistFailed'));
               }
             },
           },
@@ -555,12 +561,12 @@ export default function LibraryScreen({
       );
     } else if (action === 'delete') {
       Alert.alert(
-        'Delete Playlist?',
-        `Are you sure you want to delete "${playlist.name}"?`,
+        translate('deletePlaylistQuestion'),
+        translate('deletePlaylistPrompt', { name: playlist.name }),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: translate('cancel'), style: 'cancel' },
           {
-            text: 'Delete',
+            text: translate('delete'),
             style: 'destructive',
             onPress: async () => {
               try {
@@ -578,7 +584,7 @@ export default function LibraryScreen({
                   fetchLibraryData(true);
                 }
               } catch (e) {
-                Alert.alert('Error', 'Failed to delete playlist');
+                Alert.alert(translate('error'), translate('deletePlaylistFailed'));
               }
             },
           },
@@ -675,8 +681,8 @@ export default function LibraryScreen({
       <View style={styles.playlistCardCover}>
         <CoverImage source={album.coverArt} style={styles.playlistCardImage} />
       </View>
-      <Text style={styles.playlistCardTitle} numberOfLines={1}>{album.title}</Text>
-      <Text style={styles.playlistCardSubtitle} numberOfLines={1}>{album.album_artist || album.artist}</Text>
+      <Text style={styles.playlistCardTitle} numberOfLines={1}>{musicLabel(album.title, translate)}</Text>
+      <Text style={styles.playlistCardSubtitle} numberOfLines={1}>{musicLabel(album.album_artist || album.artist, translate)}</Text>
     </AlbumPreviewMenu>
   );
 
@@ -688,11 +694,11 @@ export default function LibraryScreen({
       preview={{
         title: playlist.name,
         subtitle: playlist.track_count
-          ? `${playlist.track_count} ${playlist.track_count === 1 ? 'track' : 'tracks'}`
-          : 'Playlist',
+          ? translate('trackCount', { count: playlist.track_count })
+          : translate('playlist'),
         symbol: 'music.note.list',
       }}
-      actions={playlistActions}
+      actions={playlistActions.map(({ label, ...action }) => ({ ...action, title: translate(label) }))}
       onSelect={(action) => selectPlaylistAction(playlist, action)}
       accessibilityRole="button"
       entering={FadeInRight.delay((index + 2) * 40).duration(350)}
@@ -720,8 +726,8 @@ export default function LibraryScreen({
       </Text>
       <Text style={styles.playlistCardSubtitle} numberOfLines={1}>
         {playlist.track_count
-          ? `${playlist.track_count} ${playlist.track_count === 1 ? 'track' : 'tracks'}`
-          : 'Playlist'}
+          ? translate('trackCount', { count: playlist.track_count })
+          : translate('playlist')}
       </Text>
     </EntityPreviewMenu>
   );
@@ -748,12 +754,12 @@ export default function LibraryScreen({
             />
           }
         >
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={getSettings().language === 'ru' ? 'Скачанное' : 'Downloaded'} onPress={() => navigation.navigate('Downloaded')} style={{ minHeight: 48, justifyContent: 'center', marginBottom: 12 }}>
-            <Text style={styles.sectionTitle}>{getSettings().language === 'ru' ? 'Скачанное' : 'Downloaded'} ›</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('downloaded')} onPress={() => navigation.navigate('Downloaded')} style={{ minHeight: 48, justifyContent: 'center', marginBottom: 12 }}>
+            <Text style={styles.sectionTitle}>{translate('downloaded')} ›</Text>
           </TouchableOpacity>
           {/* ─── Section: Playlists ─── */}
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Playlists</Text>
+            <Text style={styles.sectionTitle}>{translate('playlists')}</Text>
           </View>
 
           <ScrollView
@@ -770,15 +776,15 @@ export default function LibraryScreen({
               <View style={styles.createPlaylistDashed}>
                 <Ionicons name="add" size={32} color={accentColor} />
               </View>
-              <Text style={styles.createPlaylistText}>Create</Text>
+              <Text style={styles.createPlaylistText}>{translate('create')}</Text>
             </TouchableOpacity>
 
             {/* 2. Favorites Playlist Card */}
             <EntityPreviewMenu
               as={AnimatedTouchable}
               preview={{
-                title: 'Favorites',
-                subtitle: `${favorites.length} ${favorites.length === 1 ? 'track' : 'tracks'}`,
+                title: translate('favorites'),
+                subtitle: translate('trackCount', { count: favorites.length }),
                 symbol: 'heart.fill',
               }}
               accessibilityRole="button"
@@ -788,7 +794,7 @@ export default function LibraryScreen({
               onPress={() =>
                 navigation.navigate('Playlist', {
                   playlistId: 'favorites',
-                  playlistName: 'Favorites',
+                  playlistName: translate('favorites'),
                 })
               }
             >
@@ -809,11 +815,9 @@ export default function LibraryScreen({
                   </View>
                 )}
               </View>
-              <Text style={styles.playlistCardTitle} numberOfLines={1}>
-                Favorites
-              </Text>
+              <Text style={styles.playlistCardTitle} numberOfLines={1}>{translate('favorites')}</Text>
               <Text style={styles.playlistCardSubtitle} numberOfLines={1}>
-                {favorites.length} {favorites.length === 1 ? 'track' : 'tracks'}
+                {translate('trackCount', { count: favorites.length })}
               </Text>
             </EntityPreviewMenu>
 
@@ -826,7 +830,7 @@ export default function LibraryScreen({
           {history.length > 0 && (
             <View style={styles.historySection}>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Recently Played</Text>
+                <Text style={styles.sectionTitle}>{translate('recentlyPlayed')}</Text>
               </View>
 
               {history.map((track, idx) => renderTrackItem(track, idx, true))}

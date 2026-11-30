@@ -320,9 +320,9 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
       act(() => menu.props.onPressAction({ nativeEvent: { event: 'wave_trace' } }));
       const [title, message] = alert.mock.lastCall;
       expect(title).toBe(mockTrack.title);
-      expect(message).toContain('когда уже заиграл скачанный трек');
-      expect(message).toContain('Опорный трек — Anchor');
-      expect(message).toContain('№5 в миксе → №1 в ответе сервера → №2 после сортировки на iOS');
+      expect(message).toContain('after an offline track had already started');
+      expect(message).toContain('Reference track: Anchor');
+      expect(message).toContain('#5 in the mix → #1 in the server response → #2 after sorting on iOS');
     } finally {
       if (renderer) await act(async () => renderer.unmount());
       alert.mockRestore();
@@ -448,7 +448,7 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
       const artistButton = root.findByProps({ testID: 'player-artist-button' });
       expect(artistButton).toBeTruthy();
       expect(artistButton.props.accessibilityRole).toBe('button');
-      expect(artistButton.props.accessibilityLabel).toBe('Страница артиста Radiohead');
+      expect(artistButton.props.accessibilityLabel).toBe('Artist page for Radiohead');
       expect(artistButton.props.hitSlop.top).toBeGreaterThanOrEqual(8);
       expect(artistButton.props.hitSlop.bottom).toBeGreaterThanOrEqual(8);
       expect(artistButton.props.hitSlop.left).toBeGreaterThanOrEqual(8);

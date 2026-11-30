@@ -1,3 +1,5 @@
+import { musicLabel } from '../../shared/localization/musicLabel';
+import { useTranslation } from '../../shared/localization/useLanguage';
 import {
   getOfflineSession,
   isOfflineSessionCurrent,
@@ -43,6 +45,7 @@ export default function AlbumScreen({
   onPlayTrackList,
   onPressEllipsis,
 }) {
+  const translate = useTranslation();
   const { albumId, albumTitle, coverArt } = route.params;
   const session = getOfflineSession();
   const key = { kind: 'album', collectionId: albumId };
@@ -50,7 +53,7 @@ export default function AlbumScreen({
   const [album, setAlbum] = useState(null);
   const [tracks, setTracks] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const progress = useCollectionProgress(session, key, tracks, saved);
 
   const requestRef = useRef(0);
@@ -65,7 +68,7 @@ export default function AlbumScreen({
       readCollection(session, { kind: 'album', collectionId: albumId }).then((snapshot) => {
         if (!snapshot || !active || revision !== snapshotRevision.current || !isOfflineSessionCurrent(session)) return;
         setTracks(snapshot.tracks.map((t) => normalizeTrack(t, { serverUrl: SERVER_URL })).filter(Boolean));
-        setErrorMessage(null);
+        setLoadFailed(false);
         setIsLoading(false);
       }).catch(() => {});
     });
@@ -78,7 +81,7 @@ export default function AlbumScreen({
     const revision = snapshotRevision.current;
     const current = () => revision === snapshotRevision.current && request === requestRef.current && (!session || isOfflineSessionCurrent(session));
     setIsLoading(true);
-    setErrorMessage(null);
+    setLoadFailed(false);
     try {
       let snapshot = null;
       if (session) {
@@ -115,7 +118,7 @@ export default function AlbumScreen({
       if (!current()) return;
       console.error('Fetch album detail error:', error);
       if ((!session || !(await readCollection(session, key))) && current())
-        setErrorMessage('Не удалось загрузить альбом');
+        setLoadFailed(true);
     } finally {
       if (current()) setIsLoading(false);
     }
@@ -151,7 +154,7 @@ export default function AlbumScreen({
     if (isOfflineSessionCurrent(session)) setSaved(!saved);
   };
 
-  const resolvedTitle = album?.title || albumTitle;
+  const resolvedTitle = musicLabel(album?.title || albumTitle, translate);
   const resolvedCover = album?.coverArt || coverArt;
   const renderTrack = ({ item, index }) => (
     <TrackRowMenu
@@ -169,10 +172,10 @@ export default function AlbumScreen({
       </Text>
       <View style={styles.trackInfo}>
         <Text style={styles.trackTitle} numberOfLines={1}>
-          {item.title}
+          {musicLabel(item.title, translate)}
         </Text>
         <Text style={styles.trackArtist} numberOfLines={1}>
-          {item.artist}
+          {musicLabel(item.artist, translate)}
         </Text>
       </View>
       <TouchableOpacity
@@ -189,14 +192,14 @@ export default function AlbumScreen({
     : album?.album_artist || album?.artist;
   const selectableArtists = getSelectableArtists(album);
   const metaParts = [];
-  if (albumArtist) metaParts.push(albumArtist);
+  if (albumArtist) metaParts.push(musicLabel(albumArtist, translate));
   if (album?.year) metaParts.push(String(album.year));
-  if (album?.track_count) metaParts.push(`${album.track_count} трек(ов)`);
+  if (album?.track_count) metaParts.push(translate('trackCount', { count: album.track_count }));
 
   const secondaryMetaParts = [];
   if (album?.year) secondaryMetaParts.push(String(album.year));
   if (album?.track_count)
-    secondaryMetaParts.push(`${album.track_count} трек(ов)`);
+    secondaryMetaParts.push(translate('trackCount', { count: album.track_count }));
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -217,10 +220,10 @@ export default function AlbumScreen({
         >
           <Ionicons name="create-outline" size={22} color="#fff" />
         </TouchableOpacity>
-        {SHARE_LINKS_ENABLED && album && !isLoading && !errorMessage && (
+        {SHARE_LINKS_ENABLED && album && !isLoading && !loadFailed && (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Поделиться альбомом"
+            accessibilityLabel={translate('shareAlbum')}
             onPress={() => presentShareEntity(album, 'album')}
             style={{ padding: 12 }}
           >
@@ -233,12 +236,12 @@ export default function AlbumScreen({
         <View style={styles.center}>
           <ActivityIndicator color="#6C3AED" size="large" />
         </View>
-      ) : errorMessage ? (
+      ) : loadFailed ? (
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={32} color="#8e8e93" />
-          <Text style={styles.stateText}>{errorMessage}</Text>
+          <Text style={styles.stateText}>{translate('albumLoadFailed')}</Text>
           <TouchableOpacity style={styles.retryButton} onPress={fetchAlbum}>
-            <Text style={styles.retryText}>Повторить</Text>
+            <Text style={styles.retryText}>{translate('retry')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -258,13 +261,13 @@ export default function AlbumScreen({
                   onPress={toggleCollection}
                 >
                   <Text style={styles.albumMetaText}>
-                    {saved ? 'Удалить загрузку' : 'Скачать альбом'}
+                    {saved ? translate('removeDownload') : translate('downloadAlbum')}
                   </Text>
                 </TouchableOpacity>
               )}
               {progress && (
                 <Text style={styles.albumMetaText}>
-                  Скачано {progress.ready} из {progress.total}
+                  {translate('downloadProgress', { ready: progress.ready, total: progress.total })}
                 </Text>
               )}
               {selectableArtists.length > 0 && albumArtist ? (
@@ -297,9 +300,7 @@ export default function AlbumScreen({
           }
           ListEmptyComponent={
             <View style={styles.center}>
-              <Text style={styles.stateText}>
-                В этом альбоме пока нет треков
-              </Text>
+              <Text style={styles.stateText}>{translate('albumEmpty')}</Text>
             </View>
           }
           renderItem={renderTrack}

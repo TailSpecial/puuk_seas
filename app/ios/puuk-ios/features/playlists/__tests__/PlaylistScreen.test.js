@@ -46,7 +46,7 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
       renderer = TestRenderer.create(<PlaylistScreen route={{ params: { playlistId: 'pl-1', playlistName: 'Playlist' } }} navigation={mockNavigation} onPlayTrackList={onPlayTrackList} />);
     });
     const playButton = renderer.root.findAllByType(TouchableOpacity).find(
-      (button) => button.props.accessibilityLabel === 'Воспроизвести A',
+      (button) => button.props.accessibilityLabel === 'Play A',
     );
     await act(async () => { playButton.props.onPress(); });
     expect(onPlayTrackList.mock.calls[0][0].map((track) => track.id)).toEqual(['third', 'first', 'second']);

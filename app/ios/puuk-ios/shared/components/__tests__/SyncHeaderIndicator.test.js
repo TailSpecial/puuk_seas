@@ -60,7 +60,7 @@ describe('SyncHeaderIndicator component', () => {
     expect(spinner.props.size).toBe('small');
 
     const button = root.findByProps({ testID: 'sync-header-indicator' });
-    expect(button.props.accessibilityLabel).toBe('Синхронизация данных');
+    expect(button.props.accessibilityLabel).toBe('Syncing data');
   });
 
   test('отображает спокойную иконку при ошибке соединения', () => {
@@ -150,11 +150,11 @@ describe('SyncHeaderIndicator component', () => {
 
     const root = renderer.root;
     const texts = root.findAllByType(Text);
-    const titleText = texts.find((t) => t.props.children === 'Сервер недоступен');
+    const titleText = texts.find((t) => t.props.children === 'Server unavailable');
     expect(titleText).toBeTruthy();
 
     const bodyText = texts.find((t) =>
-      String(t.props.children).includes('Сервер Puuk временно недоступен (ошибка 5xx)'),
+      String(t.props.children).includes('Puuk is temporarily unavailable (5xx)'),
     );
     expect(bodyText).toBeTruthy();
     // Не утверждает, что у телефона нет интернета!

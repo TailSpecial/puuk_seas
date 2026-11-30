@@ -151,7 +151,7 @@ describe('GenreMixesSection', () => {
     expect(madeForYouMatches.length).toBeGreaterThanOrEqual(3);
   });
 
-  test('tapping card navigates to Playlist screen with preloaded tracks and made for you subtitle', () => {
+  test('tapping card navigates to Playlist screen with preloaded tracks and genre metadata', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(
@@ -173,7 +173,7 @@ describe('GenreMixesSection', () => {
       playlistId: 'genre-rock',
       playlistName: 'Rock Mix',
       tracks: sampleSections[0].tracks,
-      subtitle: 'made for you',
+      genreMix: { genre: 'Rock', title: 'Rock for you' },
       coverArt: 'https://puuk.app/cov1.jpg',
       isReadOnly: true,
     });

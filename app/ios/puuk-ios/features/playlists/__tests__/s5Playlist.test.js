@@ -88,10 +88,10 @@ test('favorites check only listed track IDs and use the same result for the coun
       .find((node) => node.props.accessibilityLabel === label);
     expect(readPlayableIds).toHaveBeenCalledTimes(1);
     expect(readPlayableIds).toHaveBeenCalledWith(mockSession, ['0', '1', '2']);
-    expect(button('Ready скачан').props.disabled).toBe(true);
-    expect(button('Скачать Pending').props.disabled).toBe(false);
+    expect(button('Ready downloaded').props.disabled).toBe(true);
+    expect(button('Download Pending').props.disabled).toBe(false);
     expect(renderer.root.findAll(({ props }) =>
-      Array.isArray(props.children) && props.children.join('') === 'Скачано 1 из 3',
+      props.children === 'Downloaded 1 of 3',
     ).length).toBeGreaterThan(0);
 
     // The count stays at one, but the saved marker moves to the other track.
@@ -102,8 +102,8 @@ test('favorites check only listed track IDs and use the same result for the coun
         listener({ type: 'version', session: mockSession, trackId: '0' }),
       );
     });
-    expect(button('Скачать Ready').props.disabled).toBe(false);
-    expect(button('Pending скачан').props.disabled).toBe(true);
+    expect(button('Download Ready').props.disabled).toBe(false);
+    expect(button('Pending downloaded').props.disabled).toBe(true);
     const rowCovers = CoverImage.mock.calls
       .map(([props]) => props)
       .filter(({ style }) => style.width === 40)

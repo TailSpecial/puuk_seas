@@ -41,6 +41,7 @@ describe('QueuePanel interactions', () => {
     toggleShuffle: jest.fn(),
     cycleRepeatMode: jest.fn(),
     toggleAutoplay: jest.fn(),
+    clear: jest.fn(),
     undo: jest.fn(),
   };
   const playTrack = jest.fn();
@@ -77,14 +78,14 @@ describe('QueuePanel interactions', () => {
     const sharedHeader = renderer.root.findByType('PlayerHeader');
     expect(sharedHeader.props.menuOnly).toBeUndefined();
     expect(sharedHeader.props.handleClose).toBe(props.onClose);
-    expect(sharedHeader.props.leadingActions.props.accessibilityLabel).toBe('В избранное');
+    expect(sharedHeader.props.leadingActions.props.accessibilityLabel).toBe('Add to Favorites');
   });
 
   test('mode controls invoke the controller, and tapping a song preserves queue context', async () => {
     await act(async () => {
-      button('Перемешать очередь').props.onPress();
-      button('Повтор: выключен').props.onPress();
-      button('Выключить автоподбор после очереди').props.onPress();
+      button('Shuffle queue').props.onPress();
+      button('Repeat: off').props.onPress();
+      button('Turn off autoplay after the queue').props.onPress();
       rows()[1].props.onPress();
     });
     expect(controls.toggleShuffle).toHaveBeenCalledTimes(1);
@@ -121,16 +122,23 @@ describe('QueuePanel interactions', () => {
     expect(controls.move).not.toHaveBeenCalled();
   });
 
-  test('empty queue explains autoplay and offers undo after an edit', async () => {
+  test('clear invokes the controller and is disabled while an empty queue offers undo', async () => {
+    const clear = button('Clear queue');
+    expect(clear.props.accessibilityState.disabled).toBe(false);
+    await act(async () => clear.props.onPress());
+    expect(controls.clear).toHaveBeenCalledTimes(1);
+
     await act(async () =>
       renderer.update(<QueuePanel {...props} upNextQueue={[]} />),
     );
+    expect(button('Clear queue').props.disabled).toBe(true);
+    expect(button('Clear queue').props.accessibilityState.disabled).toBe(true);
     expect(
       renderer.root
         .findAllByType(Text)
         .some(
           (node) =>
-            node.props.children === 'После текущего трека подберём похожие.',
+            node.props.children === 'Similar tracks will play after this one.',
         ),
     ).toBe(true);
     await act(async () =>
@@ -138,7 +146,7 @@ describe('QueuePanel interactions', () => {
         <QueuePanel
           {...props}
           upNextQueue={[]}
-          controls={{ ...controls, undoMessage: 'Трек убран' }}
+          controls={{ ...controls, undoMessage: 'Queue cleared' }}
         />,
       ),
     );
@@ -147,7 +155,7 @@ describe('QueuePanel interactions', () => {
       .find((node) =>
         node
           .findAllByType(Text)
-          .some((text) => text.props.children === 'Отменить'),
+          .some((text) => text.props.children === 'Undo'),
       );
     await act(async () => undo.props.onPress());
     expect(controls.undo).toHaveBeenCalledTimes(1);

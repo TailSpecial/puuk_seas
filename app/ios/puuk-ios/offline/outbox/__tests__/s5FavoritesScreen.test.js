@@ -371,7 +371,7 @@ test('Library shows the saved overlay while the in-flight rating attempt blocks 
   const favoritesReads = () => authFetch.mock.calls.filter(([url, options]) => url === '/api/favorites' && (options?.method || 'GET') === 'GET');
   try {
     await act(async () => { renderer = TestRenderer.create(React.createElement(LibraryScreen, { currentUser: { id: 1 }, navigation: { navigate() {} } })); });
-    expect(renderer.root.findAll(node => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.join('') === '2 tracks')).toHaveLength(1);
+    expect(renderer.root.findAll(node => node.type === 'Text' && node.props.children === '2 tracks')).toHaveLength(1);
     expect(favoritesReads()).toHaveLength(0);
     await act(async () => { releasePut(); await flush(); });
     expect(favoritesReads()).toHaveLength(1);

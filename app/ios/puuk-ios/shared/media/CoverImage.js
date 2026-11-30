@@ -1,3 +1,4 @@
+import { useTranslation } from '../localization/useLanguage';
 import React, { useState, useEffect } from 'react';
 import { Image, View, StyleSheet, PixelRatio } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -61,9 +62,10 @@ export function NeutralPlaceholder({
   style,
   testID = 'artist-placeholder',
   accessibilityRole = 'image',
-  accessibilityLabel = 'Нет изображения',
+  accessibilityLabel,
   ...rest
 }) {
+  const translate = useTranslation();
   const flatStyle = StyleSheet.flatten(style) || {};
   const width = flatStyle.width;
   const height = flatStyle.height;
@@ -82,7 +84,7 @@ export function NeutralPlaceholder({
       style={[styles.neutralPlaceholder, style]}
       testID={testID}
       accessibilityRole={accessibilityRole}
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel ?? translate('noArtwork')}
       {...rest}
     >
       <Ionicons name="person" size={iconSize} color="#8e8e93" />
@@ -222,7 +224,7 @@ function CoverImage({
       style={customStyle || style}
       testID={testID || 'artist-placeholder'}
       accessibilityRole={accessibilityRole || 'image'}
-      accessibilityLabel={accessibilityLabel || 'Нет изображения'}
+      accessibilityLabel={accessibilityLabel || undefined}
       {...props}
     />
   );

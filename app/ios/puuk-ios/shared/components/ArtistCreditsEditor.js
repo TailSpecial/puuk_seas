@@ -1,9 +1,13 @@
+import { useLanguage, useTranslation } from '../localization/useLanguage';
+import { localizedErrorMessage } from '../localization/errorMessage';
 import React, { useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { getArtists } from '../api/artists';
 import { setAlbumArtists, setTrackArtists } from '../api/artistCredits';
 
 export default function ArtistCreditsEditor({ visible, onClose, entity, entityId, scope, onSaved, onSaveDraft }) {
+  const translate = useTranslation();
+  const language = useLanguage();
   const [draft, setDraft] = useState([]);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState('');
@@ -28,7 +32,7 @@ export default function ArtistCreditsEditor({ visible, onClose, entity, entityId
   const search = async () => {
     if (!query.trim()) return;
     setBusy(true); setError('');
-    try { setResults(await getArtists(query)); } catch (e) { setError(e.message || 'Не удалось найти исполнителей'); } finally { setBusy(false); }
+    try { setResults(await getArtists(query)); } catch (e) { setError(localizedErrorMessage(e?.message, translate('findArtistsFailed'), language)); } finally { setBusy(false); }
   };
   const save = async () => {
     setBusy(true); setError('');
@@ -40,30 +44,30 @@ export default function ArtistCreditsEditor({ visible, onClose, entity, entityId
       onClose();
     } catch (e) {
       if (e.code === 'artists_revision_conflict') setConflict({ artists: e.artists || [], revision: e.current_revision });
-      else setError(e.message || 'Не удалось сохранить состав');
+      else setError(localizedErrorMessage(e?.message, translate('saveCreditsFailed'), language));
     } finally { setBusy(false); }
   };
   return <Modal visible={visible} onShow={open} onRequestClose={onClose} animationType="slide">
     <View style={styles.container}>
-      <Text style={styles.heading}>Исполнители</Text>
-      <Text style={styles.text}>Состав сохраняется в Puuk отдельно и не меняет аудиофайлы.</Text>
+      <Text style={styles.heading}>{translate('artists')}</Text>
+      <Text style={styles.text}>{translate('creditsStorageInfo')}</Text>
       <ScrollView keyboardShouldPersistTaps="handled">
         {draft.map((item, index) => <View style={styles.row} key={item.id || item.name}>
           <Text style={[styles.text, styles.name]}>{item.name}</Text>
-          <Button label={`Поднять ${item.name}`} title="↑" onPress={() => move(index, -1)} />
-          <Button label={`Опустить ${item.name}`} title="↓" onPress={() => move(index, 1)} />
-          <Button label={`Удалить ${item.name}`} title="×" onPress={() => setDraft(draft.filter((_, i) => i !== index))} />
+          <Button label={translate('moveArtistUp', { name: item.name })} title="↑" onPress={() => move(index, -1)} />
+          <Button label={translate('moveArtistDown', { name: item.name })} title="↓" onPress={() => move(index, 1)} />
+          <Button label={translate('removeNamedArtist', { name: item.name })} title="×" onPress={() => setDraft(draft.filter((_, i) => i !== index))} />
         </View>)}
-        <TextInput accessibilityLabel="Поиск исполнителя" style={styles.input} value={query} onChangeText={setQuery} placeholder="Имя исполнителя" placeholderTextColor="#888" />
-        <Button title="Найти" onPress={search} disabled={busy} />
-        {results.map((item) => <Button key={item.id} title={`Добавить ${item.name}`} onPress={() => add({ id: item.id, name: item.name })} />)}
-        {!!query.trim() && <Button title={`Добавить новое имя: ${query.trim()}`} onPress={() => add({ name: query.trim() })} />}
+        <TextInput accessibilityLabel={translate('searchArtists')} style={styles.input} value={query} onChangeText={setQuery} placeholder={translate('artistName')} placeholderTextColor="#888" />
+        <Button title={translate('find')} onPress={search} disabled={busy} />
+        {results.map((item) => <Button key={item.id} title={translate('addNamedArtist', { name: item.name })} onPress={() => add({ id: item.id, name: item.name })} />)}
+        {!!query.trim() && <Button title={translate('addArtistName', { name: query.trim() })} onPress={() => add({ name: query.trim() })} />}
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-        {conflict && <View><Text accessibilityRole="alert" style={styles.error}>Состав изменился на сервере: {conflict.artists.map((a) => a.name).join(', ') || 'нет исполнителей'}. Ваш черновик сохранён.</Text><Button title="Обновить ревизию и продолжить правку" onPress={() => { setRevision(conflict.revision); setConflict(null); }} /></View>}
+        {conflict && <View><Text accessibilityRole="alert" style={styles.error}>{translate('creditsConflict', { artists: conflict.artists.map((a) => a.name).join(', ') || translate('noArtistsLowercase') })}</Text><Button title={translate('refreshCreditRevision')} onPress={() => { setRevision(conflict.revision); setConflict(null); }} /></View>}
       </ScrollView>
       {busy && <ActivityIndicator />}
-      <Button title="Сохранить состав в Puuk" onPress={save} disabled={busy || !!conflict} />
-      <Button title="Отмена" onPress={onClose} disabled={busy} />
+      <Button title={translate('saveCreditsToPuuk')} onPress={save} disabled={busy || !!conflict} />
+      <Button title={translate('cancel')} onPress={onClose} disabled={busy} />
     </View>
   </Modal>;
 }

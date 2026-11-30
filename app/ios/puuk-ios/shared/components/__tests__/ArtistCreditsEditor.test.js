@@ -20,27 +20,27 @@ test('conflict preserves draft and requires explicit revision reload before retr
   setTrackArtists.mockRejectedValueOnce({ code: 'artists_revision_conflict', current_revision: 3, artists: [{ id: 'b', name: 'B' }] }).mockResolvedValueOnce({ artists: [{ id: 'a', name: 'A' }], artists_revision: 4 });
   const tree = await create({ onSaved: saved, onClose: close });
   await act(async () => tree.root.findByType(TextInput).props.onChangeText('New'));
-  await press(tree.root, 'Добавить новое имя: New');
-  await press(tree.root, 'Сохранить состав в Puuk');
+  await press(tree.root, 'Add a new name: New');
+  await press(tree.root, 'Save artist credits to Puuk');
   expect(saved).not.toHaveBeenCalled(); expect(close).not.toHaveBeenCalled();
-  await press(tree.root, 'Обновить ревизию и продолжить правку');
-  await press(tree.root, 'Сохранить состав в Puuk');
+  await press(tree.root, 'Refresh credits and keep editing');
+  await press(tree.root, 'Save artist credits to Puuk');
   expect(setTrackArtists).toHaveBeenLastCalledWith('t', [{ id: 'a' }, { name: 'New' }], 3);
   expect(saved).toHaveBeenCalledWith({ artists: [{ id: 'a', name: 'A' }], artists_revision: 4 });
 });
 test('failure and cancel do not report success', async () => {
   const saved = jest.fn(); const close = jest.fn(); setTrackArtists.mockRejectedValueOnce(new Error('offline'));
   const tree = await create({ onSaved: saved, onClose: close });
-  await press(tree.root, 'Сохранить состав в Puuk');
+  await press(tree.root, 'Save artist credits to Puuk');
   expect(saved).not.toHaveBeenCalled(); expect(close).not.toHaveBeenCalled();
-  await press(tree.root, 'Отмена'); expect(close).toHaveBeenCalledTimes(1);
+  await press(tree.root, 'Cancel'); expect(close).toHaveBeenCalledTimes(1);
 });
 test('local draft returns selectors and ordered display names without a PUT', async () => {
   const saveDraft = jest.fn();
   const tree = await create({ onSaveDraft: saveDraft });
   await act(async () => tree.root.findByType(TextInput).props.onChangeText('New'));
-  await press(tree.root, 'Добавить новое имя: New');
-  await press(tree.root, 'Сохранить состав в Puuk');
+  await press(tree.root, 'Add a new name: New');
+  await press(tree.root, 'Save artist credits to Puuk');
   expect(saveDraft).toHaveBeenCalledWith([{ id: 'a' }, { name: 'New' }], [{ id: 'a', name: 'A' }, { name: 'New' }]);
   expect(setTrackArtists).not.toHaveBeenCalled();
 });

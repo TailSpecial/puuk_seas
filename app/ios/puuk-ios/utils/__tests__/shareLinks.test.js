@@ -402,7 +402,7 @@ describe('shareLinks.js — Puuk iOS Permanent Links & Share Helper', () => {
       expect(shareSpy).not.toHaveBeenCalled();
       expect(res.status).toBe('error');
       expect(res.completed).toBe(false);
-      expect(res.error.message).toBe('Не удалось поделиться ссылкой');
+      expect(res.error.message).toBe('Could not share the link');
     });
 
     it('rejects invalid URL string before calling native Share', async () => {
@@ -411,7 +411,7 @@ describe('shareLinks.js — Puuk iOS Permanent Links & Share Helper', () => {
       expect(shareSpy).not.toHaveBeenCalled();
       expect(res.status).toBe('error');
       expect(res.completed).toBe(false);
-      expect(res.error.message).toBe('Не удалось поделиться ссылкой');
+      expect(res.error.message).toBe('Could not share the link');
     });
   });
 

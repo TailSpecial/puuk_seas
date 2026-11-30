@@ -157,10 +157,10 @@ export function useRecentlyListened(options = {}) {
                 status: err?.status,
                 isServer: err?.status >= 500,
                 isNetwork: isNetworkError(err),
-                message:
+                messageKey:
                   err?.status >= 500
-                    ? 'Сервер временно недоступен'
-                    : 'Ошибка загрузки истории',
+                    ? 'serverTemporarilyUnavailable'
+                    : 'historyLoadFailed',
               });
             }
           },
@@ -188,10 +188,10 @@ export function useRecentlyListened(options = {}) {
             status: res.error?.status,
             isServer: res.error?.status >= 500,
             isNetwork: isNetworkError(res.error),
-            message:
+            messageKey:
               res.error?.status >= 500
-                ? 'Сервер временно недоступен'
-                : 'Ошибка загрузки истории',
+                ? 'serverTemporarilyUnavailable'
+                : 'historyLoadFailed',
           });
         } else {
           errorCooldowns.delete(namespaceKey);
@@ -211,10 +211,10 @@ export function useRecentlyListened(options = {}) {
           status: err?.status,
           isServer: err?.status >= 500,
           isNetwork: isNetworkError(err),
-          message:
+          messageKey:
             err?.status >= 500
-              ? 'Сервер временно недоступен'
-              : 'Ошибка загрузки истории',
+              ? 'serverTemporarilyUnavailable'
+              : 'historyLoadFailed',
         });
       } finally {
         if (!abortController.signal.aborted) {

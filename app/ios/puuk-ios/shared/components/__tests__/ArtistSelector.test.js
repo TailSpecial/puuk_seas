@@ -60,7 +60,7 @@ test('multiple artists support cancel and selection with accessible full names',
   act(() => tree.root.findByProps({ testID: 'artist-button' }).props.onPress());
   expect(tree.root.findByType(Modal).props.visible).toBe(true);
   act(() =>
-    tree.root.findByProps({ accessibilityLabel: 'Отмена' }).props.onPress(),
+    tree.root.findByProps({ accessibilityLabel: 'Cancel' }).props.onPress(),
   );
   expect(select).not.toHaveBeenCalled();
   expect(tree.root.findByType(Modal).props.visible).toBe(false);
@@ -68,7 +68,7 @@ test('multiple artists support cancel and selection with accessible full names',
   act(() =>
     tree.root
       .findByProps({
-        accessibilityLabel: `Страница артиста ${credits[1].name}`,
+        accessibilityLabel: `Artist page for ${credits[1].name}`,
       })
       .props.onPress(),
   );
@@ -89,7 +89,7 @@ test.each(['identity', 'revision'])(
       tree.root.findByProps({ testID: 'artist-button' }).props.onPress(),
     );
     const stale = tree.root.findByProps({
-      accessibilityLabel: 'Страница артиста Artist A',
+      accessibilityLabel: 'Artist page for Artist A',
     }).props.onPress;
     act(() =>
       tree.update(
@@ -131,7 +131,7 @@ test('native menu opens a single artist directly and keeps the album action', ()
   expect(menu.props.actions).toEqual([
     expect.objectContaining({
       id: 'artist:a',
-      title: 'Перейти к исполнителю',
+      title: 'Go to Artist',
       image: 'go-to-artist-singing',
     }),
     expect.objectContaining({
@@ -162,7 +162,7 @@ test('a track without an album opens a single artist directly', () => {
   expect(menu.props.actions).toEqual([
     expect.objectContaining({
       id: 'artist:a',
-      title: 'Перейти к исполнителю',
+      title: 'Go to Artist',
     }),
   ]);
   expect(menu.props.actions[0].subactions).toBeUndefined();

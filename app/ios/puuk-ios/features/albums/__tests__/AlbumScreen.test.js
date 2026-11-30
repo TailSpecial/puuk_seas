@@ -4,6 +4,11 @@ import { FlatList, TouchableOpacity } from 'react-native';
 import AlbumScreen from '../AlbumScreen';
 import { authFetch } from '../../../shared/api/api';
 
+jest.mock('../../../shared/storage/settings', () => ({
+  getSettings: () => ({ language: 'ru' }),
+  addSettingsListener: () => () => {},
+}));
+
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
   authFetch: jest.fn(),
@@ -243,7 +248,7 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
     expect(yearNodes.length).toBeGreaterThan(0);
 
     const trackCountNodes = renderer.root.findAll(
-      (node) => node.type === 'Text' && node.props.children === '8 трек(ов)',
+      (node) => node.type === 'Text' && node.props.children === '8 треков',
     );
     expect(trackCountNodes.length).toBeGreaterThan(0);
 
@@ -277,7 +282,7 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
     const metaNodes = renderer.root.findAll(
       (node) =>
         node.type === 'Text' &&
-        node.props.children === 'Artist B · 2023 · 5 трек(ов)',
+        node.props.children === 'Artist B · 2023 · 5 треков',
     );
     expect(metaNodes.length).toBeGreaterThan(0);
 

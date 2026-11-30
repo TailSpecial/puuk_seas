@@ -86,7 +86,7 @@ describe('MiniPlayerBar', () => {
     expect(renderer.root.findAllByType('Text').map(node => node.props.children)).toContain(mockCurrent.title);
     const play = renderer.root.findByProps({ testID: 'mini-play-button' });
     expect(play.props.accessibilityState.busy).toBe(true);
-    expect(play.props.accessibilityLabel).toBe('Пауза');
+    expect(play.props.accessibilityLabel).toBe('Pause');
     act(() => play.props.onPress({ stopPropagation() {} }));
     expect(togglePlayPause).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());

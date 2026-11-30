@@ -1,3 +1,4 @@
+import { t } from '../storage/settings';
 import { jwtExpiry } from '../../offline/session';
 import {
   authFetch, SERVER_URL, getAuthSessionGeneration, getAuthToken,
@@ -12,7 +13,7 @@ const HASH = /^[0-9a-f]{64}$/;
 export const monotonicNow = () => globalThis.performance.now();
 export class MediaDeliveryError extends Error {
   constructor(code, status = null) {
-    super('Не удалось получить аудио');
+    super(t('audioUnavailable'));
     this.name = 'MediaDeliveryError';
     this.code = code;
     this.status = status;

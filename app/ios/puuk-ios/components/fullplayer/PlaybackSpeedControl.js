@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Dimensions,
@@ -156,6 +157,7 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
   onOpen,
   onVisibilityChange,
 }) {
+  const translate = useTranslation();
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -167,9 +169,9 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
     reverbControl?.onChange,
   );
   let reverbHint;
-  if (!reverbControl) reverbHint = 'Для эффекта нужна новая сборка Puuk.';
+  if (!reverbControl) reverbHint = translate('reverbBuildRequired');
   else if (reverbControl.unavailable)
-    reverbHint = 'Реверберация недоступна для этого трека.';
+    reverbHint = translate('reverbUnavailable');
   const panelHeight = PANEL_HEIGHT + (reverbHint ? 44 : 0);
   const buttonRef = useRef(null);
   const [anchor, setAnchor] = useState(null);
@@ -230,8 +232,8 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
       <View ref={buttonRef} collapsable={false}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Скорость воспроизведения ${formatRate(speed.display)}`}
-          accessibilityHint="Открывает настройки скорости и реверберации"
+          accessibilityLabel={translate('playbackSpeedValue', { rate: formatRate(speed.display) })}
+          accessibilityHint={translate('audioControlsHint')}
           onPress={() => {
             onOpen?.();
             buttonRef.current?.measureInWindow((x, y, width, height) => {
@@ -278,7 +280,7 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
               style={StyleSheet.absoluteFill}
               onPress={close}
               disabled={closing}
-              accessibilityLabel="Закрыть настройки звука"
+              accessibilityLabel={translate('closeAudioControls')}
               accessibilityRole="button"
             />
             <Animated.View
@@ -316,12 +318,12 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
                 max={MAX_PLAYBACK_RATE}
                 step={PLAYBACK_RATE_STEP}
                 reset={1}
-                title="Скорость"
+                title={translate('speed')}
                 formatted={formatRate(speed.display)}
-                sliderLabel="Скорость воспроизведения"
-                decreaseLabel="Замедлить на 0,005"
-                increaseLabel="Ускорить на 0,005"
-                resetLabel={`Скорость ${formatRate(speed.display)}. Сбросить до 1×`}
+                sliderLabel={translate('playbackSpeed')}
+                decreaseLabel={translate('decreaseSpeed')}
+                increaseLabel={translate('increaseSpeed')}
+                resetLabel={translate('resetSpeed', { rate: formatRate(speed.display) })}
               />
               <AdjustmentSlider
                 control={reverb}
@@ -329,12 +331,12 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
                 max={100}
                 step={1}
                 reset={0}
-                title="Реверберация"
+                title={translate('reverb')}
                 formatted={`${reverb.display}%`}
-                sliderLabel="Реверберация"
-                decreaseLabel="Уменьшить реверберацию на 1%"
-                increaseLabel="Увеличить реверберацию на 1%"
-                resetLabel={`Реверберация ${reverb.display}%. Выключить`}
+                sliderLabel={translate('reverb')}
+                decreaseLabel={translate('decreaseReverb')}
+                increaseLabel={translate('increaseReverb')}
+                resetLabel={translate('resetReverb', { amount: reverb.display })}
                 disabled={Boolean(reverbHint)}
               >
                 <ReverbVisualizer mix={reverbHint ? 0 : reverb.display} />

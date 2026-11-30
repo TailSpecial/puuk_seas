@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React, { useMemo, useCallback } from 'react';
 import {
   View,
@@ -54,6 +55,7 @@ export default function PlayerHeader({
   onPlaybackRateChange,
   onSpeedControlVisibilityChange,
 }) {
+  const translate = useTranslation();
   const hasNativeMenu = useMemo(() => isNativeMenuAvailable(), []);
 
   const handleFallbackPress = useCallback(() => {
@@ -66,7 +68,7 @@ export default function PlayerHeader({
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         {
-          options: ['Cancel', ...actionTitles],
+          options: [translate('cancel'), ...actionTitles],
           cancelButtonIndex: 0,
           disabledButtonIndices: (menuActions || []).flatMap((action, index) => action.attributes?.disabled ? [index + 1] : []),
         },
@@ -83,7 +85,7 @@ export default function PlayerHeader({
         undefined,
         undefined,
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: translate('cancel'), style: 'cancel' },
           ...(menuActions || []).map((action) => ({
             text: action.title,
             onPress: () => {
@@ -97,7 +99,7 @@ export default function PlayerHeader({
         { cancelable: true },
       );
     }
-  }, [handleMenuAction, menuActions]);
+  }, [handleMenuAction, menuActions, translate]);
 
   const menu = (
     <View style={styles.topHeaderRight}>
@@ -126,7 +128,7 @@ export default function PlayerHeader({
           <View
             style={styles.topMenuButton}
             accessibilityRole="button"
-            accessibilityLabel="Track options"
+            accessibilityLabel={translate('trackOptions')}
           >
             <Ionicons name="ellipsis-horizontal" size={17} color="#ffffff" />
           </View>
@@ -136,7 +138,7 @@ export default function PlayerHeader({
           onPress={handleFallbackPress}
           style={styles.topMenuButton}
           accessibilityRole="button"
-          accessibilityLabel="Track options"
+          accessibilityLabel={translate('trackOptions')}
           activeOpacity={0.7}
         >
           <Ionicons name="ellipsis-horizontal" size={17} color="#ffffff" />

@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React, {
   createContext,
   useContext,
@@ -18,6 +19,7 @@ import { GestureDetector, FlatList } from 'react-native-gesture-handler';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Path } from 'react-native-svg';
 import QueueItem from '../QueueItem';
 import ArtistSelector from '../../shared/components/ArtistSelector';
 import PlayerHeader from './PlayerHeader';
@@ -26,6 +28,7 @@ import { getTrackId } from '../../shared/domain/trackAdapter';
 import { queueKey } from '../../utils/queueIdentity';
 
 const DraggedCell = createContext(null);
+const REPEAT_MODE_KEYS = { off: 'repeatOff', all: 'repeatAll', one: 'repeatOne' };
 function QueueCell({ index, style, children, ...props }) {
   const draggedIndex = useContext(DraggedCell);
   return (
@@ -85,6 +88,8 @@ function QueuePanel({
   onCoverLayout,
   controls = {},
 }) {
+  const translate = useTranslation();
+  const canClearQueue = upNextQueue.length > 0 && Boolean(controls.clear);
   const { fontScale } = useWindowDimensions();
   const rowHeight = Math.max(70, 56 * fontScale + 14);
   const list = useRef(null);
@@ -210,7 +215,7 @@ function QueuePanel({
                     onPress={onToggleLike}
                     accessibilityRole="button"
                     accessibilityLabel={
-                      isLiked ? 'Убрать из избранного' : 'В избранное'
+                      isLiked ? translate('removeFromFavorites') : translate('addFavoriteShort')
                     }
                     accessibilityState={{ selected: !!isLiked }}
                     style={styles.like}
@@ -233,7 +238,7 @@ function QueuePanel({
               <TouchableOpacity
                 onPress={onCloseQueue}
                 accessibilityRole="button"
-                accessibilityLabel="Вернуться к обложке"
+                accessibilityLabel={translate('backToCover')}
               >
                 {/* The full player's existing cover moves into this hit area. */}
                 <View style={styles.currentCover} />
@@ -261,8 +266,8 @@ function QueuePanel({
           <ModeButton
             label={
               controls.shuffleEnabled
-                ? 'Выключить перемешивание'
-                : 'Перемешать очередь'
+                ? translate('disableShuffle')
+                : translate('shuffleQueue')
             }
             icon="shuffle"
             active={controls.shuffleEnabled}
@@ -270,7 +275,9 @@ function QueuePanel({
             disabled={upNextQueue.length < 2 && !controls.shuffleEnabled}
           />
           <ModeButton
-            label={`Повтор: ${{ off: 'выключен', all: 'вся очередь', one: 'один трек' }[controls.repeatMode || 'off']}`}
+            label={translate('repeatMode', {
+              mode: translate(REPEAT_MODE_KEYS[controls.repeatMode] ?? 'repeatOff'),
+            })}
             icon="repeat"
             badge={controls.repeatMode === 'one' ? '1' : null}
             active={controls.repeatMode && controls.repeatMode !== 'off'}
@@ -279,13 +286,40 @@ function QueuePanel({
           <ModeButton
             label={
               controls.autoplayEnabled
-                ? 'Выключить автоподбор после очереди'
-                : 'Включить автоподбор после очереди'
+                ? translate('disableAutoplay')
+                : translate('enableAutoplay')
             }
             icon="infinite"
             active={controls.autoplayEnabled}
             onPress={controls.toggleAutoplay}
           />
+          <TouchableOpacity
+            onPress={controls.clear}
+            disabled={!canClearQueue}
+            accessibilityRole="button"
+            accessibilityLabel={translate('clearQueue')}
+            accessibilityState={{ disabled: !canClearQueue }}
+            style={[
+              styles.mode,
+              styles.clearQueue,
+              !canClearQueue && { opacity: 0.4 },
+            ]}
+          >
+            <Svg
+              width={22}
+              height={22}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="rgba(255,255,255,0.9)"
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <Path d="M3 5.5h16M3 10.5h9M3 15.5h5" />
+              <Path d="m14 20-3.1-3.1a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4L16.4 20H14Z" />
+              <Path d="m13.2 13.2 5 5M16.4 20H22" />
+            </Svg>
+          </TouchableOpacity>
         </View>
         <DraggedCell.Provider value={preview?.from}>
           <MaskedView
@@ -331,13 +365,13 @@ function QueuePanel({
                     size={32}
                     color="rgba(255,255,255,0.5)"
                   />
-                  <Text style={styles.emptyTitle}>Очередь пуста</Text>
+                  <Text style={styles.emptyTitle}>{translate('queueEmpty')}</Text>
                   <Text style={styles.emptyText}>
                     {controls.repeatMode !== 'off'
-                      ? 'Включён повтор. Добавь треки через меню.'
+                      ? translate('queueEmptyRepeat')
                       : controls.autoplayEnabled
-                        ? 'После текущего трека подберём похожие.'
-                        : 'Добавь треки через «Играть следующим».'}
+                        ? translate('queueEmptyAutoplay')
+                        : translate('queueEmptyPlayNext')}
                   </Text>
                 </View>
               }
@@ -392,7 +426,7 @@ function QueuePanel({
               style={styles.undo}
               accessibilityRole="button"
             >
-              <Text style={styles.undoText}>Отменить</Text>
+              <Text style={styles.undoText}>{translate('undo')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -440,6 +474,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   modeActive: { backgroundColor: 'rgba(255,255,255,0.85)' },
+  clearQueue: { flex: 0, width: 44 },
   badge: { fontSize: 12, fontWeight: '800', color: '#242026', marginLeft: 2 },
   list: { flex: 1 },
   listContent: { paddingBottom: 30, flexGrow: 1 },

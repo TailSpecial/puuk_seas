@@ -72,17 +72,17 @@ test('preview shows before and after, applies exact operation and separates albu
   });
   await render();
   await choose();
-  await press('Альбомы');
-  await press('Предварительный просмотр');
+  await press('Albums');
+  await press('Preview');
   expect(previewArtistReplacement).toHaveBeenCalledWith('source-id', 'albums', [
     { id: 'a' },
     { name: 'B' },
   ]);
-  expect(tree.root.find((node) => Array.isArray(node.props.children) && node.props.children[0] === 'Было: ' && node.props.children[1] === 'A&B')).toBeDefined();
+  expect(tree.root.find((node) => node.props.children === 'Before: A&B')).toBeDefined();
   expect(
-    tree.root.find((node) => Array.isArray(node.props.children) && node.props.children[0] === 'Станет: ' && node.props.children[1] === 'A, B'),
+    tree.root.find((node) => node.props.children === 'After: A, B'),
   ).toBeDefined();
-  await press('Применить исправление');
+  await press('Apply correction');
   expect(applyArtistReplacement).toHaveBeenCalledWith(
     'source-id',
     'operation-1',
@@ -95,16 +95,16 @@ test('conflict preserves draft and requires a fresh preview', async () => {
   applyArtistReplacement.mockRejectedValue({ status: 409 });
   await render();
   await choose();
-  await press('Предварительный просмотр');
-  await press('Применить исправление');
+  await press('Preview');
+  await press('Apply correction');
   expect(tree.root.findAllByProps({ testID: 'bulk-preview' })).toHaveLength(0);
   expect(
     tree.root.findByProps({ accessibilityRole: 'alert' }).props.children,
-  ).toContain('снова');
+  ).toContain('Generate a new preview');
   expect(
     tree.root.findByType(ArtistCreditsEditor).props.entity.artists,
   ).toEqual([{ id: 'a', name: 'A' }, { name: 'B' }]);
-  await press('Предварительный просмотр');
+  await press('Preview');
   expect(previewArtistReplacement).toHaveBeenCalledTimes(2);
 });
 
@@ -114,9 +114,9 @@ test('network failure can retry the same operation', async () => {
     .mockRejectedValueOnce({ message: 'offline' })
     .mockResolvedValueOnce({ changed_count: 1 });
   await render();
-  await press('Предварительный просмотр');
-  await press('Применить исправление');
-  await press('Применить исправление');
+  await press('Preview');
+  await press('Apply correction');
+  await press('Apply correction');
   expect(applyArtistReplacement.mock.calls).toEqual([
     ['source-id', 'operation-1'],
     ['source-id', 'operation-1'],
@@ -129,8 +129,8 @@ test('non-admin cannot preview or apply and server 403 is shown', async () => {
   expect(previewArtistReplacement).not.toHaveBeenCalled();
   await render();
   previewArtistReplacement.mockRejectedValue({ status: 403 });
-  await press('Предварительный просмотр');
+  await press('Preview');
   expect(
     tree.root.findByProps({ accessibilityRole: 'alert' }).props.children,
-  ).toContain('прав');
+  ).toContain('permission');
 });

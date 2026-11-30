@@ -1,3 +1,5 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
+import { musicLabel } from '../../shared/localization/musicLabel';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -44,6 +46,7 @@ const SearchResultRow = ({
   isCurrentPlaying,
   isPlaying,
   accentColor,
+  translate,
 }) => (
   <TrackRowMenu
     track={track}
@@ -60,7 +63,7 @@ const SearchResultRow = ({
     activeOpacity={0.65}
     onPress={() => onPress(track)}
     accessibilityRole="button"
-    accessibilityLabel={`Play ${track.title} by ${track.artist}`}
+    accessibilityLabel={translate('playTrackBy', { title: musicLabel(track.title, translate), artist: musicLabel(track.artist, translate) })}
   >
     <CoverImage source={track.coverArt} style={styles.resultImage} />
     <View style={styles.resultInfo}>
@@ -69,12 +72,12 @@ const SearchResultRow = ({
         numberOfLines={1}
         ellipsizeMode="tail"
       >
-        {track.title}
+        {musicLabel(track.title, translate)}
       </Text>
       <Text style={styles.resultArtist} numberOfLines={1} ellipsizeMode="tail">
-        {track.artist}{' '}
-        {track.album && track.album !== 'Unknown Album'
-          ? `• ${track.album}`
+        {musicLabel(track.artist, translate)}{' '}
+        {track.album && musicLabel(track.album, translate) !== translate('unknownAlbum')
+          ? `• ${musicLabel(track.album, translate)}`
           : ''}
       </Text>
     </View>
@@ -93,7 +96,7 @@ const SearchResultRow = ({
       onPress={() => onPressEllipsis && onPressEllipsis(track)}
       style={styles.ellipsisBtn}
       accessibilityRole="button"
-      accessibilityLabel={`More options for ${track.title}`}
+      accessibilityLabel={translate('moreOptionsFor', { title: musicLabel(track.title, translate) })}
     >
       <Ionicons name="ellipsis-horizontal" size={18} color="#666" />
     </TouchableOpacity>
@@ -101,14 +104,14 @@ const SearchResultRow = ({
 );
 
 // ─── Artist Card ──────────────────────────────────────────────────────────
-const ArtistCard = ({ artist, onPress, index, accentColor }) => (
+const ArtistCard = ({ artist, onPress, index, accentColor, translate }) => (
   <AnimatedTouchable
     entering={FadeInRight.delay(index * 35).duration(300)}
     style={styles.artistCard}
     activeOpacity={0.7}
     onPress={() => onPress(artist)}
     accessibilityRole="button"
-    accessibilityLabel={`Artist ${artist.name}, ${artist.track_count ?? 0} ${artist.track_count === 1 ? 'track' : 'tracks'}`}
+    accessibilityLabel={translate('artistCard', { name: musicLabel(artist.name, translate), tracks: translate('trackCount', { count: artist.track_count ?? 0 }) })}
     testID={`artist-card-${artist.artist_id || artist.id}`}
   >
     <View style={styles.artistAvatar}>
@@ -121,16 +124,16 @@ const ArtistCard = ({ artist, onPress, index, accentColor }) => (
       )}
     </View>
     <Text style={styles.artistName} numberOfLines={1} ellipsizeMode="tail">
-      {artist.name}
+      {musicLabel(artist.name, translate)}
     </Text>
     <Text style={styles.artistSub} numberOfLines={1} ellipsizeMode="tail">
-      {artist.track_count} {artist.track_count === 1 ? 'track' : 'tracks'}
+      {translate('trackCount', { count: artist.track_count ?? 0 })}
     </Text>
   </AnimatedTouchable>
 );
 
 // ─── Album Card ───────────────────────────────────────────────────────────
-const AlbumCard = ({ album, onPress, index }) => (
+const AlbumCard = ({ album, onPress, index, translate }) => (
   <AlbumPreviewMenu
     as={AnimatedTouchable}
     album={album}
@@ -139,7 +142,10 @@ const AlbumCard = ({ album, onPress, index }) => (
     activeOpacity={0.7}
     onPress={() => onPress(album)}
     accessibilityRole="button"
-    accessibilityLabel={`Album ${album.title} by ${album.artist}`}
+    accessibilityLabel={translate('albumCard', {
+      title: musicLabel(album.title, translate),
+      artist: musicLabel(album.artist, translate),
+    })}
     testID={`album-card-${album.id}`}
   >
     <View style={styles.albumCoverContainer}>
@@ -149,10 +155,10 @@ const AlbumCard = ({ album, onPress, index }) => (
       </View>
     </View>
     <Text style={styles.albumTitle} numberOfLines={1} ellipsizeMode="tail">
-      {album.title}
+      {musicLabel(album.title, translate)}
     </Text>
     <Text style={styles.albumArtist} numberOfLines={1} ellipsizeMode="tail">
-      {album.artist}
+      {musicLabel(album.artist, translate)}
     </Text>
   </AlbumPreviewMenu>
 );
@@ -167,6 +173,7 @@ export default function SearchScreen({
   currentTrack,
   isPlaying,
 }) {
+  const translate = useTranslation();
   const [accentColor, setAccentColor] = useState(
     () => getSettings().accentColor || '#FFDAB9',
   );
@@ -285,7 +292,7 @@ export default function SearchScreen({
       }
       console.warn('Search error:', error);
       setResults({ tracks: [], albums: [], artists: [] });
-      setSearchError(error?.message ? `Search failed: ${error.message}` : 'Search failed. Please try again.');
+      setSearchError(true);
     } finally {
       if (requestId === latestRequestIdRef.current) {
         setIsSearching(false);
@@ -400,7 +407,7 @@ export default function SearchScreen({
           <TextInput
             ref={searchInputRef}
             style={styles.searchInput}
-            placeholder="Tracks, artists, albums..."
+            placeholder={translate('searchPlaceholder')}
             placeholderTextColor="#666"
             value={searchQuery}
             onChangeText={handleSearchChange}
@@ -408,7 +415,7 @@ export default function SearchScreen({
             returnKeyType="search"
             autoCorrect={false}
             autoCapitalize="none"
-            accessibilityLabel="Search music"
+            accessibilityLabel={translate('searchMusic')}
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity
@@ -416,7 +423,7 @@ export default function SearchScreen({
               style={styles.searchClearBtn}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
+              accessibilityLabel={translate('clearSearch')}
             >
               <Ionicons name="close-circle" size={18} color="#8E8E93" />
             </TouchableOpacity>
@@ -445,10 +452,8 @@ export default function SearchScreen({
             <View style={styles.initialIconContainer}>
               <Ionicons name="search" size={44} color="#444" />
             </View>
-            <Text style={styles.initialTitle}>Find your music</Text>
-            <Text style={styles.initialHint}>
-              Search by track, artist name, or album title
-            </Text>
+            <Text style={styles.initialTitle}>{translate('findMusic')}</Text>
+            <Text style={styles.initialHint}>{translate('searchInstructions')}</Text>
           </Animated.View>
         )}
 
@@ -459,7 +464,7 @@ export default function SearchScreen({
             style={styles.loadingState}
           >
             <ActivityIndicator color={accentColor} size="small" />
-            <Text style={styles.loadingText}>Searching...</Text>
+            <Text style={styles.loadingText}>{translate('searching')}</Text>
           </Animated.View>
         )}
 
@@ -469,7 +474,7 @@ export default function SearchScreen({
             {/* 1. Artists Section */}
             {showArtists && (
               <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>Artists</Text>
+                <Text style={styles.sectionTitle}>{translate('artists')}</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -477,6 +482,7 @@ export default function SearchScreen({
                 >
                   {results.artists.map((artist, idx) => (
                     <ArtistCard
+                        translate={translate}
                       key={`art-${artist.artist_id || artist.id || artist.name}-${idx}`}
                       artist={artist}
                       onPress={handleArtistPress}
@@ -491,7 +497,7 @@ export default function SearchScreen({
             {/* 2. Albums Section */}
             {showAlbums && (
               <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>Albums</Text>
+                <Text style={styles.sectionTitle}>{translate('albums')}</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -499,6 +505,7 @@ export default function SearchScreen({
                 >
                   {results.albums.map((album, idx) => (
                     <AlbumCard
+                        translate={translate}
                       key={`alb-${album.id}-${idx}`}
                       album={album}
                       onPress={handleAlbumPress}
@@ -512,10 +519,11 @@ export default function SearchScreen({
             {/* 3. Tracks Section */}
             {showTracks && (
               <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>Tracks</Text>
+                <Text style={styles.sectionTitle}>{translate('tracks')}</Text>
                 <View style={styles.resultsList}>
                   {results.tracks.map((track, index) => (
                     <SearchResultRow
+                        translate={translate}
                       key={`search-${getTrackId(track) ?? index}`}
                       track={track}
                       onPress={handleTrackPress}
@@ -540,11 +548,8 @@ export default function SearchScreen({
             testID="empty-state"
           >
             <Ionicons name="musical-notes-outline" size={48} color="#333" />
-            <Text style={styles.emptyTitle}>No results found</Text>
-            <Text style={styles.emptyHint}>
-              Try checking spelling or searching for another artist, track, or
-              album
-            </Text>
+            <Text style={styles.emptyTitle}>{translate('noSearchResults')}</Text>
+            <Text style={styles.emptyHint}>{translate('searchSuggestions')}</Text>
           </Animated.View>
         )}
 
@@ -557,18 +562,16 @@ export default function SearchScreen({
             accessibilityRole="alert"
           >
             <Ionicons name="alert-circle-outline" size={48} color="#8e8e93" />
-            <Text style={styles.errorTitle}>Search unavailable</Text>
-            <Text style={styles.errorHint}>{searchError}</Text>
+            <Text style={styles.errorTitle}>{translate('searchUnavailable')}</Text>
+            <Text style={styles.errorHint}>{translate('searchFailed')}</Text>
             <TouchableOpacity
               style={styles.retryButton}
               onPress={() => performSearch(searchQuery)}
               accessibilityRole="button"
-              accessibilityLabel="Retry search"
+              accessibilityLabel={translate('retrySearch')}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={[styles.retryText, { color: accentColor }]}>
-                Try again
-              </Text>
+              <Text style={[styles.retryText, { color: accentColor }]}>{translate('tryAgain')}</Text>
             </TouchableOpacity>
           </Animated.View>
         )}

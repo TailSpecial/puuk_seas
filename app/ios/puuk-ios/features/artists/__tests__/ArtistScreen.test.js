@@ -99,7 +99,7 @@ describe('ArtistScreen', () => {
     getArtistDetail.mockRejectedValueOnce({ status: 404 });
     await act(async () => { renderer = TestRenderer.create(<ArtistScreen route={mockRoute} navigation={mockNavigation} />); });
     expect(renderer.root.findByProps({ testID: 'not-found-state' })).toBeDefined();
-    act(() => renderer.root.findAllByProps({ accessibilityLabel: 'Назад' }).filter((node) => typeof node.props.onPress === 'function').at(-1).props.onPress());
+    act(() => renderer.root.findAllByProps({ accessibilityLabel: 'Back' }).filter((node) => typeof node.props.onPress === 'function').at(-1).props.onPress());
     expect(mockNavigation.goBack).toHaveBeenCalled();
     expect(getArtistDetail).toHaveBeenCalledTimes(2);
   });
@@ -174,9 +174,9 @@ describe('ArtistScreen', () => {
     });
     expect(artworkNode.props.source).toBe(sampleArtist.artwork_url);
 
-    // Stats rendered with Russian pluralization
+    // Stats rendered with English pluralization
     expect(
-      renderer.root.findAll((n) => n.props.children === '12 треков · 2 альбома')
+      renderer.root.findAll((n) => n.props.children === '12 tracks · 2 albums')
         .length,
     ).toBeGreaterThan(0);
 
@@ -417,10 +417,10 @@ describe('ArtistScreen', () => {
       renderer.root.findAllByProps({ testID: 'no-tracks-state' }).length,
     ).toBeGreaterThan(0);
     expect(
-      renderer.root.findAll((n) => n.props.children === 'Нет треков').length,
+      renderer.root.findAll((n) => n.props.children === 'No tracks').length,
     ).toBeGreaterThan(0);
     expect(
-      renderer.root.findAll((n) => n.props.children === 'Нет популярных треков'),
+      renderer.root.findAll((n) => n.props.children === 'No popular tracks'),
     ).toHaveLength(0);
   });
 
@@ -445,11 +445,11 @@ describe('ArtistScreen', () => {
       renderer.root.findAllByProps({ testID: 'no-popular-tracks-state' }).length,
     ).toBeGreaterThan(0);
     expect(
-      renderer.root.findAll((n) => n.props.children === 'Нет популярных треков')
+      renderer.root.findAll((n) => n.props.children === 'No popular tracks')
         .length,
     ).toBeGreaterThan(0);
     expect(
-      renderer.root.findAll((n) => n.props.children === 'Нет треков'),
+      renderer.root.findAll((n) => n.props.children === 'No tracks'),
     ).toHaveLength(0);
 
     // Не отображает буквальные нулевые просмотры/прослушивания
@@ -457,7 +457,7 @@ describe('ArtistScreen', () => {
       const text = typeof n.props.children === 'string' ? n.props.children : '';
       return (
         text.includes('0 просмотров') ||
-        text.includes('0 прослушиваний') ||
+        text.includes('0 plays') ||
         text.includes('0 воспроизведений') ||
         text.includes('0 plays')
       );
@@ -483,7 +483,7 @@ describe('ArtistScreen', () => {
       renderer.root.findAllByProps({ testID: 'no-albums-state' }).length,
     ).toBeGreaterThan(0);
     expect(
-      renderer.root.findAll((n) => n.props.children === 'Нет альбомов').length,
+      renderer.root.findAll((n) => n.props.children === 'No albums').length,
     ).toBeGreaterThan(0);
   });
 
@@ -514,7 +514,7 @@ describe('ArtistScreen', () => {
 
     // Press retry button
     const retryBtn = renderer.root.findByProps({
-      accessibilityLabel: 'Повторить',
+      accessibilityLabel: 'Retry',
     });
     await act(async () => {
       retryBtn.props.onPress();
@@ -545,7 +545,7 @@ describe('ArtistScreen', () => {
       renderer.root.findAllByProps({ testID: 'not-found-state' }).length,
     ).toBeGreaterThan(0);
     expect(
-      renderer.root.findAll((n) => n.props.children === 'Артист не найден')
+      renderer.root.findAll((n) => n.props.children === 'Artist not found')
         .length,
     ).toBeGreaterThan(0);
 
@@ -595,12 +595,12 @@ describe('ArtistScreen', () => {
       renderer.root.findAllByProps({ testID: 'offline-state' }).length,
     ).toBeGreaterThan(0);
     expect(
-      renderer.root.findAll((n) => n.props.children === 'Сеть недоступна')
+      renderer.root.findAll((n) => n.props.children === 'No internet connection')
         .length,
     ).toBeGreaterThan(0);
 
     const retryBtn = renderer.root.findByProps({
-      accessibilityLabel: 'Повторить',
+      accessibilityLabel: 'Retry',
     });
     await act(async () => {
       retryBtn.props.onPress();
@@ -670,7 +670,7 @@ describe('ArtistScreen', () => {
       const text = typeof n.props.children === 'string' ? n.props.children : '';
       return (
         text.includes('0 просмотров') ||
-        text.includes('0 прослушиваний') ||
+        text.includes('0 plays') ||
         text.includes('0 воспроизведений') ||
         text.includes('0 plays')
       );

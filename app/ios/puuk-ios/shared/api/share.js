@@ -1,10 +1,11 @@
+import { t } from '../storage/settings';
 import { authFetch, ApiError, getAuthSessionGeneration, SERVER_URL } from './api';
 import { parseShareUrl, formatShareUrl, extractEntityShareId } from '../../utils/shareLinks';
 import { boundedMediaOperation } from './media';
 export const SHARE_API_TIMEOUT_MS = 5000;
 export class ShareApiError extends ApiError {
   constructor(code, status = null) {
-    super('Не удалось открыть ссылку', { code, status, type: status === 401 ? 'auth' : status === 404 ? 'notFound' : status === 410 ? 'gone' : code });
+    super(t('shareOpenFailed'), { code, status, type: status === 401 ? 'auth' : status === 404 ? 'notFound' : status === 410 ? 'gone' : code });
     this.name = 'ShareApiError'; this.isGone = status === 410; this.isNotFound = status === 404; this.isForbidden = status === 403;
   }
 }

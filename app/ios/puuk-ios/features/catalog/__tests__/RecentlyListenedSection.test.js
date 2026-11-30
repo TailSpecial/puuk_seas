@@ -89,7 +89,7 @@ describe('RecentlyListenedSection', () => {
     const root = renderer.root;
     const card1 = root.findByProps({ testID: 'recently-listened-card-1' });
     expect(card1.props.accessibilityRole).toBe('button');
-    expect(card1.props.accessibilityLabel).toBe('Воспроизвести Track One, Artist One');
+    expect(card1.props.accessibilityLabel).toBe('Play Track One by Artist One');
 
     const texts = root.findAllByType(Text).map((t) => t.props.children);
     expect(texts).toContain('Track One');
@@ -163,7 +163,7 @@ describe('RecentlyListenedSection', () => {
     const root = renderer.root;
     const badge = root.findByProps({ testID: 'recently-listened-playing-1' });
     expect(badge).toBeTruthy();
-    expect(badge.props.accessibilityLabel).toBe('Воспроизводится');
+    expect(badge.props.accessibilityLabel).toBe('Playing');
   });
 
   test('shows paused badge when track matches currentTrack and isPlaying is false', () => {
@@ -181,6 +181,6 @@ describe('RecentlyListenedSection', () => {
     const root = renderer.root;
     const badge = root.findByProps({ testID: 'recently-listened-paused-1' });
     expect(badge).toBeTruthy();
-    expect(badge.props.accessibilityLabel).toBe('На паузе');
+    expect(badge.props.accessibilityLabel).toBe('Paused');
   });
 });

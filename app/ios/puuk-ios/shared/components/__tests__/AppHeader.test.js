@@ -9,7 +9,7 @@ jest.mock('@expo/vector-icons', () => ({
 }));
 
 jest.mock('../../storage/settings', () => ({
-  getSettings: jest.fn(() => ({ accentColor: '#FFDAB9' })),
+  getSettings: jest.fn(() => ({ accentColor: '#FFDAB9', language: 'ru' })),
   addSettingsListener: jest.fn(() => () => {}),
 }));
 
@@ -56,6 +56,9 @@ describe('AppHeader with SyncHeaderIndicator integration', () => {
     });
 
     const root = renderer.root;
+    expect(root.findAllByType(Text).map((text) => text.props.children)).toEqual(
+      expect.arrayContaining(['puuk', 'поиск', 'медиатека']),
+    );
 
     // Ищем контейнер с правыми кнопками
     const views = root.findAllByType(View);

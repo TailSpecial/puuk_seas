@@ -1,3 +1,5 @@
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
+import { localizedErrorMessage } from '../../shared/localization/errorMessage';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -32,6 +34,8 @@ export default function ArtistArtworkEditScreen({
   navigation,
   currentUser,
 }) {
+  const translate = useTranslation();
+  const language = useLanguage();
   const { artistId, artist } = route?.params || {};
   const effectiveUser = currentUser ?? route?.params?.currentUser;
 
@@ -59,7 +63,7 @@ export default function ArtistArtworkEditScreen({
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             accessibilityRole="button"
-            accessibilityLabel="Назад"
+            accessibilityLabel={translate('back')}
             style={styles.iconButton}
           >
             <Ionicons name="chevron-back" size={26} color="#fff" />
@@ -68,9 +72,7 @@ export default function ArtistArtworkEditScreen({
             style={styles.headerTitle}
             numberOfLines={1}
             ellipsizeMode="tail"
-          >
-            Изображение артиста
-          </Text>
+          >{translate('artistArtwork')}</Text>
           <View style={styles.iconButton} />
         </View>
         <View
@@ -78,17 +80,15 @@ export default function ArtistArtworkEditScreen({
           testID="admin-restricted-view"
         >
           <Ionicons name="lock-closed-outline" size={48} color="#8e8e93" />
-          <Text style={styles.restrictedTitle}>Доступ ограничен</Text>
-          <Text style={styles.restrictedText}>
-            Редактирование изображения доступно только администраторам.
-          </Text>
+          <Text style={styles.restrictedTitle}>{translate('accessRestricted')}</Text>
+          <Text style={styles.restrictedText}>{translate('adminArtworkOnly')}</Text>
           <TouchableOpacity
             style={styles.actionButton}
             onPress={() => navigation.goBack()}
             accessibilityRole="button"
-            accessibilityLabel="Вернуться назад"
+            accessibilityLabel={translate('goBack')}
           >
-            <Text style={styles.actionButtonText}>Вернуться назад</Text>
+            <Text style={styles.actionButtonText}>{translate('goBack')}</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -97,12 +97,12 @@ export default function ArtistArtworkEditScreen({
 
   const validateAsset = (selectedAsset) => {
     if (!selectedAsset) {
-      return 'Файл не выбран';
+      return translate('fileNotSelected');
     }
 
     // Size validation: <= 5 MiB
     if (selectedAsset.fileSize && selectedAsset.fileSize > MAX_FILE_SIZE) {
-      return 'Файл слишком большой. Максимальный размер 5 МБ.';
+      return translate('imageTooLarge');
     }
 
     // Format validation: JPEG, PNG, WebP
@@ -113,10 +113,10 @@ export default function ArtistArtworkEditScreen({
       ?.toLowerCase();
 
     if (mime && !ALLOWED_MIME_TYPES.includes(mime)) {
-      return 'Неподдерживаемый формат файла. Разрешены JPEG, PNG и WebP.';
+      return translate('imageFormatUnsupported');
     }
     if (!mime && ext && !ALLOWED_EXTENSIONS.includes(ext)) {
-      return 'Неподдерживаемый формат файла. Разрешены JPEG, PNG и WebP.';
+      return translate('imageFormatUnsupported');
     }
 
     return null;
@@ -129,9 +129,9 @@ export default function ArtistArtworkEditScreen({
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         const errorText =
-          'Разрешите доступ к медиатеке, чтобы выбрать изображение.';
+          translate('allowPhotoAccess');
         setStatusMessage({ type: 'error', text: errorText });
-        Alert.alert('Нет доступа', errorText);
+        Alert.alert(translate('permissionDenied'), errorText);
         return;
       }
 
@@ -150,16 +150,16 @@ export default function ArtistArtworkEditScreen({
       const validationError = validateAsset(selectedAsset);
       if (validationError) {
         setStatusMessage({ type: 'error', text: validationError });
-        Alert.alert('Ошибка валидации', validationError);
+        Alert.alert(translate('validationError'), validationError);
         return;
       }
 
       setAsset(selectedAsset);
       setStatusMessage(null);
     } catch (err) {
-      const msg = err?.message || 'Не удалось выбрать изображение';
+      const msg = localizedErrorMessage(err?.message, translate('chooseImageFailed'), language);
       setStatusMessage({ type: 'error', text: msg });
-      Alert.alert('Ошибка', msg);
+      Alert.alert(translate('error'), msg);
     }
   };
 
@@ -170,7 +170,7 @@ export default function ArtistArtworkEditScreen({
     const validationError = validateAsset(asset);
     if (validationError) {
       setStatusMessage({ type: 'error', text: validationError });
-      Alert.alert('Ошибка валидации', validationError);
+      Alert.alert(translate('validationError'), validationError);
       return;
     }
 
@@ -192,7 +192,7 @@ export default function ArtistArtworkEditScreen({
       setAsset(null);
       setStatusMessage({
         type: 'success',
-        text: 'Изображение успешно обновлено',
+        text: translate('artworkUpdated'),
       });
 
       if (typeof route?.params?.onArtworkUpdated === 'function') {
@@ -204,18 +204,18 @@ export default function ArtistArtworkEditScreen({
 
       navigation.goBack();
     } catch (error) {
-      let msg = error?.message || 'Не удалось сохранить изображение';
+      let msg = localizedErrorMessage(error?.message, translate('saveArtworkFailed'), language);
       if (error?.status === 413) {
-        msg = 'Файл слишком большой. Максимальный размер 5 МБ.';
+        msg = translate('imageTooLarge');
       } else if (error?.status === 415) {
-        msg = 'Неподдерживаемый формат файла. Разрешены JPEG, PNG и WebP.';
+        msg = translate('imageFormatUnsupported');
       } else if (error?.status === 403) {
-        msg = 'Недостаточно прав. Требуются права администратора.';
+        msg = translate('adminAccessRequired');
       } else if (error?.status === 404) {
-        msg = 'Артист не найден.';
+        msg = translate('artistNotFoundMessage');
       }
       setStatusMessage({ type: 'error', text: msg });
-      Alert.alert('Не удалось сохранить', msg);
+      Alert.alert(translate('saveFailed'), msg);
     } finally {
       setIsSaving(false);
     }
@@ -224,12 +224,12 @@ export default function ArtistArtworkEditScreen({
   const remove = () => {
     if (isSaving || isDeleting) return;
     Alert.alert(
-      'Удалить изображение?',
-      'Будет отображаться стандартный плейсхолдер.',
+      translate('removeImagePrompt'),
+      translate('defaultArtworkHint'),
       [
-        { text: 'Отмена', style: 'cancel' },
+        { text: translate('cancel'), style: 'cancel' },
         {
-          text: 'Удалить',
+          text: translate('remove'),
           style: 'destructive',
           onPress: async () => {
             setIsDeleting(true);
@@ -242,7 +242,7 @@ export default function ArtistArtworkEditScreen({
               setAsset(null);
               setStatusMessage({
                 type: 'success',
-                text: 'Изображение удалено',
+                text: translate('imageRemoved'),
               });
 
               if (typeof route?.params?.onArtworkUpdated === 'function') {
@@ -254,14 +254,14 @@ export default function ArtistArtworkEditScreen({
 
               navigation.goBack();
             } catch (error) {
-              let msg = error?.message || 'Не удалось удалить изображение';
+              let msg = localizedErrorMessage(error?.message, translate('removeArtworkFailed'), language);
               if (error?.status === 403) {
-                msg = 'Недостаточно прав. Требуются права администратора.';
+                msg = translate('adminAccessRequired');
               } else if (error?.status === 404) {
-                msg = 'Артист не найден.';
+                msg = translate('artistNotFoundMessage');
               }
               setStatusMessage({ type: 'error', text: msg });
-              Alert.alert('Не удалось удалить', msg);
+              Alert.alert(translate('removeFailed'), msg);
             } finally {
               setIsDeleting(false);
             }
@@ -280,13 +280,13 @@ export default function ArtistArtworkEditScreen({
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           accessibilityRole="button"
-          accessibilityLabel="Назад"
+          accessibilityLabel={translate('back')}
           style={styles.iconButton}
         >
           <Ionicons name="chevron-back" size={26} color="#fff" />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
-          {artist?.name ? `Изображение: ${artist.name}` : 'Изображение артиста'}
+          {artist?.name ? translate('artworkFor', { name: artist.name }) : translate('artistArtwork')}
         </Text>
         <View style={styles.iconButton} />
       </View>
@@ -308,14 +308,14 @@ export default function ArtistArtworkEditScreen({
               source={{ uri: asset.uri }}
               style={styles.preview}
               testID="preview-local-image"
-              accessibilityLabel="Выбранное изображение"
+              accessibilityLabel={translate('selectedImage')}
             />
           ) : currentArtworkUrl ? (
             <CoverImage
               source={currentArtworkUrl}
               style={styles.preview}
               testID="preview-server-artwork"
-              accessibilityLabel="Текущее изображение артиста"
+              accessibilityLabel={translate('currentArtistArtwork')}
             />
           ) : (
             <View style={styles.placeholder} testID="preview-placeholder">
@@ -325,9 +325,7 @@ export default function ArtistArtworkEditScreen({
         </View>
 
         {asset ? (
-          <Text style={styles.selectedBadge} numberOfLines={1}>
-            Выбрано новое изображение
-          </Text>
+          <Text style={styles.selectedBadge} numberOfLines={1}>{translate('newImageSelected')}</Text>
         ) : null}
 
         {statusMessage ? (
@@ -371,13 +369,13 @@ export default function ArtistArtworkEditScreen({
           disabled={busy}
           accessibilityRole="button"
           accessibilityLabel={
-            asset ? 'Выбрать другое фото' : 'Выбрать изображение'
+            asset ? translate('chooseAnotherPhoto') : translate('chooseImage')
           }
           testID="pick-image-button"
         >
           <Ionicons name="image-outline" size={20} color="#fff" />
           <Text style={styles.actionText}>
-            {asset ? 'Выбрать другое фото' : 'Выбрать изображение'}
+            {asset ? translate('chooseAnotherPhoto') : translate('chooseImage')}
           </Text>
         </TouchableOpacity>
 
@@ -387,13 +385,13 @@ export default function ArtistArtworkEditScreen({
             onPress={remove}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Удалить изображение"
+            accessibilityLabel={translate('removeImage')}
             testID="remove-artwork-button"
           >
             {isDeleting ? (
               <ActivityIndicator color="#ff453a" size="small" />
             ) : (
-              <Text style={styles.removeText}>Удалить изображение</Text>
+              <Text style={styles.removeText}>{translate('removeImage')}</Text>
             )}
           </TouchableOpacity>
         ) : null}
@@ -404,16 +402,16 @@ export default function ArtistArtworkEditScreen({
             onPress={save}
             disabled={!asset || busy}
             accessibilityRole="button"
-            accessibilityLabel="Сохранить"
+            accessibilityLabel={translate('save')}
             testID="save-artwork-button"
           >
             {isSaving ? (
               <View style={styles.savingRow}>
                 <ActivityIndicator color="#111" size="small" />
-                <Text style={styles.saveText}>Сохранение...</Text>
+                <Text style={styles.saveText}>{translate('savingImage')}</Text>
               </View>
             ) : (
-              <Text style={styles.saveText}>Сохранить</Text>
+              <Text style={styles.saveText}>{translate('save')}</Text>
             )}
           </TouchableOpacity>
         </View>

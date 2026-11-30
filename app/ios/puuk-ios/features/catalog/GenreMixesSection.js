@@ -1,3 +1,5 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
+import { formatMixTitle } from '../../shared/localization/formatMixTitle';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -26,28 +28,12 @@ import {
 import { getCachedCatalog, setCachedCatalog } from '../../shared/api/apiCache';
 import { syncStateManager } from '../../shared/sync/syncState';
 
+export { formatMixTitle };
+
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 // Memory cache across component remounts / tab switches
 let memoryCachedSections = null;
-
-/**
- * Formats genre mix title (e.g. "Rock Mix" or section title).
- */
-export function formatMixTitle(section) {
-  if (!section) return 'Mix';
-  if (
-    section.genre &&
-    typeof section.genre === 'string' &&
-    section.genre.trim()
-  ) {
-    const trimmed = section.genre.trim();
-    // Capitalize first letter if needed
-    const genreName = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-    return `${genreName} Mix`;
-  }
-  return section.title || 'Mix';
-}
 
 /**
  * Single card for a personalized genre mix.
@@ -60,9 +46,11 @@ export const GenreMixCard = React.memo(function GenreMixCard({
   onPress,
   onPlayPress,
 }) {
-  const title = formatMixTitle(section);
+  const translate = useTranslation();
+  const title = formatMixTitle(section, translate);
   const coverArt = section.tracks?.[0]?.coverArt;
   const trackCount = section.tracks?.length || 0;
+  const trackCountLabel = translate('trackCount', { count: trackCount });
 
   const handleCardPress = useCallback(() => {
     if (hapticsEnabled) {
@@ -95,12 +83,12 @@ export const GenreMixCard = React.memo(function GenreMixCard({
       onPress={handleCardPress}
       preview={{
         title,
-        subtitle: 'made for you',
-        detail: `${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}`,
+        subtitle: translate('madeForYou'),
+        detail: trackCountLabel,
         symbol: 'music.note.list',
       }}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, made for you, ${trackCount} tracks`}
+      accessibilityLabel={`${title}, ${translate('madeForYou')}, ${trackCountLabel}`}
       testID={`genre-mix-card-${section.id || index}`}
     >
       <View style={styles.coverWrapper}>
@@ -134,7 +122,7 @@ export const GenreMixCard = React.memo(function GenreMixCard({
           activeOpacity={0.8}
           onPress={handlePlay}
           accessibilityRole="button"
-          accessibilityLabel={`Play ${title}`}
+          accessibilityLabel={translate('playNamed', { title })}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           testID={`genre-mix-play-${section.id || index}`}
         >
@@ -151,7 +139,7 @@ export const GenreMixCard = React.memo(function GenreMixCard({
         {title}
       </Text>
       <Text style={styles.cardSubtitle} numberOfLines={1}>
-        made for you
+        {translate('madeForYou')}
       </Text>
     </EntityPreviewMenu>
   );
@@ -192,6 +180,8 @@ export default function GenreMixesSection({
       setSections(propSections);
     }
   }, [propSections]);
+
+  const translate = useTranslation();
 
   const loadRecommendations = useCallback(
     async (isForced = false) => {
@@ -260,10 +250,10 @@ export default function GenreMixesSection({
           status: e?.status,
           isServer: e?.status >= 500,
           isNetwork: isNetworkError(e),
-          message:
+          messageKey:
             e?.status >= 500
-              ? 'Сервер временно недоступен'
-              : 'Ошибка загрузки миксов',
+              ? 'serverTemporarilyUnavailable'
+              : 'mixesLoadFailed',
         });
       }
     },
@@ -293,13 +283,13 @@ export default function GenreMixesSection({
 
   const handleOpenMix = useCallback(
     (section) => {
-      const mixTitle = formatMixTitle(section);
+      const mixTitle = formatMixTitle(section, translate);
       if (navigation && typeof navigation.navigate === 'function') {
         navigation.navigate('Playlist', {
           playlistId: section.id,
           playlistName: mixTitle,
           tracks: section.tracks,
-          subtitle: 'made for you',
+          genreMix: { genre: section.genre, title: section.title },
           coverArt: section.tracks?.[0]?.coverArt,
           isReadOnly: true,
         });
@@ -307,7 +297,7 @@ export default function GenreMixesSection({
         onPlayTrackList(section.tracks, 0);
       }
     },
-    [navigation, onPlayTrackList],
+    [navigation, onPlayTrackList, translate],
   );
 
   const handlePlayMix = useCallback(
@@ -330,8 +320,8 @@ export default function GenreMixesSection({
     <View style={styles.container} testID="genre-mixes-section">
       <View style={styles.sectionHeader}>
         <View style={styles.headerTitleCol}>
-          <Text style={styles.sectionTitle}>Genre Mixes</Text>
-          <Text style={styles.sectionSubtitle}>made for you</Text>
+          <Text style={styles.sectionTitle}>{translate('genreMixes')}</Text>
+          <Text style={styles.sectionSubtitle}>{translate('madeForYou')}</Text>
         </View>
       </View>
 

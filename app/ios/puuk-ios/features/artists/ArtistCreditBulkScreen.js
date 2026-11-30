@@ -1,3 +1,5 @@
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
+import { localizedErrorMessage } from '../../shared/localization/errorMessage';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,14 +16,15 @@ import {
   previewArtistReplacement,
 } from '../../shared/api/artistCredits';
 
-const names = (credits) =>
-  (credits || []).map((credit) => credit.name).join(', ') || 'Нет исполнителей';
-
 export default function ArtistCreditBulkScreen({
   route,
   navigation,
   currentUser,
 }) {
+  const translate = useTranslation();
+  const language = useLanguage();
+  const names = (credits) =>
+    (credits || []).map((credit) => credit.name).join(', ') || translate('noArtists');
   const { artistId, artistName } = route.params;
   const isAdmin = (currentUser ?? route.params.currentUser)?.role === 'admin';
   const [scope, setScope] = useState('tracks');
@@ -64,8 +67,8 @@ export default function ArtistCreditBulkScreen({
     } catch (e) {
       setError(
         e.status === 403
-          ? 'Недостаточно прав для исправления.'
-          : e.message || 'Не удалось подготовить предварительный просмотр.',
+          ? translate('creditEditForbidden')
+          : localizedErrorMessage(e?.message, translate('creditPreviewFailed'), language),
       );
     } finally {
       setBusy(false);
@@ -81,14 +84,13 @@ export default function ArtistCreditBulkScreen({
       if (e.status === 409) {
         setPreview(null);
         setError(
-          'Состав или список записей изменился. Подготовьте предварительный просмотр снова.',
+          translate('creditPreviewStale'),
         );
       } else
         setError(
           e.status === 403
-            ? 'Недостаточно прав для исправления.'
-            : e.message ||
-                'Не удалось применить исправление. Повторите попытку.',
+            ? translate('creditEditForbidden')
+            : localizedErrorMessage(e?.message, translate('creditApplyFailed'), language),
         );
     } finally {
       setBusy(false);
@@ -97,52 +99,47 @@ export default function ArtistCreditBulkScreen({
   if (!isAdmin)
     return (
       <SafeAreaView style={styles.container}>
-        <Text style={styles.error} accessibilityRole="alert">
-          Недостаточно прав для исправления.
-        </Text>
-        <Button title="Назад" onPress={() => navigation.goBack()} />
+        <Text style={styles.error} accessibilityRole="alert">{translate('creditEditForbidden')}</Text>
+        <Button title={translate('back')} onPress={() => navigation.goBack()} />
       </SafeAreaView>
     );
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Button
-          title="Назад"
+          title={translate('back')}
           onPress={() => navigation.goBack()}
           disabled={busy}
         />
-        <Text style={styles.heading}>Исправить исполнителя</Text>
+        <Text style={styles.heading}>{translate('correctArtist')}</Text>
         <Text style={styles.text}>
-          Заменить точное совпадение: {artistName}
+          {translate('creditReplaceExact', { name: artistName })}
         </Text>
-        <Text style={styles.muted}>
-          Выберите отдельно треки или альбомы. Другие исполнители сохранятся.
-        </Text>
+        <Text style={styles.muted}>{translate('creditScopeHint')}</Text>
         <View style={styles.row}>
           <Button
-            title="Треки"
+            title={translate('tracks')}
             onPress={() => changeScope('tracks')}
             selected={scope === 'tracks'}
             disabled={busy}
           />
           <Button
-            title="Альбомы"
+            title={translate('albums')}
             onPress={() => changeScope('albums')}
             selected={scope === 'albums'}
             disabled={busy}
           />
         </View>
         <Text style={styles.text}>
-          Новый состав:{' '}
-          {draftArtists.length ? names(draftArtists) : 'удалить совпадение'}
+          {translate('newCredits', { artists: draftArtists.length ? names(draftArtists) : translate('removeCreditMatch') })}
         </Text>
         <Button
-          title="Изменить состав"
+          title={translate('editCredits')}
           onPress={() => setEditorOpen(true)}
           disabled={busy}
         />
         <Button
-          title="Предварительный просмотр"
+          title={translate('preview')}
           onPress={previewChanges}
           disabled={busy}
         />
@@ -151,13 +148,12 @@ export default function ArtistCreditBulkScreen({
             {error}
           </Text>
         )}
-        {busy && <ActivityIndicator accessibilityLabel="Загрузка" />}
+        {busy && <ActivityIndicator accessibilityLabel={translate('loading')} />}
         {preview && !result && (
           <View testID="bulk-preview">
-            <Text style={styles.heading}>Предварительный просмотр</Text>
+            <Text style={styles.heading}>{translate('preview')}</Text>
             <Text style={styles.text}>
-              Найдено: {preview.matched_count} · Изменится:{' '}
-              {preview.changed_count}
+              {translate('creditPreviewCounts', { matched: preview.matched_count, changed: preview.changed_count })}
             </Text>
             {preview.entries.map((entry) => (
               <View
@@ -165,15 +161,15 @@ export default function ArtistCreditBulkScreen({
                 style={styles.entry}
               >
                 <Text style={styles.muted}>
-                  {entry.entity_type === 'track' ? 'Трек' : 'Альбом'}:{' '}
+                  {entry.entity_type === 'track' ? translate('track') : translate('album')}:{' '}
                   {entry.entity_id}
                 </Text>
-                <Text style={styles.text}>Было: {names(entry.before)}</Text>
-                <Text style={styles.text}>Станет: {names(entry.after)}</Text>
+                <Text style={styles.text}>{translate('previousCredits', { artists: names(entry.before) })}</Text>
+                <Text style={styles.text}>{translate('updatedCredits', { artists: names(entry.after) })}</Text>
               </View>
             ))}
             <Button
-              title="Применить исправление"
+              title={translate('applyCreditCorrection')}
               onPress={applyChanges}
               disabled={busy}
             />
@@ -182,11 +178,9 @@ export default function ArtistCreditBulkScreen({
         {result && (
           <View testID="bulk-result">
             <Text style={styles.text}>
-              Исправление применено. Изменено: {result.changed_count}
+              {translate('creditCorrectionDone', { count: result.changed_count })}
             </Text>
-            <Text style={styles.muted}>
-              Профиль может исчезнуть, если у него больше нет связанных записей.
-            </Text>
+            <Text style={styles.muted}>{translate('artistOrphanedHint')}</Text>
           </View>
         )}
       </ScrollView>

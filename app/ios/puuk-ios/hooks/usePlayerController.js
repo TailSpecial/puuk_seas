@@ -1,3 +1,4 @@
+import { useTranslation } from '../shared/localization/useLanguage';
 import { saveRatingWithFeedback, showRatingError } from '../features/downloads/ratingFeedback';
 import { nativeEQ } from '../features/equalizer/equalizer';
 import { normalizeStreamUrl } from '../utils/streamUrl';
@@ -197,6 +198,7 @@ function mergeUniqueQueue(existing, incoming, maxBuffer = MAX_QUEUE_BUFFER) {
 }
 
 export default function usePlayerController({ setTracks }) {
+  const translate = useTranslation();
   const ratingOverlayRef = useRef(new Map());
   const favoriteIdsRef = useRef(null);
   const serverDislikeIdsRef = useRef(new Set());
@@ -368,7 +370,7 @@ export default function usePlayerController({ setTracks }) {
   }, []);
 
   const editQueue = useCallback(
-    (next, message) => {
+    (next, messageKey) => {
       const before = queueRef.current;
       const cycle = cycleTracksRef.current;
       invalidateQueueRequest();
@@ -381,14 +383,14 @@ export default function usePlayerController({ setTracks }) {
           upcoming.has(track) ||
           !previous.has(track),
       );
-      if (message) {
+      if (messageKey) {
         const undo = {
           before,
           after: next,
           cycle,
           removedIds: new Set(removedQueueIdsRef.current),
           current: currentTrackRef.current,
-          message,
+          messageKey,
         };
         undoRef.current = undo;
         setQueueUndo(undo);
@@ -433,7 +435,7 @@ export default function usePlayerController({ setTracks }) {
       const removed = queueRef.current.find((track) => queueKey(track) === key);
       const next = queueRef.current.filter((track) => queueKey(track) !== key);
       if (next.length !== queueRef.current.length)
-        editQueue(next, 'Трек убран');
+        editQueue(next, 'queueTrackRemoved');
       if (removed) removedQueueIdsRef.current.add(String(getTrackId(removed)));
     },
     [editQueue],
@@ -442,7 +444,7 @@ export default function usePlayerController({ setTracks }) {
   const clearQueue = useCallback(() => {
     if (queueRef.current.length) {
       const removed = queueRef.current;
-      editQueue([], 'Очередь очищена');
+      editQueue([], 'queueCleared');
       for (const track of removed)
         removedQueueIdsRef.current.add(String(getTrackId(track)));
       cycleTracksRef.current = currentTrackRef.current
@@ -2062,6 +2064,13 @@ export default function usePlayerController({ setTracks }) {
     return () => subscription?.remove?.();
   }, [player]);
 
+  useEffect(() => {
+    player?.setFavoriteTitles?.(
+      translate('addToFavorites'),
+      translate('removeFromFavorites'),
+    );
+  }, [player, translate]);
+
   const favoriteSelectionId = currentRequestIdRef.current || '';
   useEffect(() => {
     player?.setFavoriteState?.(
@@ -2249,7 +2258,7 @@ export default function usePlayerController({ setTracks }) {
     repeatMode,
     shuffleEnabled,
     autoplayEnabled,
-    undoMessage: queueUndo?.message,
+    undoMessage: queueUndo?.messageKey ? translate(queueUndo.messageKey) : undefined,
     remove: removeQueueTrack,
     move: moveQueueTrack,
     clear: clearQueue,
@@ -2258,7 +2267,7 @@ export default function usePlayerController({ setTracks }) {
     toggleShuffle,
     cycleRepeatMode,
     toggleAutoplay,
-  }), [repeatMode, shuffleEnabled, autoplayEnabled, queueUndo?.message,
+  }), [repeatMode, shuffleEnabled, autoplayEnabled, queueUndo?.messageKey, translate,
     removeQueueTrack, moveQueueTrack, clearQueue, undoQueueEdit, enqueueTrack,
     toggleShuffle, cycleRepeatMode, toggleAutoplay]);
 
