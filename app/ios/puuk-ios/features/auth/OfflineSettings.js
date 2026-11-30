@@ -57,7 +57,7 @@ function StorageUsage({ budget, ru, accent }) {
   return (
     <View style={[styles.groupCard, styles.storageSummary]}>
       <Text style={styles.profileUsername}>
-        {formatBytes(budget.usedBytes)} / {formatBytes(budget.limitBytes)}
+        {formatBytes(budget.usedBytes, ru)} / {formatBytes(budget.limitBytes, ru)}
       </Text>
       <View style={styles.storageBar}>
         {parts.map(([label, bytes, color]) =>
@@ -76,7 +76,7 @@ function StorageUsage({ budget, ru, accent }) {
         <View key={label} style={styles.legendRow}>
           <View style={[styles.legendDot, { backgroundColor: color }]} />
           <Text style={styles.rowLabel}>{label}</Text>
-          <Text style={styles.rowValue}>{formatBytes(bytes)}</Text>
+          <Text style={styles.rowValue}>{formatBytes(bytes, ru)}</Text>
         </View>
       ))}
     </View>
@@ -146,7 +146,7 @@ export default function OfflineSettings({ settings, lang, accent, visible }) {
           accessibilityRole="button"
           accessibilityLabel={tr('Storage limit', 'Лимит памяти')}
           accessibilityValue={{
-            text: formatBytes(settings.offlineBudgetBytes),
+            text: formatBytes(settings.offlineBudgetBytes, ru),
           }}
           style={styles.rowItem}
           onPress={() =>
@@ -155,7 +155,7 @@ export default function OfflineSettings({ settings, lang, accent, visible }) {
               [1, 2, 5, 10, 20],
               settings.offlineBudgetBytes / 1024 ** 3,
               setOfflineStorageLimit,
-              'GiB',
+              tr('GiB', 'ГиБ'),
               1024 ** 3,
             )
           }
@@ -164,7 +164,7 @@ export default function OfflineSettings({ settings, lang, accent, visible }) {
             {tr('Storage limit', 'Лимит памяти')}
           </Text>
           <Text style={styles.rowValue}>
-            {formatBytes(settings.offlineBudgetBytes)}
+            {formatBytes(settings.offlineBudgetBytes, ru)}
           </Text>
         </TouchableOpacity>
         <View style={styles.rowDivider} />

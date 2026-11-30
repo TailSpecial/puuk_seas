@@ -1,3 +1,4 @@
+import { useTranslation } from '../shared/localization/useLanguage';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, StyleSheet, DeviceEventEmitter, Platform } from 'react-native';
 import {
@@ -53,6 +54,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   syncStatus,
   onRetry,
 }) {
+  const translate = useTranslation();
   const isFocused = useIsFocused();
   const [activeTab, setActiveTab] = useState('Home');
   const [accentColor, setAccentColor] = useState(
@@ -344,7 +346,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
             focus: () => setActiveTab('Home'),
           }}
           options={{
-            tabBarLabel: 'Home',
+            tabBarLabel: translate('home'),
             tabBarIcon: ({ focused, color }) => (
               <SymbolView
                 name={focused ? 'house.fill' : 'house'}
@@ -370,7 +372,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
             focus: () => setActiveTab('Search'),
           }}
           options={{
-            tabBarLabel: 'Search',
+            tabBarLabel: translate('search'),
             tabBarIcon: ({ focused, color }) => (
               <SymbolView
                 name="magnifyingglass"
@@ -397,7 +399,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
             focus: () => setActiveTab('Library'),
           }}
           options={{
-            tabBarLabel: 'Library',
+            tabBarLabel: translate('library'),
             tabBarIcon: ({ focused, color }) => (
               <SymbolView
                 name={focused ? 'square.stack.fill' : 'square.stack'}

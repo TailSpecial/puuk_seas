@@ -1,3 +1,4 @@
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -20,14 +21,15 @@ export default function AppAuthGate({
   onLogout,
   accentColor = '#FA243C',
 }) {
+  const translate = useTranslation();
   if (restoreError && !currentUser) {
     const isServer = restoreError.isServer;
     const title = isServer
-      ? 'Сервер временно недоступен'
-      : 'Не удалось загрузить профиль';
+      ? translate('serverTemporarilyUnavailable')
+      : translate('profileLoadFailed');
     const subtitle = isServer
-      ? 'Не удалось связаться с сервером Puuk (5xx). Повторите попытку позже.'
-      : 'Проверьте подключение к интернету и повторите попытку.';
+      ? translate('authServerUnavailable')
+      : translate('checkInternetRetryMessage');
 
     return (
       <View style={styles.errorContainer}>
@@ -49,7 +51,7 @@ export default function AppAuthGate({
               onPress={onRetryRestore}
               activeOpacity={0.8}
             >
-              <Text style={styles.retryButtonText}>Повторить</Text>
+              <Text style={styles.retryButtonText}>{translate('retry')}</Text>
             </TouchableOpacity>
           )}
 
@@ -59,7 +61,7 @@ export default function AppAuthGate({
               onPress={onLogout}
               activeOpacity={0.7}
             >
-              <Text style={styles.logoutButtonText}>Войти заново</Text>
+              <Text style={styles.logoutButtonText}>{translate('signInAgain')}</Text>
             </TouchableOpacity>
           )}
         </View>

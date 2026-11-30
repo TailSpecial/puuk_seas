@@ -39,7 +39,7 @@ export function SettingsPage({
         <TouchableOpacity
           style={styles.backButton}
           accessibilityRole="button"
-          accessibilityLabel={lang === 'ru' ? 'Назад' : 'Back'}
+          accessibilityLabel={t('back', lang)}
           onPress={() => navigation.goBack()}
         >
           <Ionicons name="chevron-back" size={25} color="#fff" />
@@ -73,7 +73,7 @@ export function ServerRow({ lang }) {
         [
           { text: t('cancel', lang), style: 'cancel' },
           {
-            text: 'OK',
+            text: t('ok', lang),
             onPress: async (url) => {
               if (!url || !url.trim()) return;
               let formatted = url.trim();
@@ -117,7 +117,11 @@ export function LanguageRow({ lang }) {
   const handleChangeLanguage = () => {
     ActionSheetIOS.showActionSheetWithOptions(
       {
-        options: [t('cancel', lang), 'English 🇬🇧', 'Русский 🇷🇺'],
+        options: [
+          t('cancel', lang),
+          lang === 'ru' ? 'Английский 🇬🇧' : 'English 🇬🇧',
+          lang === 'ru' ? 'Русский 🇷🇺' : 'Russian 🇷🇺',
+        ],
         cancelButtonIndex: 0,
         title: t('language', lang),
       },
@@ -139,7 +143,7 @@ export function LanguageRow({ lang }) {
       </View>
       <Text style={styles.rowLabel}>{t('language', lang)}</Text>
       <Text style={styles.rowValue}>
-        {lang === 'ru' ? 'Русский' : 'English'}
+        {t('languageName', lang)}
       </Text>
       <Ionicons name="chevron-forward" size={16} color="#636366" />
     </TouchableOpacity>

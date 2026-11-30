@@ -7,11 +7,24 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
+    "locales": {
+      "en": {
+        "ios": {
+          "NSPhotoLibraryUsageDescription": "Puuk uses your photo library so you can choose artwork for tracks, albums and artists."
+        }
+      },
+      "ru": {
+        "ios": {
+          "NSPhotoLibraryUsageDescription": "Puuk использует медиатеку, чтобы вы могли выбирать обложки треков, альбомов и исполнителей."
+        }
+      }
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.fishtries.puuk",
       "buildNumber": "1",
       "infoPlist": {
+        "CFBundleLocalizations": ["en", "ru"],
         "UIBackgroundModes": [
           "audio"
         ],
@@ -19,7 +32,7 @@
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
-        "NSPhotoLibraryUsageDescription": "Puuk requires access to your photos to set custom playlist and track artwork."
+        "NSPhotoLibraryUsageDescription": "Puuk uses your photo library so you can choose artwork for tracks, albums and artists."
       }
     },
     "android": {
@@ -52,7 +65,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Puuk requires access to your photos to set custom playlist and track artwork."
+          "photosPermission": "Puuk uses your photo library so you can choose artwork for tracks, albums and artists."
         }
       ]
     ],

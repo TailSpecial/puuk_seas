@@ -1,3 +1,5 @@
+import { localizedErrorMessage } from '../../shared/localization/errorMessage';
+import { useTranslation } from '../../shared/localization/useLanguage';
 import React, { useState } from 'react';
 import {
   View,
@@ -23,6 +25,7 @@ export default function AccountScreen({
   currentUser,
   onLoginSuccess,
 }) {
+  const translate = useTranslation();
   const { language: lang, accentColor: accent } = usePageSettings();
   const [tab, setTab] = useState('otp'); // 'otp' | 'password'
   const [code, setCode] = useState('');
@@ -56,12 +59,11 @@ export default function AccountScreen({
       if (onLoginSuccess) onLoginSuccess(user);
       navigation?.goBack();
     } catch (e) {
-      setErrorMessage(
-        e.message ||
-          (lang === 'ru'
-            ? 'Ошибка входа по коду'
-            : 'Failed to sign in with code'),
-      );
+      setErrorMessage(localizedErrorMessage(
+        e?.message,
+        lang === 'ru' ? 'Не удалось войти по коду' : 'Failed to sign in with code',
+        lang,
+      ));
     } finally {
       setIsLoading(false);
     }
@@ -84,12 +86,11 @@ export default function AccountScreen({
       if (onLoginSuccess) onLoginSuccess(user);
       navigation?.goBack();
     } catch (e) {
-      setErrorMessage(
-        e.message ||
-          (lang === 'ru'
-            ? 'Неверный логин или пароль'
-            : 'Invalid username or password'),
-      );
+      setErrorMessage(localizedErrorMessage(
+        e?.message,
+        lang === 'ru' ? 'Не удалось войти. Проверьте имя пользователя и пароль.' : 'Invalid username or password',
+        lang,
+      ));
     } finally {
       setIsLoading(false);
     }
@@ -160,9 +161,7 @@ export default function AccountScreen({
                   styles.segmentText,
                   tab === 'otp' && styles.segmentTextActive,
                 ]}
-              >
-                Telegram OTP
-              </Text>
+              >{translate('telegramCode')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -202,8 +201,8 @@ export default function AccountScreen({
             <View style={styles.tabBody}>
               <Text style={styles.hintText}>
                 {lang === 'ru'
-                  ? 'Нажмите "🔑 Login Code" в Telegram-боте Puuk, чтобы получить 6-значный код.'
-                  : 'Press "🔑 Login Code" in Puuk Telegram bot to receive a 6-digit code.'}
+                  ? 'Отправьте команду /code боту Puuk в Telegram, чтобы получить 6-значный код.'
+                  : 'Send /code to the Puuk Telegram bot to receive a 6-digit code.'}
               </Text>
               <TextInput
                 style={styles.input}

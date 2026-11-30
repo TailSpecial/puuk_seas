@@ -2,6 +2,7 @@ import { DEFAULT_OFFLINE_BUDGET_BYTES, DEFAULT_WAVE_RESERVE_MINUTES, normalizeOf
 import * as SecureStore from 'expo-secure-store';
 import { DeviceEventEmitter } from 'react-native';
 import { DEFAULT_SERVER_URL } from '../api/api';
+import { TRANSLATIONS, translateMessage } from '../localization/translations';
 import { normalizeTrack } from '../domain/trackAdapter';
 
 const SETTINGS_KEY = 'puuk_app_settings';
@@ -19,111 +20,15 @@ export const DEFAULT_SETTINGS = {
   serverUrl: DEFAULT_SERVER_URL,
 };
 
+const normalizeLanguage = (language) => language === 'ru' ? 'ru' : DEFAULT_SETTINGS.language;
+
 let cachedSettings = { ...DEFAULT_SETTINGS };
 
-export const TRANSLATIONS = {
-  en: {
-    equalizer: 'Equalizer',
-    settingsTitle: 'Settings',
-    offlineTitle: 'Offline storage',
-    customColor: 'Custom color',
-    // Header & Profile
-    profileTitle: 'Profile & Settings',
-    profileSignIn: 'Sign In to Puuk',
-    signInPrompt: 'Sign in to sync your favorites and playlists',
-    roleAdmin: 'Administrator',
-    roleUser: 'User',
-    syncedTelegram: 'Synced via Telegram',
-    logOut: 'Log Out',
-    logOutConfirmTitle: 'Log Out',
-    logOutConfirmMsg: 'Are you sure you want to log out of your account?',
-    cancel: 'Cancel',
+export { TRANSLATIONS };
 
-    // Sections
-    sectionInterface: 'Interface & Language',
-    sectionAudio: 'Audio & Playback',
-    sectionNetwork: 'Network & Storage',
-    sectionAccount: 'Account',
-
-    // Interface
-    language: 'Language',
-    languageName: 'English',
-    accentColor: 'Accent Color',
-    
-    // Audio
-    audioQuality: 'Audio Quality',
-    qualityHigh: 'High (320 kbps)',
-    qualityMedium: 'Standard (256 kbps)',
-    qualityLow: 'Data Saver (128 kbps)',
-    haptics: 'Haptic Feedback',
-    soundCheck: 'Sound Check',
-    crossfade: 'Crossfade',
-
-    // Network & Storage
-    serverUrl: 'Server URL',
-    serverUrlPrompt: 'Enter Puuk server URL (e.g. http://192.168.1.117:8000)',
-    clearCache: 'Clear Cache',
-    cacheCleared: 'Cache has been cleared.',
-    clearCacheConfirm: 'Are you sure you want to clear cached covers and temp data?',
-    clear: 'Clear',
-
-    // Version
-    version: 'Puuk for iOS • v1.0.0',
-  },
-  ru: {
-    equalizer: 'Эквалайзер',
-    settingsTitle: 'Настройки',
-    offlineTitle: 'Офлайн-хранилище',
-    customColor: 'Свой цвет',
-    // Header & Profile
-    profileTitle: 'Профиль и настройки',
-    profileSignIn: 'Войти в Puuk',
-    signInPrompt: 'Войдите для синхронизации избранного и плейлистов',
-    roleAdmin: 'Администратор',
-    roleUser: 'Пользователь',
-    syncedTelegram: 'Синхронизировано с Telegram',
-    logOut: 'Выйти из аккаунта',
-    logOutConfirmTitle: 'Выход',
-    logOutConfirmMsg: 'Вы уверены, что хотите выйти из аккаунта?',
-    cancel: 'Отмена',
-
-    // Sections
-    sectionInterface: 'Интерфейс и Язык',
-    sectionAudio: 'Воспроизведение и звук',
-    sectionNetwork: 'Сеть и Память',
-    sectionAccount: 'Аккаунт',
-
-    // Interface
-    language: 'Язык приложения',
-    languageName: 'Русский',
-    accentColor: 'Акцентный цвет',
-
-    // Audio
-    audioQuality: 'Качество звука',
-    qualityHigh: 'Высокое (320 кбит/с)',
-    qualityMedium: 'Стандарт (256 кбит/с)',
-    qualityLow: 'Экономия (128 кбит/с)',
-    haptics: 'Тактильная отдача',
-    soundCheck: 'Выравнивание громкости',
-    crossfade: 'Плавный переход',
-
-    // Network & Storage
-    serverUrl: 'Адрес сервера',
-    serverUrlPrompt: 'Введите адрес сервера Puuk (например, http://192.168.1.117:8000)',
-    clearCache: 'Очистить кэш',
-    cacheCleared: 'Кэш успешно очищен.',
-    clearCacheConfirm: 'Удалить сохраненные обложки и временные файлы?',
-    clear: 'Очистить',
-
-    // Version
-    version: 'Puuk для iOS • Версия 1.0.0',
-  },
-};
-
-export const t = (key, lang = cachedSettings.language) => {
-  const dict = TRANSLATIONS[lang] || TRANSLATIONS.en;
-  return dict[key] || TRANSLATIONS.en[key] || key;
-};
+export function t(key, language = cachedSettings.language, values) {
+  return translateMessage(key, language, values);
+}
 
 const SECURE_STORE_OPTIONS = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -131,30 +36,37 @@ const SECURE_STORE_OPTIONS = {
 
 export const getSettings = () => ({ ...cachedSettings });
 
+const notifySettingsChanged = (change) =>
+  DeviceEventEmitter.emit('PUUK_SETTINGS_CHANGED', { ...cachedSettings, ...change });
+
+let pendingSave = Promise.resolve();
+
 export const loadSettings = async () => {
   try {
     const raw = await SecureStore.getItemAsync(SETTINGS_KEY, SECURE_STORE_OPTIONS);
     if (raw) {
       const parsed = JSON.parse(raw);
       cachedSettings = { ...DEFAULT_SETTINGS, ...parsed };
+      cachedSettings.language = normalizeLanguage(cachedSettings.language);
       for (const key of ['offlineBudgetBytes', 'waveReserveMinutes'])
         cachedSettings[key] = normalizeOfflineSetting(key, cachedSettings[key]);
     }
   } catch (e) {
     console.warn('[Settings load error]', e);
   }
+  notifySettingsChanged();
   return { ...cachedSettings };
 };
 
 export const updateSetting = async (key, value) => {
-  value = normalizeOfflineSetting(key, value);
+  value = key === 'language' ? normalizeLanguage(value) : normalizeOfflineSetting(key, value);
   cachedSettings[key] = value;
-  try {
-    await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(cachedSettings), SECURE_STORE_OPTIONS);
-  } catch (e) {
-    console.warn('[Settings save error]', e);
-  }
-  DeviceEventEmitter.emit('PUUK_SETTINGS_CHANGED', { ...cachedSettings, key, value });
+  const snapshot = JSON.stringify(cachedSettings);
+  pendingSave = pendingSave
+    .then(() => SecureStore.setItemAsync(SETTINGS_KEY, snapshot, SECURE_STORE_OPTIONS))
+    .catch((error) => console.warn('[Settings save error]', error));
+  notifySettingsChanged({ key, value });
+  await pendingSave;
   return { ...cachedSettings };
 };
 
