@@ -287,27 +287,6 @@ function QueuePanel({
             onPress={controls.toggleAutoplay}
           />
         </View>
-        <View style={styles.heading}>
-          <Text accessibilityRole="header" style={styles.headingText}>
-            Далее
-          </Text>
-          <TouchableOpacity
-            onPress={controls.clear}
-            disabled={!upNextQueue.length}
-            accessibilityRole="button"
-            accessibilityLabel="Очистить очередь"
-            style={styles.clear}
-          >
-            <Text
-              style={[
-                styles.clearText,
-                !upNextQueue.length && { opacity: 0.35 },
-              ]}
-            >
-              Очистить
-            </Text>
-          </TouchableOpacity>
-        </View>
         <DraggedCell.Provider value={preview?.from}>
           <MaskedView
             style={styles.list}
@@ -358,7 +337,7 @@ function QueuePanel({
                       ? 'Включён повтор. Добавь треки через меню.'
                       : controls.autoplayEnabled
                         ? 'После текущего трека подберём похожие.'
-                        : 'Добавь треки через «Играть следующим» или «В конец очереди».'}
+                        : 'Добавь треки через «Играть следующим».'}
                   </Text>
                 </View>
               }
@@ -405,7 +384,7 @@ function QueuePanel({
             />
           </MaskedView>
         </DraggedCell.Provider>
-        {controls.undoMessage ? (
+        {controls.undoMessage && (
           <View style={styles.notice} accessibilityLiveRegion="polite">
             <Text style={styles.noticeText}>{controls.undoMessage}</Text>
             <TouchableOpacity
@@ -416,14 +395,6 @@ function QueuePanel({
               <Text style={styles.undoText}>Отменить</Text>
             </TouchableOpacity>
           </View>
-        ) : (
-          <Text style={styles.footer}>
-            {controls.repeatMode !== 'off'
-              ? 'Повтор имеет приоритет над автоподбором'
-              : controls.autoplayEnabled
-                ? '∞  После очереди — похожая музыка'
-                : 'Воспроизведение закончится вместе с очередью'}
-          </Text>
         )}
       </View>
     </Animated.View>
@@ -470,15 +441,6 @@ const styles = StyleSheet.create({
   },
   modeActive: { backgroundColor: 'rgba(255,255,255,0.85)' },
   badge: { fontSize: 12, fontWeight: '800', color: '#242026', marginLeft: 2 },
-  heading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  headingText: { color: 'white', fontSize: 22, fontWeight: '700' },
-  clear: { minHeight: 44, justifyContent: 'center' },
-  clearText: { color: 'rgba(255,255,255,0.65)', fontSize: 16 },
   list: { flex: 1 },
   listContent: { paddingBottom: 30, flexGrow: 1 },
   empty: {
@@ -494,11 +456,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
-  },
-  footer: {
-    color: 'rgba(255,255,255,0.55)',
-    fontSize: 12,
-    paddingVertical: 10,
   },
   notice: {
     flexDirection: 'row',

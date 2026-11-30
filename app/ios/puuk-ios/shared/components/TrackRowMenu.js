@@ -53,11 +53,10 @@ export default function TrackRowMenu({
         image: 'text.line.first.and.arrowtriangle.forward',
       },
       {
-        id: 'enqueue',
-        title: 'В конец очереди',
-        image: 'text.line.last.and.arrowtriangle.forward',
+        id: 'add_to_playlist',
+        title: 'Add to Playlist',
+        image: 'add-to-playlist',
       },
-      { id: 'add_to_playlist', title: 'Add to Playlist', image: 'plus.circle' },
       { id: 'edit_track', title: 'Edit Track', image: 'pencil' },
     ].filter(Boolean);
 
@@ -68,7 +67,6 @@ export default function TrackRowMenu({
     ? artists.map((artist) => ({
         id: `artist:${artist.id}`,
         title: artist.name,
-        image: 'mic',
       }))
     : [];
   const albumAction = track.album_id &&
@@ -81,7 +79,7 @@ export default function TrackRowMenu({
   const artistAction = artistActions.length > 0 && {
     id: artistActions.length === 1 ? artistActions[0].id : 'artists',
     title: 'Перейти к исполнителю',
-    image: 'mic',
+    image: 'go-to-artist-singing',
     ...(artistActions.length > 1 ? { subactions: artistActions } : {}),
   };
   const menuActions = [
@@ -96,7 +94,6 @@ export default function TrackRowMenu({
     if (onSelect) return onSelect(event);
     if (event === 'share') return presentShareEntity(track, 'track');
     if (event === 'play_next') return handlers?.onPlayNext?.(track);
-    if (event === 'enqueue') return handlers?.onEnqueue?.(track);
     if (event === 'add_to_playlist') return handlers?.onAddToPlaylist?.(track);
     if (event === 'edit_track') return handlers?.onEditTrack?.(track);
   };

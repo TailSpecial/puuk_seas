@@ -632,18 +632,14 @@ function AppContent() {
 
   const hasCurrentTrack = Boolean(currentTrack);
   const enqueueTrack = queueControls.enqueue;
-  const enqueueFromTrackMenu = useCallback(
-    (track, placement) => {
+  const playNextFromTrackMenu = useCallback(
+    (track) => {
       if (!hasCurrentTrack) {
         playTrack(track);
         return;
       }
-      if (enqueueTrack(track, placement)) {
-        setQueueNotice({
-          text: placement === 'next'
-            ? 'Будет играть следующим'
-            : 'Добавлено в конец очереди',
-        });
+      if (enqueueTrack(track, 'next')) {
+        setQueueNotice({ text: 'Будет играть следующим' });
       }
     },
     [hasCurrentTrack, playTrack, enqueueTrack],
@@ -656,10 +652,9 @@ function AppContent() {
       onEditTrack: handleEditTrack,
       onArtistPress: handleArtistPress,
       onAlbumPress: handleAlbumPress,
-      onPlayNext: (track) => enqueueFromTrackMenu(track, 'next'),
-      onEnqueue: enqueueFromTrackMenu,
+      onPlayNext: playNextFromTrackMenu,
     }),
-    [handleEditTrack, handleArtistPress, handleAlbumPress, enqueueFromTrackMenu],
+    [handleEditTrack, handleArtistPress, handleAlbumPress, playNextFromTrackMenu],
   );
 
   const runBackgroundSessionCheck = useCallback(async () => {
@@ -1013,7 +1008,6 @@ function AppContent() {
         onAddToPlaylist={setTrackToAdd}
         onEditTrack={handleEditTrack}
         onPlayNext={trackMenuHandlers.onPlayNext}
-        onEnqueue={trackMenuHandlers.onEnqueue}
       />
 
       {queueNotice && (

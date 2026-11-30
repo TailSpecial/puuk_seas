@@ -17,7 +17,6 @@ export default function TrackContextMenuModal({
   onAddToPlaylist,
   onEditTrack,
   onPlayNext,
-  onEnqueue,
 }) {
   if (!track) return null;
 
@@ -47,11 +46,6 @@ export default function TrackContextMenuModal({
                   title: 'Играть следующим',
                   icon: 'play-skip-forward-outline',
                   action: onPlayNext,
-                },
-                {
-                  title: 'В конец очереди',
-                  icon: 'list-outline',
-                  action: onEnqueue,
                 },
               ]
                 .filter((item) => item.action)

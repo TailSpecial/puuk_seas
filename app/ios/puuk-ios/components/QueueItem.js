@@ -136,15 +136,7 @@ export default function QueueItem({
         overshootRight={false}
         rightThreshold={55}
         onSwipeableWillOpen={onRemove}
-        renderRightActions={() => (
-          <TouchableOpacity
-            onPress={onRemove}
-            accessibilityLabel={`Убрать ${item.title} из очереди`}
-            style={styles.delete}
-          >
-            <Ionicons name="trash-outline" size={22} color="white" />
-          </TouchableOpacity>
-        )}
+        renderRightActions={() => <View style={styles.swipeSpace} />}
       >
         <View style={[styles.content, { height: rowHeight }]}>
           <TouchableOpacity
@@ -208,11 +200,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'flex-end',
   },
-  delete: {
-    width: 72,
-    backgroundColor: '#b53548',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-  },
+  swipeSpace: { width: 72 },
 });

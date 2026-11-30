@@ -88,10 +88,17 @@ it('dispatches track, album and artist actions for the held row', async () => {
   const onArtistPress = jest.fn();
   const renderer = await renderRow({ onPlayNext, onAlbumPress, onArtistPress });
   const menu = renderer.root.findByType(MenuView);
+  expect(menu.props.actions).not.toContainEqual(
+    expect.objectContaining({ id: 'enqueue' }),
+  );
+  expect(menu.props.actions).toContainEqual(
+    expect.objectContaining({ id: 'add_to_playlist', image: 'add-to-playlist' }),
+  );
   const artists = menu.props.actions.find(({ id }) => id === 'artists');
-  expect(artists.subactions.map(({ title }) => title)).toEqual([
-    'First',
-    'Second',
+  expect(artists.image).toBe('go-to-artist-singing');
+  expect(artists.subactions).toEqual([
+    { id: 'artist:artist-1', title: 'First' },
+    { id: 'artist:artist-2', title: 'Second' },
   ]);
 
   for (const event of ['play_next', 'album', artists.subactions[1].id]) {

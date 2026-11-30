@@ -38,7 +38,6 @@ describe('QueuePanel interactions', () => {
     autoplayEnabled: true,
     move: jest.fn(),
     remove: jest.fn(),
-    clear: jest.fn(),
     toggleShuffle: jest.fn(),
     cycleRepeatMode: jest.fn(),
     toggleAutoplay: jest.fn(),
@@ -81,18 +80,16 @@ describe('QueuePanel interactions', () => {
     expect(sharedHeader.props.leadingActions.props.accessibilityLabel).toBe('В избранное');
   });
 
-  test('mode and clear controls invoke the controller, and tapping a song preserves queue context', async () => {
+  test('mode controls invoke the controller, and tapping a song preserves queue context', async () => {
     await act(async () => {
       button('Перемешать очередь').props.onPress();
       button('Повтор: выключен').props.onPress();
       button('Выключить автоподбор после очереди').props.onPress();
-      button('Очистить очередь').props.onPress();
       rows()[1].props.onPress();
     });
     expect(controls.toggleShuffle).toHaveBeenCalledTimes(1);
     expect(controls.cycleRepeatMode).toHaveBeenCalledTimes(1);
     expect(controls.toggleAutoplay).toHaveBeenCalledTimes(1);
-    expect(controls.clear).toHaveBeenCalledTimes(1);
     expect(playTrack).toHaveBeenCalledWith(tracks[1], {
       source: 'queue',
       queueIndex: 1,
@@ -124,11 +121,10 @@ describe('QueuePanel interactions', () => {
     expect(controls.move).not.toHaveBeenCalled();
   });
 
-  test('empty queue explains autoplay and disables clearing, undo is accessible', async () => {
+  test('empty queue explains autoplay and offers undo after an edit', async () => {
     await act(async () =>
       renderer.update(<QueuePanel {...props} upNextQueue={[]} />),
     );
-    expect(button('Очистить очередь').props.disabled).toBe(true);
     expect(
       renderer.root
         .findAllByType(Text)
@@ -141,7 +137,8 @@ describe('QueuePanel interactions', () => {
       renderer.update(
         <QueuePanel
           {...props}
-          controls={{ ...controls, undoMessage: 'Очередь очищена' }}
+          upNextQueue={[]}
+          controls={{ ...controls, undoMessage: 'Трек убран' }}
         />,
       ),
     );
