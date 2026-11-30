@@ -24,9 +24,10 @@ import {
   normalizePlaybackRate,
 } from '../../utils/playbackSpeed';
 import { normalizeReverbMix } from '../../utils/reverb';
+import ReverbVisualizer, { REVERB_VISUAL_HEIGHT } from './ReverbVisualizer';
 
 const PANEL_WIDTH = 320;
-const PANEL_HEIGHT = 200;
+const PANEL_HEIGHT = 200 + REVERB_VISUAL_HEIGHT;
 
 const formatRate = (rate) => `${Number(rate.toFixed(3))}×`;
 
@@ -72,6 +73,7 @@ function AdjustmentSlider({
   increaseLabel,
   resetLabel,
   disabled = false,
+  children,
 }) {
   const { display, change, stepBy } = control;
   return (
@@ -116,6 +118,7 @@ function AdjustmentSlider({
           <Text style={styles.stepText}>+</Text>
         </Pressable>
       </View>
+      {children}
       <View style={[styles.sliderRow, disabled && styles.stepDimmed]}>
         <View pointerEvents="none" style={styles.track}>
           <View
@@ -220,7 +223,8 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
       );
     })();
   };
-  const panelWidth = Math.min(PANEL_WIDTH, Dimensions.get('window').width - 24);
+  const window = Dimensions.get('window');
+  const panelWidth = Math.min(PANEL_WIDTH, window.width - 24);
   return (
     <>
       <View ref={buttonRef} collapsable={false}>
@@ -287,13 +291,19 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
                     12,
                     Math.min(
                       anchor.x + anchor.width / 2 - panelWidth / 2,
-                      Dimensions.get('window').width - panelWidth - 12,
+                      window.width - panelWidth - 12,
                     ),
                   ),
                   top:
                     anchor.y >= panelHeight + 20
                       ? anchor.y - panelHeight - 8
-                      : anchor.y + anchor.height + 8,
+                      : Math.max(
+                          12,
+                          Math.min(
+                            anchor.y + anchor.height + 8,
+                            window.height - panelHeight - 12,
+                          ),
+                        ),
                 },
                 popoverStyle,
               ]}
@@ -326,7 +336,9 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
                 increaseLabel="Увеличить реверберацию на 1%"
                 resetLabel={`Реверберация ${reverb.display}%. Выключить`}
                 disabled={Boolean(reverbHint)}
-              />
+              >
+                <ReverbVisualizer mix={reverbHint ? 0 : reverb.display} />
+              </AdjustmentSlider>
               {reverbHint && (
                 <Text style={styles.unavailableText}>{reverbHint}</Text>
               )}

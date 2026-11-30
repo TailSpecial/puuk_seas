@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Modal } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import PlaybackSpeedControl from '../PlaybackSpeedControl';
 
 let mockCloseCompletion;
@@ -144,6 +144,14 @@ test('reverb slider previews, commits, resets and closes independently of speed'
     byLabel('Скорость воспроизведения 0.85×').props.onPress(),
   );
   const slider = byLabel('Реверберация');
+  const visual = renderer.root.findByProps({ testID: 'reverb-visualizer' });
+  const reflections = () =>
+    visual
+      .findAllByType(View)
+      .map((node) => StyleSheet.flatten(node.props.style))
+      .filter((style) => style?.transform && typeof style.opacity === 'number');
+  expect(reflections()).toHaveLength(15);
+  expect(reflections().every(({ opacity }) => opacity === 0)).toBe(true);
   expect(slider.props).toMatchObject({
     minimumValue: 0,
     maximumValue: 100,
@@ -153,10 +161,12 @@ test('reverb slider previews, commits, resets and closes independently of speed'
   await act(async () => slider.props.onValueChange(42));
   expect(reverbChange).toHaveBeenLastCalledWith(42, { commit: false });
   expect(slider.props.accessibilityValue.text).toBe('42%');
+  expect(reflections().every(({ opacity }) => opacity > 0)).toBe(true);
   await act(async () => slider.props.onSlidingComplete(42));
   expect(reverbChange).toHaveBeenLastCalledWith(42);
   await act(async () => byLabel('Реверберация 42%. Выключить').props.onPress());
   expect(reverbChange).toHaveBeenLastCalledWith(0);
+  expect(reflections().every(({ opacity }) => opacity === 0)).toBe(true);
   await act(async () => slider.props.onValueChange(100));
   await act(async () => byLabel('Закрыть настройки звука').props.onPress());
   expect(reverbChange).toHaveBeenLastCalledWith(100);
