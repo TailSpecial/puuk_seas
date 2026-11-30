@@ -66,12 +66,25 @@ describe('patch-react-native-menu', () => {
     expect(spec).toContain('puukDragUrl?: string;');
     expect(spec).toContain('puukPreview?: {');
     expect(patched).toContain('#import "PuukMenuPreview.h"');
-    expect(patched).toContain('[self updateRowMenu:newViewProps]');
-    expect(patched).toContain('#include "PuukRowMenu.inc"');
-    for (const name of ['PuukMenuPreview.h', 'PuukRowMenu.inc', 'PuukHoldMenu.mm', 'PuukHoldMenu.h', 'PuukMenuMovement.h']) {
-      expect(fs.readFileSync(path.join(path.dirname(fabricFile), name))).toEqual(
-        fs.readFileSync(path.join(rootDir, 'scripts', name)),
-      );
-    }
+    expect(patched).toContain('PuukCreateMenuPreview(');
+    expect(patched).toContain('previewProvider:provider');
+    expect(
+      fs.readFileSync(path.join(path.dirname(fabricFile), 'PuukMenuPreview.h')),
+    ).toEqual(
+      fs.readFileSync(path.join(rootDir, 'scripts', 'PuukMenuPreview.h')),
+    );
+    expect(patched).toContain(
+      '[self addInteraction:_rowContextMenuInteraction]',
+    );
+    expect(patched).toContain(
+      '[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress]',
+    );
+    expect(patched).toContain('_view.userInteractionEnabled = !enabled;');
+    expect(patched).toContain('willDisplayMenuForConfiguration:');
+    expect(patched).toContain('newViewProps.puukDragUrl.c_str()');
+    expect(patched).toContain('[self addInteraction:_rowDragInteraction]');
+    expect(patched).toContain('[self updateRowDragWithURLString:nil]');
+    expect(patched).toContain('initWithObject:url');
+    expect(patched).toContain('registerObject:url.absoluteString');
   });
 });
