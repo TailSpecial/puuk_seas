@@ -1289,7 +1289,8 @@ function withoutPitchInheritance(source) {
 function installHistoricalGeneration(ios, generation) {
   const previousScript = path.join(path.dirname(ios), 'historical-patch.cjs');
   let source = fs.readFileSync(script, 'utf8')
-    .replace('  patchFavoriteTitles();', '');
+    .replace('  patchLyricsClock();', '');
+  if (generation < 12) source = source.replace('  if (!hasFavoriteTitles) patchFavoriteTitles();', '');
   if (generation < 11) source = source.replace('    patchLockScreenHandoff();', '');
   source = source
     .replaceAll('.at(-1)', `[${generation}]`);
@@ -1375,4 +1376,15 @@ test('upgrades a build with lock-screen handoff to localized favorite titles', (
   expect(expected['MediaController.swift']).toContain('favoriteLiked ? removeFavoriteTitle : addFavoriteTitle');
   success(run(ios));
   expect(contents(ios)).toEqual(expected);
+});
+
+test('upgrades the localized favorite build and reads only the matching playback item for lyrics', () => {
+  const { ios } = pristine();
+  installHistoricalGeneration(ios, 12);
+  success(run(ios));
+  expect(contents(ios)).toEqual(expected);
+  const clock = method(expected['AudioPlayer.swift'], '  public func puukLyricsPosition', '  private func sourceContext');
+  expect(clock).toContain('isCurrent(context)');
+  expect(clock).toContain('context.attemptId == attempt');
+  expect(clock).toContain('context.item.currentTime().seconds');
 });

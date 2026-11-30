@@ -2,6 +2,11 @@
   "name": "puuk-ios",
   "version": "1.0.0",
   "main": "index.js",
+  "expo": {
+    "autolinking": {
+      "ios": { "buildFromSource": ["expo-audio"] }
+    }
+  },
   "scripts": {
     "start": "REACT_NATIVE_PACKAGER_HOSTNAME=192.168.1.111 expo start",
     "android": "expo run:android",
