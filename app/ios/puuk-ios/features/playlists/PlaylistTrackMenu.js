@@ -35,7 +35,7 @@ export default function PlaylistTrackMenu({
     onAddToPlaylist && {
       id: 'add_to_playlist',
       title: 'Add to Playlist',
-      image: 'plus.circle',
+      image: 'add-to-playlist',
     },
     onEditTrack && {
       id: 'edit_track',

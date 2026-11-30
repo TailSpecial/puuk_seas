@@ -71,13 +71,12 @@ export default function ArtistSelector({
     const artistActions = artists.map((artist) => ({
       id: `artist:${artist.id}`,
       title: artist.name,
-      image: 'mic',
     }));
     const actions = [
       {
         id: artists.length === 1 ? artistActions[0].id : 'artists',
         title: 'Перейти к исполнителю',
-        image: 'mic',
+        image: 'go-to-artist-singing',
         ...(artists.length > 1 ? { subactions: artistActions } : {}),
       },
       ...(entity?.album_id && onAlbumSelect

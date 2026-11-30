@@ -132,7 +132,7 @@ test('native menu opens a single artist directly and keeps the album action', ()
     expect.objectContaining({
       id: 'artist:a',
       title: 'Перейти к исполнителю',
-      image: 'mic',
+      image: 'go-to-artist-singing',
     }),
     expect.objectContaining({
       id: 'album',
@@ -179,11 +179,11 @@ test('native artist folder selects participants and rejects selections from a pr
   });
   const menu = tree.root.findByType(MenuView);
   expect(menu.props.shouldOpenOnLongPress).toBe(false);
+  expect(menu.props.actions[0].image).toBe('go-to-artist-singing');
   expect(menu.props.actions[0].subactions).toEqual(
     credits.map((artist) => ({
       id: `artist:${artist.id}`,
       title: artist.name,
-      image: 'mic',
     })),
   );
   expect(tree.root.findAllByType(Modal)).toHaveLength(0);

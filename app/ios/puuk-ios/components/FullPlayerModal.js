@@ -1191,7 +1191,7 @@ const FullPlayerModal = ({
       {
         id: 'add_to_playlist',
         title: 'Add to Playlist',
-        image: Platform.select({ ios: 'plus.circle', android: 'ic_menu_add' }),
+        image: Platform.select({ ios: 'add-to-playlist', android: 'ic_menu_add' }),
       },
       ...(onEditTrack
         ? [

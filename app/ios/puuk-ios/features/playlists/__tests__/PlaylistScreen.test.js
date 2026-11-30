@@ -233,6 +233,7 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
     expect(menu.props.actions.map((action) => action.id)).toEqual(
       ['add_to_playlist', 'edit_track', 'remove'],
     );
+    expect(menu.props.actions[0].image).toBe('add-to-playlist');
     expect(menu.props.actions[2].attributes).toEqual({ destructive: true });
     expect(renderer.root.findAllByType(Ionicons).map((icon) => icon.props.name))
       .not.toContain('trash-outline');

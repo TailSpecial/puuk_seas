@@ -281,7 +281,11 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
     expect(menuView.props.shouldOpenOnLongPress).toBe(false);
     expect(menuView.props.title).toBeUndefined();
     expect(menuView.props.actions).toEqual([
-      { id: 'add_to_playlist', title: 'Add to Playlist', image: 'plus.circle' },
+      {
+        id: 'add_to_playlist',
+        title: 'Add to Playlist',
+        image: 'add-to-playlist',
+      },
       { id: 'edit_track', title: 'Edit Track', image: 'pencil' },
     ]);
 
