@@ -292,7 +292,7 @@ static UIMenuElementAttributes PuukActionAttributes(UIMenuElement *item)
     auto movement = PuukRouteMenuMovement(point.x - _origin.x, point.y - _origin.y, point.x, point.y,
                                           CGRectGetMinX(frame), CGRectGetMaxX(frame), CGRectGetMaxY(frame),
                                           index != nil, _dragBegan);
-    if (movement == PuukMenuMovement::drag) {
+    if (movement == PuukMenuMovementDrag) {
         _exporting = YES;
         UIView *card = [_preview.view snapshotViewAfterScreenUpdates:NO];
         for (UIDragItem *item in _session.items) {
@@ -303,7 +303,7 @@ static UIMenuElementAttributes PuukActionAttributes(UIMenuElement *item)
         _overlay.userInteractionEnabled = NO;
         return;
     }
-    [self highlight:movement == PuukMenuMovement::select ? index : nil];
+    [self highlight:movement == PuukMenuMovementSelect ? index : nil];
 }
 
 // UIKit can report one release through both the long press and the local drop.
