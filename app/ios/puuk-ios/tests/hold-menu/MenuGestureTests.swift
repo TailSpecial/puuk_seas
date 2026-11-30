@@ -12,8 +12,8 @@ final class MenuGestureTests: XCTestCase {
 
     func testSlideFromAlbumToArtistInOpenMenu() {
         app.staticTexts["Track"].press(forDuration: 0.9)
-        let album = app.cells.containing(.staticText, identifier: "Album").first
-        let artist = app.cells.containing(.staticText, identifier: "Artist").first
+        let album = app.cells.containing(.staticText, identifier: "Album").firstMatch
+        let artist = app.cells.containing(.staticText, identifier: "Artist").firstMatch
         XCTAssertTrue(artist.waitForExistence(timeout: 4))
         album.coordinate(withNormalizedOffset: center).press(forDuration: 0.25,
             thenDragTo: artist.coordinate(withNormalizedOffset: center), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -23,7 +23,7 @@ final class MenuGestureTests: XCTestCase {
     func testContinuousHoldFromRowToLastAction() {
         let track = app.staticTexts["Track"]
         track.press(forDuration: 0.9)
-        let artist = app.cells.containing(.staticText, identifier: "Artist").first
+        let artist = app.cells.containing(.staticText, identifier: "Artist").firstMatch
         XCTAssertTrue(artist.waitForExistence(timeout: 4))
         let point = CGPoint(x: artist.frame.midX, y: artist.frame.midY)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).tap()
