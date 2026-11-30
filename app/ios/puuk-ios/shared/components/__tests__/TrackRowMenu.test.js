@@ -1,4 +1,7 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseEnv } from 'node:util';
 import { Text, TouchableOpacity } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import Constants from 'expo-constants';
@@ -25,12 +28,12 @@ const track = {
   ],
 };
 
-async function renderRow(handlers, onPress, selectedTrack = track) {
+async function renderRow(handlers, onPress, selectedTrack = track, onPressIn) {
   let renderer;
   await act(async () => {
     renderer = TestRenderer.create(
       <TrackMenuContext.Provider value={handlers}>
-        <TrackRowMenu track={selectedTrack} onPress={onPress}>
+        <TrackRowMenu track={selectedTrack} onPress={onPress} onPressIn={onPressIn}>
           <Text>{selectedTrack.title}</Text>
         </TrackRowMenu>
       </TrackMenuContext.Provider>,
@@ -46,10 +49,11 @@ afterEach(() => {
 
 it('preserves ordinary taps and suppresses playback when a hold opens the menu', async () => {
   const onPress = jest.fn();
-  const renderer = await renderRow({}, onPress);
+  const onPressIn = jest.fn();
+  const renderer = await renderRow({}, onPress, track, onPressIn);
   const menu = renderer.root.findByType(MenuView);
   const row = menu.findByType(TouchableOpacity);
-  const touch = { nativeEvent: { identifier: 0 } };
+  const touch = { nativeEvent: { identifier: 0, touches: [{ identifier: 0 }] } };
 
   expect(menu.props.shouldOpenOnLongPress).toBe(true);
   expect(menu.props.puukPreview).toEqual({
@@ -58,15 +62,21 @@ it('preserves ordinary taps and suppresses playback when a hold opens the menu',
     detail: 'Album',
     symbol: 'music.note',
   });
-  row.props.onPressIn();
+  menu.props.onTouchStartCapture(touch);
+  row.props.onPressIn(touch);
   menu.props.onOpenMenu();
+  // A short slide out and back in is still the gesture that opened MenuView.
+  row.props.onPressIn(touch);
+  menu.props.onTouchStartCapture({ nativeEvent: { touches: [{}, {}] } });
   row.props.onPress(touch);
   expect(onPress).not.toHaveBeenCalled();
+  expect(onPressIn).toHaveBeenCalledTimes(2);
 
   row.props.onPress({ nativeEvent: {} });
   expect(onPress).toHaveBeenCalledTimes(1);
 
-  row.props.onPressIn();
+  menu.props.onTouchStartCapture(touch);
+  row.props.onPressIn(touch);
   row.props.onPress(touch);
   expect(onPress).toHaveBeenCalledTimes(2);
   await act(async () => renderer.unmount());
@@ -93,8 +103,11 @@ it('dispatches track, album and artist actions for the held row', async () => {
   await act(async () => renderer.unmount());
 });
 
-it('passes the canonical link to the native row only for shareable tracks', async () => {
-  shareLinks.SHARE_LINKS_ENABLED = true;
+it('passes the canonical link to the native row for shareable tracks in a release build', async () => {
+  const releaseEnv = parseEnv(
+    readFileSync(path.resolve(__dirname, '../../../.env.production'), 'utf8'),
+  );
+  shareLinks.SHARE_LINKS_ENABLED = releaseEnv.EXPO_PUBLIC_SHARE_LINKS_ENABLED === 'true';
   const shareId = '12345678-1234-4234-8234-123456789abc';
   const renderer = await renderRow({}, undefined, {
     ...track,
@@ -104,6 +117,7 @@ it('passes the canonical link to the native row only for shareable tracks', asyn
 
   expect(menu.props.puukDragUrl).toBe(`https://web.puuk.fun/track/${shareId}`);
   expect(menu.props.shouldOpenOnLongPress).toBe(true);
+  expect(menu.props.actions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'share' })]));
 
   await act(async () => {
     renderer.update(

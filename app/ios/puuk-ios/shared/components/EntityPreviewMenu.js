@@ -56,6 +56,10 @@ export default function EntityPreviewMenu({
       shouldOpenOnLongPress
       puukPreview={preview}
       puukDragUrl={dragUrl}
+      onTouchStartCapture={({ nativeEvent }) => {
+        // Pressability can emit another press-in when the same finger slides back into the row.
+        if (nativeEvent.touches.length === 1) menuWasShown.current = false;
+      }}
       onOpenMenu={() => {
         menuWasShown.current = true;
       }}
@@ -67,10 +71,7 @@ export default function EntityPreviewMenu({
       <Row
         {...rowProps}
         {...accessibleRow}
-        onPressIn={(event) => {
-          menuWasShown.current = false;
-          onPressIn?.(event);
-        }}
+        onPressIn={onPressIn}
         onPress={(event) => {
           // VoiceOver activation has no touch identifier or press-in event.
           if (!menuWasShown.current || event?.nativeEvent?.identifier == null) {
