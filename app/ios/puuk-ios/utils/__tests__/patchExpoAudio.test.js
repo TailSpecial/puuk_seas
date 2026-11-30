@@ -1262,7 +1262,7 @@ describe('system favorite command boundary (source only)', () => {
     const state = method(media, '  func setFavoriteState(', '  func setFavoritePending(');
     expect(state).toContain('if !enabled || self.favoriteSelectionId != selectionId || self.favoritePlayer?.id != player.id');
     expect(state).not.toContain('if enabled ||');
-    const pending = method(media, '  func setFavoritePending(', '  private func updateFavoriteCommand()');
+    const pending = method(media, '  func setFavoritePending(', '  private var addFavoriteTitle');
     expect(pending).toContain('guard self.favoritePlayer?.id == player.id, self.favoriteSelectionId == selectionId else { return }');
     expect(pending).toContain('if !pending { self.endFavoriteBackgroundTask() }');
     expect(pending).not.toContain('updateFavoriteCommand()');
@@ -1289,7 +1289,9 @@ function withoutPitchInheritance(source) {
 function installHistoricalGeneration(ios, generation) {
   const previousScript = path.join(path.dirname(ios), 'historical-patch.cjs');
   let source = fs.readFileSync(script, 'utf8')
-    .replace('  patchLockScreenHandoff();', '')
+    .replace('  patchFavoriteTitles();', '');
+  if (generation < 11) source = source.replace('    patchLockScreenHandoff();', '');
+  source = source
     .replaceAll('.at(-1)', `[${generation}]`);
   if (generation < 10) source = source.replace('  if (!hasExpectedIntent) patchExpectedIntentInstallation();', '');
   if (generation < 9) source = source.replace('  if (!hasImmediateFeedback) patchImmediateFavoriteFeedback();', '');
@@ -1358,8 +1360,19 @@ test('upgrades the installed IPA player generation and repeats byte-identically'
   for (const name of names) fs.writeFileSync(path.join(ios, name), beforeHandoff[name]);
   success(run(ios));
   expect(contents(ios)).toEqual(expected);
-  for (const name of ['AudioModule.swift', 'AudioComponentRegistry.swift', 'AudioUtils.swift'])
+  for (const name of ['AudioComponentRegistry.swift', 'AudioUtils.swift'])
     expect(expected[name]).toBe(beforeHandoff[name]);
+  success(run(ios));
+  expect(contents(ios)).toEqual(expected);
+});
+
+test('upgrades a build with lock-screen handoff to localized favorite titles', () => {
+  const { ios } = pristine();
+  installHistoricalGeneration(ios, 11);
+  success(run(ios));
+  expect(contents(ios)).toEqual(expected);
+  expect(expected['AudioModule.swift']).toContain('Function("setFavoriteTitles")');
+  expect(expected['MediaController.swift']).toContain('favoriteLiked ? removeFavoriteTitle : addFavoriteTitle');
   success(run(ios));
   expect(contents(ios)).toEqual(expected);
 });

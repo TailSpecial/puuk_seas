@@ -2220,6 +2220,7 @@ const acceptedInputs = {
     '4c18573feeea3d01b5bf39fc064753c8f1244ea181ae0b2d3958780704faeec4',
     'c94e4ea9b5b177678f51e7735612494cdafd91b80bbcabf651eafb8e63df01e4',
     '56c17f5e0610f14902648ea1409b495801adc3f976b7d8ef82a038760cfd4249',
+    '56c17f5e0610f14902648ea1409b495801adc3f976b7d8ef82a038760cfd4249',
   ],
   'AudioModule.swift': [
     '404d68b7be202ba8145667af50fd5ef0df3df4e802e660e30c6aad0e7acbbd59',
@@ -2234,6 +2235,7 @@ const acceptedInputs = {
     '00642d1f7e4c2abfe385d2e0565fb93c39b57d2d8b495587b2930a1ed3bd2400',
     '837c3c62ba243cec119c1e10b178904703aa304191071ae1c9a55ca79fb9108c',
     '837c3c62ba243cec119c1e10b178904703aa304191071ae1c9a55ca79fb9108c',
+    '35376417ab8365320ba3dd7a473ac0196e483d975976f3f0a5a4b376ddb9f18e',
   ],
   'MediaController.swift': [
     '8e0b972ef7548b174ec5b1daff1dfb69f201095e61567111dc48298182e5d0ab',
@@ -2248,6 +2250,7 @@ const acceptedInputs = {
     '478bc0d260098577f1ed5d0f6196a2c9e8ed50964c850e78f1078475301ff167',
     '478bc0d260098577f1ed5d0f6196a2c9e8ed50964c850e78f1078475301ff167',
     'bbd567035fda12cf6bf1e45112be5cf6c416a964d7a7d1784f117fb455de43a6',
+    'a0efbd26c52dbfa1bf8008909e64834dec8c13ca5634918fd2f8d43933db10f2',
   ],
   'AudioComponentRegistry.swift': [
     '45af89001f159d392b991cfd2111050e31ea3c9a23f94600e142f9974732621f',
@@ -2262,9 +2265,11 @@ const acceptedInputs = {
     '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
     '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
     '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
+    '8240462a8aa0b1d5db765e6346557de2cf0e984fc3298567cc159ab7f229a5a0',
   ],
   'AudioUtils.swift': [
     'b78865fa35bcc5b3d91279a1d1399f832b283fd5b0c326128f0ce66933b8c537',
+    '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
     '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
     '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
     '7488c7cc261b9eed2e797f193fd5ed63f4676b74f397503322462a8f45c66d01',
@@ -2377,6 +2382,45 @@ function patchLockScreenHandoff() {
   fs.writeFileSync(mediaFile, media);
 }
 
+function patchFavoriteTitles() {
+  const moduleFile = path.join(iosDir, 'AudioModule.swift');
+  const mediaFile = path.join(iosDir, 'MediaController.swift');
+  let module = fs.readFileSync(moduleFile, 'utf8');
+  module = replaceOnce(
+    module,
+    `      Function("setFavoritePending") { (player: AudioPlayer, selectionId: String, pending: Bool) in`,
+    `      Function("setFavoriteTitles") { (_: AudioPlayer, add: String, remove: String) in
+        MediaController.shared.setFavoriteTitles(add: add, remove: remove)
+      }
+
+      Function("setFavoritePending") { (player: AudioPlayer, selectionId: String, pending: Bool) in`,
+  );
+  fs.writeFileSync(moduleFile, module);
+  let media = fs.readFileSync(mediaFile, 'utf8');
+  media = replaceOnce(
+    media,
+    `  private func updateFavoriteCommand() {`,
+    `  private var addFavoriteTitle = "Add to Favorites"
+  private var removeFavoriteTitle = "Remove from Favorites"
+
+  func setFavoriteTitles(add: String, remove: String) {
+    performOnMain {
+      self.addFavoriteTitle = add
+      self.removeFavoriteTitle = remove
+      self.updateFavoriteCommand()
+    }
+  }
+
+  private func updateFavoriteCommand() {`,
+  );
+  media = replaceOnce(
+    media,
+    `    let title = favoriteLiked ? "Remove from Favorites" : "Add to Favorites"`,
+    `    let title = favoriteLiked ? removeFavoriteTitle : addFavoriteTitle`,
+  );
+  fs.writeFileSync(mediaFile, media);
+}
+
 function run() {
   const before = new Map();
   for (const [name, allowed] of Object.entries(acceptedInputs)) {
@@ -2417,6 +2461,8 @@ function run() {
   );
   if (!supportedGeneration)
     throw new Error('Unsupported mixed SDK source generations');
+  const hasLockScreenHandoff = [...before].every(([file, content]) =>
+    digest(content) === acceptedInputs[path.basename(file)][11]);
   const hasFavoriteCommand = [...before].every(
     ([file, content]) =>
       acceptedInputs[path.basename(file)].slice(7).includes(digest(content)),
@@ -2474,8 +2520,11 @@ function run() {
   if (!hasImmediateFeedback) patchImmediateFavoriteFeedback();
   const hasExpectedIntent = [...before].every(([file, content]) =>
     digest(content) === acceptedInputs[path.basename(file)][10]);
-  if (!hasExpectedIntent) patchExpectedIntentInstallation();
-  patchLockScreenHandoff();
+  if (!hasLockScreenHandoff) {
+    if (!hasExpectedIntent) patchExpectedIntentInstallation();
+    patchLockScreenHandoff();
+  }
+  patchFavoriteTitles();
   // Verify complete outputs too: a missing legacy transform must not produce partial success.
   for (const name of Object.keys(acceptedInputs)) {
     const file = path.join(iosDir, name);
