@@ -48,6 +48,7 @@
       "expo-status-bar",
       "expo-secure-store",
       "./plugins/withPuukBackgroundDownloads",
+      "./plugins/withMenuIcons",
       [
         "expo-image-picker",
         {
