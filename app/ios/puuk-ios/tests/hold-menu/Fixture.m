@@ -17,6 +17,8 @@
     root.backgroundColor = UIColor.systemBackgroundColor;
     UILabel *row = [[UILabel alloc] initWithFrame:CGRectMake(16, 180, root.bounds.size.width - 32, 58)];
     row.text = @"Track";
+    row.accessibilityIdentifier = @"track-row";
+    row.isAccessibilityElement = YES;
     row.userInteractionEnabled = YES;
     [root addSubview:row];
     UILabel *result = [[UILabel alloc] initWithFrame:CGRectMake(16, 72, 300, 60)];

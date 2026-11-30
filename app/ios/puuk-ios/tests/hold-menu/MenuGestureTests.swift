@@ -4,6 +4,15 @@ final class MenuGestureTests: XCTestCase {
     let app = XCUIApplication()
     let center = CGVector(dx: 0.5, dy: 0.5)
 
+    private var track: XCUIElement {
+        app.descendants(matching: .any)["track-row"]
+    }
+
+    private func action(_ title: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
@@ -11,9 +20,9 @@ final class MenuGestureTests: XCTestCase {
     }
 
     func testSlideFromAlbumToArtistInOpenMenu() {
-        app.staticTexts["Track"].press(forDuration: 0.9)
-        let album = app.cells.containing(.staticText, identifier: "Album").firstMatch
-        let artist = app.cells.containing(.staticText, identifier: "Artist").firstMatch
+        track.press(forDuration: 0.9)
+        let album = action("Album")
+        let artist = action("Artist")
         XCTAssertTrue(artist.waitForExistence(timeout: 4))
         album.coordinate(withNormalizedOffset: center).press(forDuration: 0.25,
             thenDragTo: artist.coordinate(withNormalizedOffset: center), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -21,9 +30,8 @@ final class MenuGestureTests: XCTestCase {
     }
 
     func testContinuousHoldFromRowToLastAction() {
-        let track = app.staticTexts["Track"]
         track.press(forDuration: 0.9)
-        let artist = app.cells.containing(.staticText, identifier: "Artist").firstMatch
+        let artist = action("Artist")
         XCTAssertTrue(artist.waitForExistence(timeout: 4))
         let point = CGPoint(x: artist.frame.midX, y: artist.frame.midY)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.9)).tap()
@@ -35,7 +43,7 @@ final class MenuGestureTests: XCTestCase {
     }
 
     func testDragPastMenuIntoTextField() {
-        let source = app.staticTexts["Track"].coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        let source = track.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         let field = app.textFields["target"]
         let target = field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         source.press(forDuration: 0.9, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 1)
