@@ -1,7 +1,33 @@
 import AVFoundation
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import ExpoAudio
 import ExpoModulesCore
+
+private final class LyricsPan: UIPanGestureRecognizer {
+  private var origin: CGPoint?
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesBegan(touches, with: event)
+    origin = touches.first?.location(in: view)
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    if state == .possible, let origin, let point = touches.first?.location(in: view) {
+      if abs(point.x - origin.x) > 35 { state = .failed; return }
+      guard abs(point.y - origin.y) > 6 else { return }
+      super.touchesMoved(touches, with: event)
+      if state == .possible { state = .began }
+    } else {
+      super.touchesMoved(touches, with: event)
+    }
+  }
+
+  override func reset() {
+    super.reset()
+    origin = nil
+  }
+}
 
 final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   let onLinePress = EventDispatcher()
@@ -20,6 +46,13 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   var seekHint = ""
 
   private let scroll = UIScrollView()
+  private lazy var lyricsPan = LyricsPan(target: self, action: #selector(dragLyrics(_:)))
+  private var manualAnchor: CGFloat = 0
+  private var dragOrigin: CGFloat = 0
+  private var momentum: LyricScrollMotion?
+  private var dragBounds: LyricScrollBounds {
+    LyricScrollBounds(anchor: manualAnchor, contentHeight: scroll.contentSize.height, viewport: bounds.height)
+  }
   private let spinner = UIActivityIndicatorView(style: .large)
   private let message = UILabel()
   private var document = LyricsDocument.empty
@@ -52,6 +85,9 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     scroll.contentInsetAdjustmentBehavior = .never
     scroll.showsVerticalScrollIndicator = false
     scroll.scrollsToTop = false
+    lyricsPan.maximumNumberOfTouches = 1
+    lyricsPan.isEnabled = false
+    addGestureRecognizer(lyricsPan)
     scroll.panGestureRecognizer.addTarget(self, action: #selector(panEnded))
     let tap = UITapGestureRecognizer(target: self, action: #selector(touchedLyrics))
     tap.cancelsTouchesInView = false
@@ -87,13 +123,22 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     message.text = emptyText
     message.font = .systemFont(ofSize: 18 * fontScale)
     accessibilityElementsHidden = !visible
-    scroll.isScrollEnabled = visible
+    configureScrolling()
     for row in rows.values where synced { row.accessibilityHint = seekHint }
     setNeedsLayout()
     updateClock()
   }
 
+  private func configureScrolling() {
+    let usesLyricsPan = visible && synced && !UIAccessibility.isVoiceOverRunning
+    // Keep UIScrollView as the viewport. Only one recognizer owns its offset.
+    lyricsPan.isEnabled = usesLyricsPan
+    if scroll.isScrollEnabled != visible { scroll.isScrollEnabled = visible }
+    scroll.panGestureRecognizer.isEnabled = visible && !usesLyricsPan
+  }
+
   private func resetFollowing() {
+    momentum = nil
     returnTimer?.invalidate()
     returnTimer = nil
     manual = false
@@ -109,6 +154,8 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   }
 
   @objc private func environmentChanged() {
+    if UIApplication.shared.applicationState != .active { resetFollowing() }
+    configureScrolling()
     updateClock()
     setNeedsLayout()
   }
@@ -116,7 +163,7 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   // Core Animation drives the display only while this screen is visible. AVPlayer owns
   // the timebase, so a pause, stall, playback-rate change or seek needs no extrapolation.
   private func updateClock() {
-    let running = window != nil && visible && synced && player != nil &&
+    let running = window != nil && visible && synced && (player != nil || momentum != nil) &&
       UIApplication.shared.applicationState == .active
     if !running {
       displayLink?.invalidate()
@@ -136,8 +183,14 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
 
   @objc private func tick() {
     guard synced, !newDocument else { return }
+    if var motion = momentum {
+      let running = motion.advance(to: CACurrentMediaTime())
+      momentum = running ? motion : nil
+      scroll.setContentOffset(CGPoint(x: 0, y: motion.offset), animated: false)
+      if !running { updateClock() }
+    }
     let time = readTime()
-    let fps = hasWords && !UIAccessibility.isReduceMotionEnabled && player?.ref.timeControlStatus == .playing
+    let fps = momentum != nil || hasWords && !UIAccessibility.isReduceMotionEnabled && player?.ref.timeControlStatus == .playing
       ? 0 : 10
     if displayLink?.preferredFramesPerSecond != fps { displayLink?.preferredFramesPerSecond = fps }
     guard seconds != time else { return }
@@ -181,7 +234,8 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     }
     let end = layouts.last.map { $0.y + $0.height } ?? top
     let bottom = bottomInset + (compact ? 160 : 235)
-    scroll.contentSize = CGSize(width: bounds.width, height: end + bottom + (synced ? 0 : 40))
+    let size = CGSize(width: bounds.width, height: end + bottom + (synced ? 0 : 40))
+    if scroll.contentSize != size { scroll.contentSize = size }
     var inset = UIEdgeInsets.zero
     if synced {
       inset.top = max(60, focalY - (layouts.first?.midY ?? focalY))
@@ -291,7 +345,40 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     if !newDocument { reconcileRows() }
   }
 
+  @objc private func dragLyrics(_ pan: UIPanGestureRecognizer) {
+    guard visible, synced else { return }
+    switch pan.state {
+    case .began:
+      momentum = nil
+      if !manual { manualAnchor = scroll.contentOffset.y }
+      dragOrigin = dragBounds.unresisted(scroll.contentOffset.y)
+      beginInteraction()
+      fallthrough
+    case .changed:
+      let y = dragBounds.drag(dragOrigin - pan.translation(in: self).y)
+      scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+    case .ended, .cancelled, .failed:
+      guard manual else { return }
+      let limits = dragBounds
+      if UIAccessibility.isReduceMotionEnabled {
+        scroll.contentOffset.y = limits.limit(scroll.contentOffset.y)
+      } else {
+        let velocity = pan.state == .ended ? -pan.velocity(in: self).y : 0
+        momentum = LyricScrollMotion(offset: scroll.contentOffset.y, velocity: velocity,
+                                     bounds: limits, time: CACurrentMediaTime())
+        updateClock()
+        displayLink?.preferredFramesPerSecond = 0
+      }
+      interactionEnded()
+    default: break
+    }
+  }
+
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    beginInteraction()
+  }
+
+  private func beginInteraction() {
     returnTimer?.invalidate()
     onDragStart()
     if synced {
@@ -331,6 +418,8 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   }
 
   private func resumeFollowing() {
+    momentum = nil
+    updateClock()
     manual = false
     let far = abs(scroll.contentOffset.y - targetOffset) >= bounds.height
     if far && !UIAccessibility.isReduceMotionEnabled {

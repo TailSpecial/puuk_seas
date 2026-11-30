@@ -1,4 +1,4 @@
-// swiftc modules/puuk-lyrics/ios/LyricsDocument.swift tests/lyrics/main.swift -o /tmp/test-lyrics
+// swiftc modules/puuk-lyrics/ios/LyricsDocument.swift modules/puuk-lyrics/ios/LyricScrollMotion.swift tests/lyrics/main.swift -o /tmp/test-lyrics
 import Foundation
 
 let json = """
@@ -33,3 +33,23 @@ precondition(LyricSpring(row: 4, active: 2, manual: false).delay == 0.23)
 precondition(LyricSpring(row: 0, active: 2, manual: false).delay == 0.10)
 precondition(LyricSpring(row: 5, active: 2, manual: true).delay == 0)
 print("Passed lyrics timing, overlap, seek and motion checks.")
+
+let bounds = LyricScrollBounds(anchor: 100, contentHeight: 1800, viewport: 800)
+precondition(bounds.top == -60 && bounds.bottom == 1600)
+precondition(bounds.drag(450) == 450)
+precondition(bounds.drag(-160) == -95 && bounds.drag(1700) == 1635)
+precondition(bounds.drag(bounds.unresisted(-95)) == -95)
+let intro = LyricScrollBounds(anchor: -123, contentHeight: 0, viewport: 800)
+precondition(intro.top == -123 && intro.bottom == 600)
+for hz in [60, 120] {
+  for (start, velocity, edge) in [(-95.0, 0.0, -60.0), (1635.0, 0.0, 1600.0),
+                                  (-50.0, -900.0, -60.0), (1590.0, 900.0, 1600.0)] {
+    var motion = LyricScrollMotion(offset: start, velocity: velocity, bounds: bounds, time: 0)
+    var finished = false
+    for frame in 1...(3 * hz) {
+      if !motion.advance(to: Double(frame) / Double(hz)) { finished = true; break }
+    }
+    precondition(finished && abs(motion.offset - edge) < 0.001)
+  }
+}
+print("Passed lyric edge resistance and momentum checks at 60 and 120 Hz.")

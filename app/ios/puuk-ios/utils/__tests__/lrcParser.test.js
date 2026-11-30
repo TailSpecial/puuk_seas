@@ -20,4 +20,12 @@ describe('utils/lrcParser', () => {
     expect(parsed[0].text).toBe('First line');
     expect(parsed[1].time).toBeCloseTo(25);
   });
+  it('keeps wrapped and explicitly continued text with its LRC timestamp', () => {
+    const source = "[00:09.29]You're now listening to Camp\nVamps Radio, bitch\n[00:11.81]Next line";
+    expect(parseLrc(source)).toEqual([
+      { time: 9.29, text: "You're now listening to Camp\nVamps Radio, bitch" },
+      { time: 11.81, text: 'Next line' },
+    ]);
+    expect(parseLrc('First\nSecond').map(line => line.text)).toEqual(['First', 'Second']);
+  });
 });

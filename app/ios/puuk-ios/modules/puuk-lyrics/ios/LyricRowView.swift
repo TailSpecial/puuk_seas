@@ -42,10 +42,44 @@ struct LyricPiece {
   let segment: LyricSegment?
 }
 
+// Use the very same TextKit line fragments for measurement and drawing. A UILabel
+// used as a live layer mask can otherwise clip a different wrap than boundingRect.
+@MainActor
+final class WrappedLyricText {
+  private let storage: NSTextStorage
+  private let manager = NSLayoutManager()
+  private let container: NSTextContainer
+  let size: CGSize
+
+  init(string: NSAttributedString, width: CGFloat, lineHeight: CGFloat) {
+    storage = NSTextStorage(attributedString: string)
+    container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = 0
+    container.maximumNumberOfLines = 0
+    container.lineBreakMode = .byWordWrapping
+    manager.addTextContainer(container)
+    storage.addLayoutManager(manager)
+    manager.ensureLayout(for: container)
+    size = CGSize(width: width, height: ceil(max(lineHeight, manager.usedRect(for: container).maxY)))
+  }
+
+  func glyphMask() -> CALayer {
+    let image = UIGraphicsImageRenderer(size: size).image { _ in
+      manager.drawGlyphs(forGlyphRange: manager.glyphRange(for: container), at: .zero)
+    }
+    let mask = CALayer()
+    mask.frame = CGRect(origin: .zero, size: size)
+    mask.contents = image.cgImage
+    mask.contentsScale = image.scale
+    return mask
+  }
+}
+
 struct LyricLayout {
   let y: CGFloat
   let height: CGFloat
   let pieces: [LyricPiece]
+  private(set) var wrappedText: WrappedLyricText?
   var midY: CGFloat { y + height / 2 }
 
   @MainActor
@@ -80,6 +114,11 @@ struct LyricLayout {
       }
       height = top + bandHeight + style.bottom
       pieces = parts
+    } else if synced {
+      let wrapped = WrappedLyricText(string: style.string(row.text ?? ""), width: width, lineHeight: style.lineHeight)
+      wrappedText = wrapped
+      height = style.top + wrapped.size.height + style.bottom
+      pieces = []
     } else {
       let text = row.text ?? ""
       let string = style.string(row.type == "header" ? text.uppercased() : text)
@@ -162,23 +201,20 @@ final class LyricRowView: UIControl {
     words = zip(layout.pieces, labels).compactMap { piece, label in
       piece.segment?.isWord == true ? LyricWord(piece: piece, base: label) : nil
     }
-    lineFill = synced && !row.hasWords ? UIView() : nil
+    lineFill = layout.wrappedText.map { UIView(frame: CGRect(origin: .zero, size: $0.size)) }
     super.init(frame: .zero)
     layer.anchorPoint = CGPoint(x: 0, y: 0.5)
     bounds.size = CGSize(width: width, height: layout.height)
     layer.position = CGPoint(x: 30, y: layout.midY)
+    if let lineFill, let wrapped = layout.wrappedText {
+      lineFill.frame.origin.y = (layout.height - wrapped.size.height) / 2
+      lineFill.layer.mask = wrapped.glyphMask()
+      lineFill.isUserInteractionEnabled = false
+      addSubview(lineFill)
+    }
     for label in labels {
       label.textColor = row.hasWords ? dimWord : row.type == "header" ? sectionColor : .white
-      if let lineFill {
-        lineFill.frame = label.frame
-        label.frame.origin = .zero
-        label.textColor = .white
-        lineFill.mask = label
-        lineFill.isUserInteractionEnabled = false
-        addSubview(lineFill)
-      } else {
-        addSubview(label)
-      }
+      addSubview(label)
     }
     isAccessibilityElement = row.type != "stanza"
     accessibilityLabel = row.text
