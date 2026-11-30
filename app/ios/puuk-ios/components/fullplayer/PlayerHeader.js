@@ -48,6 +48,7 @@ export default function PlayerHeader({
   menuActions,
   menuOnly = false,
   leadingActions,
+  reverbControl,
   playbackRate,
   playbackTrackId,
   onPlaybackRateChange,
@@ -110,6 +111,7 @@ export default function PlayerHeader({
       {onPlaybackRateChange && (
         <PlaybackSpeedControl
           key={playbackTrackId}
+          reverbControl={reverbControl}
           rate={playbackRate}
           onChange={onPlaybackRateChange}
           onVisibilityChange={onSpeedControlVisibilityChange}

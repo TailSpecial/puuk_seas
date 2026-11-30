@@ -56,6 +56,7 @@ import {
 } from '../utils/queueIdentity';
 import { subscribeArtistCreditsUpdated } from '../shared/domain/artistCreditEvents';
 import defaultPlaybackCoordinator from '../utils/playbackCoordinator';
+import { normalizeReverbMix } from '../utils/reverb';
 import { normalizePlaybackRate } from '../utils/playbackSpeed';
 import {
   clearSavedLastTrack,
@@ -608,14 +609,37 @@ export default function usePlayerController({ setTracks }) {
     });
     return () => { unsubscribe(); appState.remove(); network?.(); };
   }, [player, setCurrentTrack, setUpNextQueue, setWaveMode]);
+  const [reverbMix, setReverbMix] = useState(0);
+  const [reverbUnavailable, setReverbUnavailable] = useState(false);
+  const reverbMixRef = useRef(0);
+  const changeReverbMix = useCallback((value, { commit = true } = {}) => {
+    const percent = normalizeReverbMix(value);
+    if (percent === null || !nativeEQ?.setReverb) return;
+    if (percent !== reverbMixRef.current) {
+      reverbMixRef.current = percent;
+      nativeEQ.setReverb(percent);
+    }
+    if (commit) setReverbMix(percent);
+  }, []);
+  const reverbControl = useMemo(() => nativeEQ?.setReverb ? {
+    mix: reverbMix,
+    unavailable: reverbUnavailable,
+    onChange: changeReverbMix,
+  } : null, [reverbMix, reverbUnavailable, changeReverbMix]);
+
   useEffect(() => {
     if (!nativeEQ) return;
     nativeEQ.bind(player);
+    nativeEQ.setReverb?.(reverbMixRef.current);
+    const availability = nativeEQ.setReverb && nativeEQ.addListener('availability', event => {
+      setReverbUnavailable(event.unavailable);
+    });
     const reset = player.addListener('playbackStatusUpdate', event => {
       if (event.mediaServicesDidReset) nativeEQ.bind(player);
     });
     return () => {
       reset.remove();
+      availability?.remove();
       nativeEQ.unbind();
     };
   }, [player]);
@@ -1061,6 +1085,7 @@ export default function usePlayerController({ setTracks }) {
       if (lastPlayedTrackIdRef.current !== null && trackId !== null &&
           !areTrackIdsEqual(lastPlayedTrackIdRef.current, trackId)) {
         changePlaybackRate(1);
+        changeReverbMix(0);
       }
       lastPlayedTrackIdRef.current = trackId;
       const request = ++playbackRequestRef.current;
@@ -1150,7 +1175,7 @@ export default function usePlayerController({ setTracks }) {
           return { isLocal: false, uri: null, error };
         });
     },
-    [player, refreshTrackLoudness, changePlaybackRate, projectRating],
+    [player, refreshTrackLoudness, changePlaybackRate, changeReverbMix, projectRating],
   );
 
   const saveCurrentWave = useCallback((opening = false) => {
@@ -2242,6 +2267,7 @@ export default function usePlayerController({ setTracks }) {
     status,
     playbackRate,
     changePlaybackRate,
+    reverbControl,
     currentTrack,
     setCurrentTrack,
     isPlaying,

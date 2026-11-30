@@ -12,7 +12,15 @@ import { setLocalRating } from '../../offline/outbox/runtime';
 import { readMediaKey } from '../../offline';
 import { notifyOfflineIndex } from '../../offline/session';
 import { readWaveQueue, saveWaveQueue, selectLocalWaveTracks } from '../../offline/wave';
+import { nativeEQ } from '../../features/equalizer/equalizer';
 import { queueKey } from '../../utils/queueIdentity';
+
+jest.mock('../../features/equalizer/equalizer', () => ({
+  nativeEQ: {
+    bind: jest.fn(), unbind: jest.fn(), setReverb: jest.fn(),
+    addListener: jest.fn(() => ({ remove: jest.fn() })),
+  },
+}));
 
 const mockSession = { owner: { userId: 1, origin: 'https://puuk.app' }, activationId: 'a', generation: 1 };
 const mockOfflineListeners = new Set();
@@ -256,6 +264,27 @@ describe('usePlayerController', () => {
     expect(controller.playbackRate).toBe(1);
     expect(mockPlayerInstance.setPlaybackRate).toHaveBeenLastCalledWith(1);
     expect(mockPlayerInstance.shouldCorrectPitch).toBe(false);
+  });
+
+  test('reverb previews independently, commits once and resets on track change', async () => {
+    await act(async () => controller.playTrack({ id: 101 }));
+    expect(controller.reverbControl.mix).toBe(0);
+    nativeEQ.setReverb.mockClear();
+    const beforePreview = controller;
+    await act(async () => controller.reverbControl.onChange(37.1, { commit: false }));
+    expect(controller).toBe(beforePreview);
+    expect(nativeEQ.setReverb).toHaveBeenLastCalledWith(37);
+    await act(async () => controller.reverbControl.onChange(37));
+    expect(controller.reverbControl.mix).toBe(37);
+    expect(nativeEQ.setReverb).toHaveBeenCalledTimes(1);
+    await act(async () => controller.changePlaybackRate(0.85));
+    await act(async () => controller.togglePlayPause());
+    await act(async () => controller.playTrack({ id: 101 }));
+    expect(controller.reverbControl.mix).toBe(37);
+    await act(async () => controller.reverbControl.onChange(80, { commit: false }));
+    await act(async () => controller.playTrack({ id: 102 }));
+    expect(nativeEQ.setReverb).toHaveBeenLastCalledWith(0);
+    expect(controller.reverbControl.mix).toBe(0);
   });
 
   test('preview applies 0.005 steps immediately and commits without another native update', async () => {

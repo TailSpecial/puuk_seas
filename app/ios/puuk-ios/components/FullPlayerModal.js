@@ -58,6 +58,7 @@ const { width, height } = Dimensions.get('window');
 
 const FullPlayerModal = ({
   player,
+  reverbControl,
   playbackRate = 1,
   onPlaybackRateChange,
   isPlayerVisible,
@@ -1319,6 +1320,7 @@ const FullPlayerModal = ({
                         displayTitle={displayTitle}
                         handleMenuAction={handleMenuAction}
                         menuActions={menuActions}
+                        reverbControl={reverbControl}
                         playbackRate={playbackRate}
                         playbackTrackId={getTrackId(activeTrack)}
                         onPlaybackRateChange={onPlaybackRateChange}
@@ -1447,6 +1449,7 @@ const FullPlayerModal = ({
                 menuActions={menuActions}
                 handleMenuAction={handleMenuAction}
                 controls={queueControls}
+                reverbControl={reverbControl}
                 playbackRate={playbackRate}
                 onPlaybackRateChange={onPlaybackRateChange}
                 onSpeedControlVisibilityChange={setIsSpeedControlOpen}

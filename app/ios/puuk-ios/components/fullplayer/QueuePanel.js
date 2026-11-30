@@ -78,6 +78,7 @@ function QueuePanel({
   onClose,
   menuActions,
   handleMenuAction,
+  reverbControl,
   playbackRate,
   onPlaybackRateChange,
   onSpeedControlVisibilityChange,
@@ -199,6 +200,7 @@ function QueuePanel({
                 displayTitle={currentTrack?.title}
                 menuActions={menuActions}
                 handleMenuAction={handleMenuAction}
+                reverbControl={reverbControl}
                 playbackRate={playbackRate}
                 playbackTrackId={getTrackId(currentTrack)}
                 onPlaybackRateChange={onPlaybackRateChange}

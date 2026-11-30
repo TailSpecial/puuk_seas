@@ -8,7 +8,9 @@ public final class PuukEqualizerModule: Module {
   private var observation: NSKeyValueObservation?
   private var load: Task<Void, Never>?
   private var installed: AVAudioMix?
-  private var active = false
+  private var equalizerActive = false
+  private var reverbPercent = 0
+  private var active: Bool { equalizerActive || reverbPercent > 0 }
   private var unavailable = false
 
   public func definition() -> ModuleDefinition {
@@ -22,7 +24,15 @@ public final class PuukEqualizerModule: Module {
       DispatchQueue.main.async { [weak self] in
         guard let self, gains.count == 7 else { return }
         self.mix.update(gains: gains.map { NSNumber(value: $0) })
-        self.active = gains.contains { $0 != 0 }
+        self.equalizerActive = gains.contains { $0 != 0 }
+        self.refresh()
+      }
+    }
+    Function("setReverb") { (percent: Int) in
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.reverbPercent = min(100, max(0, percent))
+        self.mix.update(reverbPercent: self.reverbPercent)
         self.refresh()
       }
     }

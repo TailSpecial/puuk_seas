@@ -119,6 +119,7 @@ function AppContent() {
   const {
     player,
     status,
+    reverbControl,
     playbackRate,
     changePlaybackRate,
     currentTrack,
@@ -873,6 +874,7 @@ function AppContent() {
       {/* СЛОЙ 0 (ПОДЛОЖКА): Плеер на весь экран под карточкой */}
       <FullPlayerModal
         player={player}
+        reverbControl={reverbControl}
         playbackRate={playbackRate}
         onPlaybackRateChange={changePlaybackRate}
         isPlayerVisible={isPlayerVisible}
