@@ -8,7 +8,7 @@ import {
   isCollectionSaved,
 } from '../../offline/collections';
 import { overlayFavorites } from '../../offline/collections/runtime';
-import { getRatingOverlay, waitForOutboxDrain } from '../../offline/outbox/runtime';
+import { favoritesAfterRatingEvent, getRatingOverlay, waitForOutboxDrain } from '../../offline/outbox/runtime';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -82,34 +82,10 @@ const PlaylistTrackRow = React.memo(function PlaylistTrackRow({
   );
 
   return (
-    <View style={styles.trackRow}>
-      <PlaylistTrackMenu
-        track={track}
-        isFavorites={isFavorites}
-        onAddToPlaylist={onAddToPlaylist}
-        onEditTrack={onEditTrack}
-        onRemove={onRemove}
-        accessory={downloadControl}
-        menuStyle={styles.trackMenu}
-        style={styles.trackBody}
-        activeOpacity={0.6}
-        accessibilityRole="button"
-        accessibilityLabel={translate('playItem', { title: musicLabel(track.title, translate) })}
-        onPress={() => onPlay(index)}
-      >
-        {track.coverArt && (
-          <CoverImage source={track.coverArt} style={styles.trackThumb} />
-        )}
-        <View style={styles.trackInfo}>
-          <Text style={styles.trackTitle} numberOfLines={1}>
-            {musicLabel(track.title, translate)}
-          </Text>
-          <Text style={styles.trackArtist} numberOfLines={1}>
-            {musicLabel(track.artist, translate)}
-          </Text>
-        </View>
-      </PlaylistTrackMenu>
-    </View>
+    <PlaylistTrackMenu track={track} isFavorites={isFavorites} onAddToPlaylist={onAddToPlaylist}
+      onEditTrack={onEditTrack} onRemove={onRemove} accessory={downloadControl}
+      accessibilityLabel={translate('playItem', { title: musicLabel(track.title, translate) })}
+      onPress={() => onPlay(index)} />
   );
 });
 
@@ -174,6 +150,13 @@ export default function PlaylistScreen({
     let active = true;
     const key = isFavorites ? FAVORITES_COLLECTION : { kind: 'playlist', collectionId: playlistId };
     const unsubscribe = subscribeOfflineIndex((event) => {
+      if (isFavorites && event.session === offlineSession && ['rating', 'rating-overlay', 'ratings-refreshed'].includes(event.type)) {
+        if (event.type === 'ratings-refreshed') ++snapshotRevision.current;
+        setTracks(previous => favoritesAfterRatingEvent(previous, event)
+          .map(track => normalizeTrack(track, { serverUrl: SERVER_URL })).filter(Boolean));
+        setIsLoading(false);
+        return;
+      }
       if (event.type !== 'collection' || event.session !== offlineSession ||
           event.kind !== key.kind || String(event.collectionId) !== String(key.collectionId)) return;
       const revision = ++snapshotRevision.current;
@@ -610,43 +593,6 @@ const styles = StyleSheet.create({
   playlistSubtitleText: {
     fontSize: 14,
     color: '#8E8E93',
-  },
-  trackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-  },
-  trackBody: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 44,
-  },
-  trackMenu: {
-    flex: 1,
-    flexDirection: 'row',
-  },
-  trackThumb: {
-    width: 40,
-    height: 40,
-    borderRadius: 6,
-    marginRight: 12,
-    backgroundColor: '#1c1c22',
-  },
-  trackInfo: {
-    flex: 1,
-    marginRight: 16,
-  },
-  trackTitle: {
-    fontSize: 15,
-    color: '#fff',
-    fontWeight: '500',
-    marginBottom: 3,
-  },
-  trackArtist: {
-    fontSize: 13,
-    color: '#8e8e93',
   },
   emptyState: {
     paddingTop: 50,

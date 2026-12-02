@@ -1,7 +1,7 @@
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { localizedErrorMessage } from '../../shared/localization/errorMessage';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import TrackCard from '../../shared/components/TrackCard';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
@@ -357,61 +357,9 @@ export default function ArtistScreen({
                 const trackMetaText = metaParts.join(' · ');
 
                 return (
-                  <TrackRowMenu
-                    key={String(trackId)}
-                    track={track}
-                    testID={`track-row-${trackId}`}
-                    style={styles.trackRow}
-                    activeOpacity={0.6}
-                    onPress={() => onPlayTrack && onPlayTrack(track)}
-                    accessibilityRole="button"
-                    accessibilityLabel={translate('playItem', { title: musicLabel(track.title, translate) || translate('trackLowercase') })}
-                  >
-                    <Text style={styles.trackNumber}>{index + 1}</Text>
-                    {track.coverArt ? (
-                      <CoverImage
-                        source={track.coverArt}
-                        style={styles.trackThumb}
-                      />
-                    ) : null}
-                    <View style={styles.trackInfo}>
-                      <Text
-                        style={styles.trackTitle}
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                      >
-                        {musicLabel(track.title, translate)}
-                      </Text>
-                      {trackMetaText ? (
-                        <Text
-                          style={styles.trackMeta}
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                        >
-                          {trackMetaText}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {durationText ? (
-                      <Text style={styles.trackDuration}>{durationText}</Text>
-                    ) : null}
-                    {onPressEllipsis ? (
-                      <TouchableOpacity
-                        testID={`track-ellipsis-${trackId}`}
-                        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                        onPress={() => onPressEllipsis(track)}
-                        style={styles.ellipsisBtn}
-                        accessibilityRole="button"
-                        accessibilityLabel={translate('trackOptions')}
-                      >
-                        <Ionicons
-                          name="ellipsis-horizontal"
-                          size={18}
-                          color="#555"
-                        />
-                      </TouchableOpacity>
-                    ) : null}
-                  </TrackRowMenu>
+                  <TrackCard key={String(trackId)} track={track} playTestID={`track-row-${trackId}`}
+                    menuTestID={`track-ellipsis-${trackId}`} meta={trackMetaText} detail={durationText}
+                    onPress={onPlayTrack} onPressEllipsis={onPressEllipsis} />
                 );
               })}
             </View>
@@ -605,50 +553,6 @@ const styles = StyleSheet.create({
   },
   tracksContainer: {
     gap: 2,
-  },
-  trackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-  },
-  trackNumber: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#8e8e93',
-    width: 24,
-    textAlign: 'center',
-    marginRight: 8,
-  },
-  trackThumb: {
-    width: 40,
-    height: 40,
-    borderRadius: 6,
-    backgroundColor: '#1c1c1e',
-    marginRight: 12,
-  },
-  trackInfo: {
-    flex: 1,
-    marginRight: 10,
-  },
-  trackTitle: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#fff',
-    marginBottom: 2,
-  },
-  trackMeta: {
-    fontSize: 13,
-    color: '#8e8e93',
-  },
-  trackDuration: {
-    fontSize: 14,
-    color: '#8e8e93',
-    marginRight: 8,
-  },
-  ellipsisBtn: {
-    padding: 4,
   },
   albumsContainer: {
     gap: 8,

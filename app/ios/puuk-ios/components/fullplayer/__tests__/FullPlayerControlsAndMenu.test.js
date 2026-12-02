@@ -29,7 +29,10 @@ jest.mock('expo-haptics', () => ({
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
 jest.mock('../lyrics/AppleLyricsView', () => 'AppleLyricsView');
-jest.mock('../QueuePanel', () => 'QueuePanel');
+jest.mock('../QueuePanel', () => {
+  const React = require('react');
+  return React.memo(props => React.createElement('QueuePanel', props));
+});
 jest.mock('../PlayerControls', () => 'PlayerControls');
 jest.mock('../PlayerNetworkBanner', () => 'PlayerNetworkBanner');
 jest.mock('../ChasingArrowsIcon', () => 'ChasingArrowsIcon');
@@ -95,9 +98,12 @@ jest.mock('react-native-reanimated', () => {
       Text,
     },
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
-    useAnimatedStyle: (fn) => fn(),
+    useAnimatedStyle: (fn) => {
+      const style = require('react').useRef({}).current;
+      return Object.assign(style, fn());
+    },
     withSpring: (to) => to,
-    withTiming: (to) => to,
+    withTiming: jest.fn((to) => to),
     withSequence: (...args) => args[0],
     cancelAnimation: jest.fn(),
     runOnJS: (fn) => fn,
@@ -106,6 +112,9 @@ jest.mock('react-native-reanimated', () => {
     ReduceMotion: { System: 'system' },
     Easing: {
       bezier: () => () => {},
+      out: (easing) => easing,
+      back: () => (value) => value,
+      cubic: (value) => value ** 3,
     },
     FadeIn: { duration: () => ({}) },
     FadeOut: { duration: () => ({}) },
@@ -195,6 +204,67 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
       if (renderer) await act(async () => renderer.unmount());
       fetch.mockRestore();
     }
+  });
+
+  it('starts the lyrics morph and rotation in the press handler, including when switching from queue', async () => {
+    const { withTiming } = require('react-native-reanimated');
+    const fetch = jest.spyOn(api, 'authFetch').mockResolvedValue({
+      ok: true, json: async () => ({ lyrics: '[00:01.00]First line' }),
+    });
+    let renderer;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<FullPlayerModal isPlayerVisible currentTrack={mockTrack} />);
+      });
+      const controls = () => renderer.root.findByType('PlayerControls').props;
+      const lyrics = () => renderer.root.findByType('AppleLyricsView').props;
+      const open = async () => {
+        withTiming.mockClear();
+        await act(async () => {
+          controls().onToggleLyrics();
+          expect(withTiming).toHaveBeenCalledWith(1, expect.objectContaining({ duration: 750 }));
+          expect(withTiming).toHaveBeenCalledWith(360, expect.objectContaining({ duration: 850 }));
+        });
+        expect(controls().isQueueVisible).toBe(false);
+        expect(lyrics().isLyricsView).toBe(true);
+      };
+      const hiddenQueue = renderer.root.findByType('QueuePanel').props;
+      await open();
+      expect(renderer.root.findByType('QueuePanel').props).toBe(hiddenQueue);
+      await act(async () => lyrics().onCloseLyrics());
+      expect(lyrics().isLyricsView).toBe(false);
+      await open();
+      await act(async () => controls().onToggleQueue());
+      expect(controls().isQueueVisible).toBe(true);
+      expect(lyrics().isLyricsView).toBe(false);
+      await open();
+      await act(async () => controls().onToggleLyrics());
+      expect(lyrics().isLyricsView).toBe(false);
+    } finally {
+      if (renderer) await act(async () => renderer.unmount());
+      fetch.mockRestore();
+    }
+  });
+
+  it('shows play as soon as the coordinator accepts pause, before the audio status updates', async () => {
+    let renderer;
+    const props = { currentTrack: mockTrack, isPlayerVisible: true, isPlaying: true };
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <FullPlayerModal {...props} currentPlayback={{ intent: 'play', status: 'playing' }} />,
+      );
+    });
+    const controls = () => renderer.root.findByType('PlayerControls').props;
+    expect(controls().isPlaying).toBe(true);
+    await act(async () => renderer.update(
+      <FullPlayerModal {...props} currentPlayback={{ intent: 'pause', status: 'paused' }} />,
+    ));
+    expect(controls().isPlaying).toBe(false);
+    await act(async () => renderer.update(
+      <FullPlayerModal {...props} isPlaying={false} currentPlayback={{ intent: 'play', status: 'starting' }} />,
+    ));
+    expect(controls().isPlaying).toBe(true);
+    await act(async () => renderer.unmount());
   });
 
   it('renders the speed control between the loading badge and menu', async () => {

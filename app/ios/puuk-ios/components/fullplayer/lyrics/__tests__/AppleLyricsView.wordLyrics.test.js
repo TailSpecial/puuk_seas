@@ -92,7 +92,6 @@ jest.mock('react-native-reanimated', () => {
 describe('AppleLyricsView with wordLyrics (Contract v1)', () => {
   const defaultProps = {
     isLyricsView: true,
-    isLyricsMounted: true,
     currentTrack: { id: 'test-track-001', title: 'Test Track', artist: 'Artist' },
     currentTime: 0,
     isPlayerVisible: true,
@@ -107,14 +106,12 @@ describe('AppleLyricsView with wordLyrics (Contract v1)', () => {
     height: 812,
     contentAnimatedStyle: {},
     lyricsTransition: { value: 1 },
-    lyricsRotation: { value: 0 },
     lyricsViewAnimatedStyle: {},
     lyricsMiniHeaderAnimatedStyle: {},
     lyricsMiniTextAnimatedStyle: {},
     lyricsMiniHeartAnimatedStyle: {},
     lyricsContentAnimatedStyle: {},
-    setIsLyricsView: jest.fn(),
-    setIsLyricsMounted: jest.fn(),
+    onCloseLyrics: jest.fn(),
     lyricsHeaderSwipeGesture: {},
     onClose: jest.fn(),
   };

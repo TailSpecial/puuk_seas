@@ -32,7 +32,13 @@ jest.mock('../../../../offline', () => ({
 
 function AppleLyricsView(props) {
   const lyricsResult = usePlayerLyrics(props.currentTrack, undefined, props.isPlayerVisible);
-  return <LyricsView {...props} lyricsResult={lyricsResult} />;
+  const [compact, setCompact] = React.useState(false);
+  const onCompactChange = React.useCallback(value => {
+    setCompact(value);
+    props.onLyricsCompactChange(value);
+  }, [props.onLyricsCompactChange]);
+  return <LyricsView {...props} lyricsResult={lyricsResult} isEffectivelyCompact={props.isLyricsView && compact}
+    onLyricsCompactChange={onCompactChange} />;
 }
 
 let lastPanGesture = {};
@@ -121,7 +127,6 @@ describe('AppleLyricsView', () => {
 
   const defaultProps = {
     isLyricsView: true,
-    isLyricsMounted: true,
     currentTrack: { id: 42, title: 'Test Song', artist: 'Test Artist' },
     currentTime: 12,
     isPlayerVisible: true,
@@ -135,15 +140,14 @@ describe('AppleLyricsView', () => {
     width: 390,
     height: 844,
     contentAnimatedStyle: {},
-    lyricsTransition: { value: 1 },
-    lyricsRotation: { value: 360 },
+    // The panel reads the transition. A render must never restart the parent's animation.
+    lyricsTransition: Object.freeze({ value: 1 }),
     lyricsViewAnimatedStyle: {},
     lyricsMiniHeaderAnimatedStyle: {},
     lyricsMiniTextAnimatedStyle: {},
     lyricsMiniHeartAnimatedStyle: {},
     lyricsContentAnimatedStyle: {},
-    setIsLyricsView: jest.fn(),
-    setIsLyricsMounted: jest.fn(),
+    onCloseLyrics: jest.fn(),
     lyricsHeaderSwipeGesture: {},
     onClose: jest.fn(),
     onExitCompactMode: jest.fn(),
@@ -314,13 +318,13 @@ describe('AppleLyricsView', () => {
     authFetch.mockResolvedValueOnce({ json: async () => ({ lyrics: '[00:01.00]First\n[00:04.00]Next', isSynced: true }) });
     let renderer;
     await act(async () => { renderer = TestRenderer.create(<AppleLyricsView {...defaultProps}
-      isLyricsView={false} isLyricsMounted={false} currentTime={2} />); });
+      isLyricsView={false} currentTime={2} />); });
     const first = renderer.root.findAllByType(AnimatedLyricLine)[0];
     expect(first.props.isActive).toBe(true);
     act(() => { renderer.update(<AppleLyricsView {...defaultProps} currentTime={2} />); });
     expect(renderer.root.findAllByType(AnimatedLyricLine)[0]).toBe(first);
     act(() => { renderer.update(<AppleLyricsView {...defaultProps}
-      isPlayerVisible={false} isLyricsView={false} isLyricsMounted={false} />); });
+      isPlayerVisible={false} isLyricsView={false} />); });
     expect(renderer.root.findAllByType(AnimatedLyricLine)).toHaveLength(0);
     act(() => { renderer.unmount(); });
   });

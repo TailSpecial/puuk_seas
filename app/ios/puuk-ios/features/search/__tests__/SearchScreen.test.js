@@ -1,8 +1,11 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { TextInput, TouchableOpacity, Text } from 'react-native';
+import { FlatList, Keyboard, TextInput, TouchableOpacity, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import SearchScreen from '../SearchScreen';
+import SearchTracksScreen from '../SearchTracksScreen';
+import { SearchHistoryProvider } from '../useSearchHistory';
+import Storage from 'expo-sqlite/kv-store';
 import { authFetch } from '../../../shared/api/api';
 
 jest.mock('../../../shared/api/api', () => ({
@@ -16,6 +19,11 @@ jest.mock('../../../shared/storage/settings', () => ({
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 34 }) }));
+jest.mock('expo-sqlite/kv-store', () => ({
+  getItemAsync: jest.fn().mockResolvedValue(null),
+  setItemAsync: jest.fn().mockResolvedValue(undefined),
+}));
 
 jest.mock('react-native-reanimated', () => {
   const { View } = require('react-native');
@@ -45,15 +53,143 @@ jest.mock('react-native-reanimated', () => {
 describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => {
   const mockNavigation = {
     navigate: jest.fn(),
+    addListener: () => () => {},
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    authFetch.mockReset();
     jest.useFakeTimers();
   });
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  test('replays a saved query and previews three tracks before the albums without promoting a tied result', async () => {
+    Storage.getItemAsync.mockResolvedValueOnce(JSON.stringify({ queries: ['Portishead'], findings: [] }));
+    const tracks = Array.from({ length: 5 }, (_, index) => ({ id: `t-${index}`, title: `Song ${index}`, artist: 'Portishead' }));
+    authFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        tracks,
+        albums: [{ id: 1, title: 'Portishead' }],
+        artists: [{ id: 'band', name: 'Portishead' }],
+        best_match: null,
+      }),
+    });
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <SearchHistoryProvider userId={1} serverUrl="https://puuk.app">
+          <SearchScreen navigation={mockNavigation} />
+        </SearchHistoryProvider>,
+      );
+    });
+    const button = (label) => renderer.root.findAllByType(TouchableOpacity)
+      .find(({ props }) => props.accessibilityLabel === label);
+    const input = renderer.root.findByType(TextInput);
+    const hideKeyboard = jest.spyOn(Keyboard, 'dismiss');
+    try {
+      await act(async () => button('Search again for Portishead').props.onPress());
+      expect(hideKeyboard).toHaveBeenCalled();
+      expect(input.props.value).toBe('Portishead');
+      expect(renderer.root.findAllByProps({ children: 'Top result' })).toHaveLength(0);
+      expect(renderer.root.findAllByType(Text)
+        .filter(({ props }) => ['Tracks', 'Albums', 'Artists'].includes(props.children))
+        .map(({ props }) => props.children)).toEqual(['Tracks', 'Albums', 'Artists']);
+      expect(renderer.root.findAllByType(Text)
+        .filter(({ props }) => typeof props.children === 'string' && props.children.startsWith('Song '))
+        .map(({ props }) => props.children)).toEqual(['Song 0', 'Song 1', 'Song 2']);
+      await act(async () => renderer.root.findAllByType(TouchableOpacity)
+        .find(({ props }) => props.children?.[0]?.props?.children === 'All tracks').props.onPress());
+      expect(mockNavigation.navigate).toHaveBeenCalledWith('SearchTracks', { query: 'Portishead' });
+      expect(input.props.value).toBe('Portishead');
+
+      await act(async () => renderer.root.findByProps({ testID: 'album-card-1' }).props.onPress());
+      await act(async () => button('Clear search').props.onPress());
+      expect(renderer.root.findAllByProps({ children: 'Recent finds' }).length).toBeGreaterThan(0);
+      const [storageKey, stored] = Storage.setItemAsync.mock.calls.at(-1);
+      expect(storageKey).toContain('user_1');
+      expect(JSON.parse(stored)).toMatchObject({
+        queries: ['Portishead'], findings: [{ type: 'album', item: { id: 1 } }],
+      });
+    } finally {
+      hideKeyboard.mockRestore();
+      act(() => renderer.unmount());
+    }
+  });
+
+  test('keeps the first page and retries the same offset when loading more tracks fails', async () => {
+    authFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ tracks: [{ id: 'a' }], next_offset: 1 }) })
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ tracks: [{ id: 'b' }], next_offset: null }) });
+    let renderer;
+    await act(async () => { renderer = TestRenderer.create(<SearchTracksScreen route={{ params: { query: 'Тень' } }} />); });
+    const list = () => renderer.root.findByType(FlatList).props;
+    try {
+      await act(async () => list().onEndReached());
+      expect(list().data.map(({ id }) => id)).toEqual(['a']);
+      await act(async () => renderer.root.findAllByType(TouchableOpacity)
+        .find(({ props }) => props.children?.props?.children === 'Try again').props.onPress());
+      expect(list().data.map(({ id }) => id)).toEqual(['a', 'b']);
+      expect(authFetch.mock.calls.map(([url]) => url)).toEqual(
+        [0, 1, 1].map((offset) => `/api/search/tracks?q=${encodeURIComponent('Тень')}&offset=${offset}`),
+      );
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  test('фокусирует поле только при повторном тапе и сохраняет запрос при возврате из альбома', async () => {
+    const listeners = new Map();
+    let focused = false;
+    const navigation = {
+      ...mockNavigation,
+      isFocused: () => focused,
+      addListener: (event, callback) => {
+        listeners.set(event, callback);
+        return () => listeners.delete(event);
+      },
+    };
+    authFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ albums: [{ id: 1, title: 'Dummy', artist: 'Portishead' }] }),
+    });
+    let renderer;
+    await act(async () => { renderer = TestRenderer.create(<SearchScreen navigation={navigation} />); });
+    const input = renderer.root.findByType(TextInput);
+    try {
+      act(() => {
+        listeners.get('tabPress')();
+        focused = true;
+        listeners.get('focus')?.();
+        jest.advanceTimersByTime(500);
+      });
+      expect(input.instance.focus).not.toHaveBeenCalled();
+      act(() => listeners.get('tabPress')());
+      expect(input.instance.focus).toHaveBeenCalledTimes(1);
+
+      act(() => input.props.onChangeText('port'));
+      await act(async () => { jest.advanceTimersByTime(400); });
+      const album = () => renderer.root.findByProps({ testID: 'album-card-1' });
+      act(() => {
+        album().props.onPress();
+        focused = false;
+        listeners.get('blur')();
+        focused = true;
+        listeners.get('focus')?.();
+        jest.advanceTimersByTime(500);
+      });
+      expect(navigation.navigate).toHaveBeenCalledWith('Album', expect.objectContaining({ albumId: 1 }));
+      expect(input.instance.blur).toHaveBeenCalled();
+      expect(input.instance.focus).toHaveBeenCalledTimes(1);
+      expect(input.props.value).toBe('port');
+      expect(album()).toBeDefined();
+    } finally {
+      act(() => renderer.unmount());
+    }
+    expect(listeners.size).toBe(0);
   });
 
   test('нормализует legacy track_id, сохраняет все поля и генерирует fallback coverArt', async () => {
@@ -105,9 +241,9 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
     expect(coverImage).toBeDefined();
 
     // Verify onPlayTrack receives canonical track with preserved fields
-    const trackRowTouchable = renderer.root.findAllByProps({
-      activeOpacity: 0.65,
-    })[0];
+    const trackRowTouchable = renderer.root.findAllByType(TouchableOpacity).find(
+      node => node.props.accessibilityLabel === 'Play Legacy Search Track by Search Artist',
+    );
     await act(async () => {
       trackRowTouchable.props.onPress();
     });
@@ -229,11 +365,11 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
       jest.advanceTimersByTime(400);
     });
 
-    // Трек с совпадающим ID показывает иконку громкости
+    // Статус воспроизведения передаётся цветом названия и состоянием кнопки.
     const volumeIconsValid = rendererPlaying.root.findAll(
       (n) => n.type === Ionicons && n.props.name === 'volume-high',
     );
-    expect(volumeIconsValid).toHaveLength(1);
+    expect(volumeIconsValid).toHaveLength(0);
 
     // Заголовок играющего трека подсвечен
     const titlePlaying = rendererPlaying.root.findByProps({

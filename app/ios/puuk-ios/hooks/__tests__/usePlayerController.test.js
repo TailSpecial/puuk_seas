@@ -569,6 +569,46 @@ describe('usePlayerController', () => {
     expect(controller.currentTrack.is_liked).toBe(false);
   });
 
+  test('player heart reflects a like before SQLite commits and follows track switches', async () => {
+    await act(async () => controller.playTrackList([{ id: 41 }, { id: 42, is_liked: false }]));
+    let finish;
+    const save = setLocalRating.getMockImplementation();
+    setLocalRating.mockImplementationOnce(async (...args) => {
+      await new Promise(resolve => { finish = resolve; });
+      return save(...args);
+    });
+    let pending;
+    await act(async () => {
+      pending = controller.handleToggleLike(controller.currentTrack, controller.playerIsLiked);
+    });
+    expect(controller.playerIsLiked).toBe(true);
+    expect(controller.currentTrack.is_liked).toBeFalsy();
+
+    await act(async () => controller.handleToggleLike(controller.currentTrack, controller.playerIsLiked));
+    expect(setLocalRating).toHaveBeenCalledTimes(1);
+    await act(async () => controller.fetchNextTrack());
+    expect(controller.currentTrack.id).toBe(42);
+    expect(controller.playerIsLiked).toBe(false);
+    await act(async () => { finish(); await pending; });
+    expect(controller.playerIsLiked).toBe(false);
+    await act(async () => controller.playTrack({ id: 41, is_liked: false }));
+    expect(controller.playerIsLiked).toBe(true);
+  });
+
+  test('player heart removes a like immediately and restores it if SQLite fails', async () => {
+    await act(async () => controller.playTrackList([{ id: 41, is_liked: true }]));
+    let fail;
+    setLocalRating.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    let pending;
+    await act(async () => {
+      pending = controller.handleToggleLike(controller.currentTrack, controller.playerIsLiked);
+    });
+    expect(controller.playerIsLiked).toBe(false);
+    expect(setLocalRating).toHaveBeenCalledWith(mockSession, expect.objectContaining({ id: 41 }), 'neutral');
+    await act(async () => { fail(new Error('SQLite unavailable')); await pending; });
+    expect(controller.playerIsLiked).toBe(true);
+  });
+
   test('a slow local commit keeps the command enabled and applies only after commit', async () => {
     await act(async () => controller.playTrackList([{ id: 41, is_liked: false }]));
     const token = selection();

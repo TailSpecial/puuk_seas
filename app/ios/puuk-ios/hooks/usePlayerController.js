@@ -197,18 +197,27 @@ function mergeUniqueQueue(existing, incoming, maxBuffer = MAX_QUEUE_BUFFER) {
   return merged.slice(0, Math.max(maxBuffer, (existing || []).length));
 }
 
+function readTrackLike(track, fallback) {
+  return fallback ?? !!track.is_liked;
+}
+
+function trackIsLiked(track, favorites, overlay, fallback) {
+  const id = String(getTrackId(track));
+  const entry = overlay.get(id);
+  if (entry?.state === 'missing') return false;
+  if (entry && entry.state !== 'failed') return entry.rating === 'like';
+  return favorites ? favorites.has(id) : readTrackLike(track, fallback);
+}
+
 export default function usePlayerController({ setTracks }) {
   const translate = useTranslation();
   const ratingOverlayRef = useRef(new Map());
   const favoriteIdsRef = useRef(null);
+  const [getRowLike, setRowLikeReader] = useState(() => readTrackLike);
   const serverDislikeIdsRef = useRef(new Set());
   const projectRating = useCallback((track) => {
     if (!track) return track;
-    const id = String(getTrackId(track));
-    const entry = ratingOverlayRef.current.get(id);
-    const liked = entry?.state === 'missing' ? false
-      : entry && entry.state !== 'failed' ? entry.rating === 'like'
-      : favoriteIdsRef.current ? favoriteIdsRef.current.has(id) : !!track.is_liked;
+    const liked = trackIsLiked(track, favoriteIdsRef.current, ratingOverlayRef.current);
     return liked === !!track.is_liked ? track : carryQueueIdentity(track, { ...track, is_liked: liked });
   }, []);
   const projectTrackRatings = useCallback((tracks) => {
@@ -240,6 +249,7 @@ export default function usePlayerController({ setTracks }) {
   const [dislikeIds, setDislikeIds] = useState(new Set());
   const dislikeIdsRef = useRef(new Set());
   const ratingWritesRef = useRef(new Map());
+  const [optimisticLikes, setOptimisticLikes] = useState(new Map());
   const [dislikePending, setDislikePending] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isPlayerVisible, setIsPlayerVisible] = useState(false);
@@ -1923,6 +1933,9 @@ export default function usePlayerController({ setTracks }) {
   );
 
   const applyRatingProjection = useCallback(() => {
+    const favorites = favoriteIdsRef.current;
+    const overlay = new Map(ratingOverlayRef.current);
+    setRowLikeReader(() => (track, fallback) => trackIsLiked(track, favorites, overlay, fallback));
     const dislikes = overlayDislikeIds(
       serverDislikeIdsRef.current, ratingOverlayRef.current.values(),
     );
@@ -1946,8 +1959,10 @@ export default function usePlayerController({ setTracks }) {
     if (type === 'closed' || type === 'opened') {
       ratingOverlayRef.current.clear();
       favoriteIdsRef.current = null;
+      setRowLikeReader(() => readTrackLike);
       serverDislikeIdsRef.current = new Set();
       ratingWritesRef.current.clear();
+      setOptimisticLikes(new Map());
       setDislikePending(false);
       setDislikeIds(new Set());
       dislikeIdsRef.current = new Set();
@@ -1992,7 +2007,7 @@ export default function usePlayerController({ setTracks }) {
     };
   }, []);
 
-  const toggleRating = useCallback(async (track, target) => {
+  const toggleRating = useCallback(async (track, target, displayedLike) => {
     const session = getOfflineSession();
     const id = getTrackId(track);
     if (!session || id === null || !mountedRef.current) return;
@@ -2001,23 +2016,37 @@ export default function usePlayerController({ setTracks }) {
     if (writes.has(key)) return;
     const active = areTrackIdsEqual(currentTrackRef.current, id);
     const selection = currentRequestIdRef.current;
-    writes.set(key, target);
+    const write = { target };
+    writes.set(key, write);
+    // App hearts send the state the user tapped. The lock-screen command
+    // provides only a selection, so it still resolves the persisted rating.
+    const nextLike = target === 'like' && typeof displayedLike === 'boolean'
+      ? !displayedLike
+      : undefined;
+    if (nextLike !== undefined) {
+      setOptimisticLikes(previous => new Map(previous).set(key, nextLike));
+    }
     if (target === 'dislike') setDislikePending(true);
     if (active) {
       if (player?.setFavoritePending) player.setFavoritePending(selection || '', true);
       else player?.setFavoriteState?.(selection || '', !!currentTrackRef.current.is_liked, false);
     }
     try {
-      const rating = (await getRatingOverlay(session, key)).find((entry) =>
-        entry.trackId === key && ['pending', 'synced'].includes(entry.state),
-      );
-      if (!mountedRef.current || !isOfflineSessionCurrent(session)) return;
-      const alreadyRated = rating ? rating.rating === target : target === 'like'
-        ? !!projectRating(areTrackIdsEqual(currentTrackRef.current, id) ? currentTrackRef.current : track)?.is_liked
-        : dislikeIdsRef.current.has(key);
-      await saveRatingWithFeedback(session, track, alreadyRated ? 'neutral' : target);
+      let nextRating = nextLike ? 'like' : 'neutral';
+      if (nextLike === undefined) {
+        const rating = (await getRatingOverlay(session, key)).find((entry) =>
+          entry.trackId === key && ['pending', 'synced'].includes(entry.state),
+        );
+        if (!mountedRef.current || !isOfflineSessionCurrent(session)) return;
+        const latestTrack = areTrackIdsEqual(currentTrackRef.current, id) ? currentTrackRef.current : track;
+        const alreadyRated = rating ? rating.rating === target : target === 'like'
+          ? !!projectRating(latestTrack)?.is_liked
+          : dislikeIdsRef.current.has(key);
+        nextRating = alreadyRated ? 'neutral' : target;
+      }
+      await saveRatingWithFeedback(session, track, nextRating);
       if (
-        !alreadyRated && target === 'dislike' && isOfflineSessionCurrent(session) &&
+        nextRating === 'dislike' && isOfflineSessionCurrent(session) &&
         isWaveSessionRef.current && selection === currentRequestIdRef.current &&
         areTrackIdsEqual(currentTrackRef.current, id)
       ) {
@@ -2032,9 +2061,18 @@ export default function usePlayerController({ setTracks }) {
         showRatingError();
       }
     } finally {
-      if (mountedRef.current && isOfflineSessionCurrent(session)) {
+      if (mountedRef.current && isOfflineSessionCurrent(session) && writes.get(key) === write) {
         writes.delete(key);
-        setDislikePending([...writes.values()].includes('dislike'));
+        if (nextLike !== undefined) {
+          setOptimisticLikes(previous => {
+            const remaining = new Map(previous);
+            remaining.delete(key);
+            return remaining;
+          });
+        }
+        if (target === 'dislike') {
+          setDislikePending([...writes.values()].some(pending => pending.target === 'dislike'));
+        }
         if (areTrackIdsEqual(currentTrackRef.current, id)) {
           const currentSelection = currentRequestIdRef.current || '';
           player?.setFavoritePending?.(currentSelection, false);
@@ -2044,7 +2082,7 @@ export default function usePlayerController({ setTracks }) {
     }
   }, [player, projectRating, fetchNextTrack]);
 
-  const handleToggleLike = useCallback((track) => toggleRating(track, 'like'), [toggleRating]);
+  const handleToggleLike = useCallback((track, displayedLike) => toggleRating(track, 'like', displayedLike), [toggleRating]);
   const handleToggleDislike = useCallback((track) => toggleRating(track, 'dislike'), [toggleRating]);
 
   // The selection token belongs to the track shown when the remote command fired.
@@ -2308,6 +2346,8 @@ export default function usePlayerController({ setTracks }) {
     playTrack,
     playTrackList,
     handleToggleLike,
+    playerIsLiked: optimisticLikes.get(String(getTrackId(currentTrack))) ?? !!currentTrack?.is_liked,
+    getRowLike,
     handleToggleDislike,
     dislikeIds,
     dislikePending,

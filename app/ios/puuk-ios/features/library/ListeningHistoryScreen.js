@@ -4,10 +4,31 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
 import { fetchCatalogWithCache, DEFAULT_TTL_MS } from '../../shared/api/apiCache';
 import { areTrackIdsEqual, getTrackId, normalizeTrack } from '../../shared/domain/trackAdapter';
-import { useTranslation } from '../../shared/localization/useLanguage';
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { useLibraryListening } from './LibraryListeningContext';
 import { libraryColors, useLibraryAccent } from './libraryTheme';
-import HistoryTrackRow from './HistoryTrackRow';
+import TrackCard from '../../shared/components/TrackCard';
+import { translateMessage } from '../../shared/localization/translations';
+
+function formatRelativeTime(dateStr, language) {
+  if (!dateStr) return '';
+  try {
+    const utcDate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(dateStr)
+      ? dateStr.replace(' ', 'T') + 'Z' : dateStr;
+    const date = new Date(utcDate);
+    if (!Number.isFinite(date.getTime())) return '';
+    const now = new Date();
+    const diffSec = Math.floor((now - date) / 1000);
+
+    if (diffSec < 60) return translateMessage('justNow', language);
+    if (diffSec < 3600) return translateMessage('minutesAgo', language, { count: Math.floor(diffSec / 60) });
+    if (diffSec < 86400) return translateMessage('hoursAgo', language, { count: Math.floor(diffSec / 3600) });
+    if (diffSec < 172800) return translateMessage('yesterday', language);
+    return date.toLocaleDateString(language, { day: 'numeric', month: 'short' });
+  } catch (e) {
+    return '';
+  }
+}
 
 const isPage = (page) => Array.isArray(page?.items) && 'next_cursor' in page;
 
@@ -20,6 +41,7 @@ function normalizePage(page) {
 
 export default function ListeningHistoryScreen({ userId, currentTrack, isPlaying, onPlayTrack, onPressEllipsis }) {
   const translate = useTranslation();
+  const language = useLanguage();
   const accentColor = useLibraryAccent();
   const { bottom } = useSafeAreaInsets();
   const { history, favorites, toggleFavorite } = useLibraryListening();
@@ -102,14 +124,15 @@ export default function ListeningHistoryScreen({ userId, currentTrack, isPlaying
       data={tracks}
       keyExtractor={(track) => track.history_id == null ? `recent-${getTrackId(track)}` : String(track.history_id)}
       renderItem={({ item }) => (
-        <HistoryTrackRow
+        <TrackCard
           track={item}
-          isCurrentPlaying={areTrackIdsEqual(currentTrack, item)}
-          isPlaying={isPlaying}
-          isLiked={likedIds.has(String(getTrackId(item)))}
+          meta={formatRelativeTime(item.played_at, language)}
+          current={areTrackIdsEqual(currentTrack, item)}
+          playing={isPlaying}
+          liked={likedIds.has(String(getTrackId(item)))}
           accentColor={accentColor}
-          onPlayTrack={onPlayTrack}
-          onToggleFavorite={toggleFavorite}
+          onPress={onPlayTrack}
+          onFavorite={toggleFavorite}
           onPressEllipsis={onPressEllipsis}
         />
       )}

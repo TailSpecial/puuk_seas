@@ -165,6 +165,9 @@ const MiniPlayerBar = ({
       >
         <TouchableOpacity
           testID="mini-like-button"
+          accessibilityRole="button"
+          accessibilityLabel={translate(trackIsLiked ? 'removeFromFavorites' : 'addToFavorites')}
+          accessibilityState={{ selected: trackIsLiked }}
           style={styles.miniPlayerButton}
           onPress={(e) => {
             e.stopPropagation();

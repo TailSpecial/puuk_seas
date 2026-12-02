@@ -4,6 +4,7 @@ import React, {
   useContext,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -41,6 +42,37 @@ function QueueCell({ index, style, children, ...props }) {
   );
 }
 
+const QueueRow = React.memo(function QueueRow({
+  item, index, previous, next, first,
+  playTrack, moveTrack, removeTrack,
+  ...presentation
+}) {
+  const move = (delta) => {
+    const target = delta < 0 ? previous : next;
+    if (target) moveTrack?.(queueKey(item), queueKey(target));
+  };
+  return (
+    <QueueItem
+      {...presentation}
+      item={item}
+      onPress={() => playTrack(item, { source: 'queue', queueIndex: index })}
+      onRemove={() => removeTrack?.(queueKey(item))}
+      onMove={move}
+      canMoveUp={Boolean(previous)}
+      canMoveDown={Boolean(next)}
+      onPlayNext={() => moveTrack?.(queueKey(item), queueKey(first))}
+    />
+  );
+});
+
+const QUEUE_MASK = (
+  <LinearGradient
+    colors={['black', 'black', 'transparent']}
+    locations={[0, 0.92, 1]}
+    style={StyleSheet.absoluteFill}
+  />
+);
+
 function ModeButton({ label, icon, active, onPress, badge, disabled }) {
   return (
     <TouchableOpacity
@@ -68,7 +100,6 @@ function ModeButton({ label, icon, active, onPress, badge, disabled }) {
 function QueuePanel({
   queueAnimatedStyle,
   isQueueVisible,
-  isLyricsView,
   queueHeaderSwipeGesture,
   upNextQueue = [],
   playTrack,
@@ -189,11 +220,68 @@ function QueuePanel({
     [cancelDrag],
   );
 
+  const handleListLayout = useCallback((event) => {
+    viewport.current = event.nativeEvent.layout.height;
+  }, []);
+  const handleListScroll = useCallback((event) => {
+    scroll.current = event.nativeEvent.contentOffset.y;
+    if (drag.current) dragScroll.value = scroll.current - drag.current.scroll;
+  }, [dragScroll]);
+  const getItemLayout = useCallback((_data, index) => ({
+    length: rowHeight,
+    offset: index * rowHeight,
+    index,
+  }), [rowHeight]);
+  const { move, remove, autoplayEnabled, repeatMode } = controls;
+  const emptyList = useMemo(() => (
+    <View style={styles.empty}>
+      <Ionicons name={autoplayEnabled ? 'infinite' : 'list-outline'} size={32} color="rgba(255,255,255,0.5)" />
+      <Text style={styles.emptyTitle}>{translate('queueEmpty')}</Text>
+      <Text style={styles.emptyText}>
+        {repeatMode !== 'off'
+          ? translate('queueEmptyRepeat')
+          : autoplayEnabled
+            ? translate('queueEmptyAutoplay')
+            : translate('queueEmptyPlayNext')}
+      </Text>
+    </View>
+  ), [autoplayEnabled, repeatMode, translate]);
+
+  const renderItem = useCallback(({ item, index }) => {
+    const from = preview?.from;
+    const to = preview?.to;
+    let shift = 0;
+    if (from < to && index > from && index <= to) shift = -rowHeight;
+    if (from > to && index >= to && index < from) shift = rowHeight;
+    return (
+      <QueueRow
+        item={item}
+        index={index}
+        previous={upNextQueue[index - 1]}
+        next={upNextQueue[index + 1]}
+        first={upNextQueue[0]}
+        playTrack={playTrack}
+        moveTrack={move}
+        removeTrack={remove}
+        onArtistPress={onArtistPress}
+        onAlbumPress={onAlbumPress}
+        rowHeight={rowHeight}
+        dragging={from === index}
+        dragScroll={dragScroll}
+        shift={shift}
+        onDragStart={startDrag}
+        onDragUpdate={updateDrag}
+        onDragEnd={endDrag}
+      />
+    );
+  }, [preview, rowHeight, upNextQueue, playTrack, move, remove, onArtistPress,
+    onAlbumPress, dragScroll, startDrag, updateDrag, endDrag]);
+
   return (
     <Animated.View
       style={[StyleSheet.absoluteFill, queueAnimatedStyle]}
-      pointerEvents={isQueueVisible && !isLyricsView ? 'auto' : 'none'}
-      accessibilityElementsHidden={!isQueueVisible || isLyricsView}
+      pointerEvents={isQueueVisible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!isQueueVisible}
     >
       <View style={styles.container}>
         <GestureDetector gesture={queueHeaderSwipeGesture}>
@@ -322,16 +410,7 @@ function QueuePanel({
           </TouchableOpacity>
         </View>
         <DraggedCell.Provider value={preview?.from}>
-          <MaskedView
-            style={styles.list}
-            maskElement={
-              <LinearGradient
-                colors={['black', 'black', 'transparent']}
-                locations={[0, 0.92, 1]}
-                style={StyleSheet.absoluteFill}
-              />
-            }
-          >
+          <MaskedView style={styles.list} maskElement={QUEUE_MASK}>
             <FlatList
               ref={list}
               data={upNextQueue}
@@ -340,81 +419,14 @@ function QueuePanel({
               CellRendererComponent={QueueCell}
               scrollEnabled={!preview}
               removeClippedSubviews={false}
-              onLayout={(event) => {
-                viewport.current = event.nativeEvent.layout.height;
-              }}
-              onScroll={(event) => {
-                scroll.current = event.nativeEvent.contentOffset.y;
-                if (drag.current)
-                  dragScroll.value = scroll.current - drag.current.scroll;
-              }}
+              onLayout={handleListLayout}
+              onScroll={handleListScroll}
               scrollEventThrottle={16}
-              getItemLayout={(_data, index) => ({
-                length: rowHeight,
-                offset: index * rowHeight,
-                index,
-              })}
+              getItemLayout={getItemLayout}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.listContent}
-              ListEmptyComponent={
-                <View style={styles.empty}>
-                  <Ionicons
-                    name={
-                      controls.autoplayEnabled ? 'infinite' : 'list-outline'
-                    }
-                    size={32}
-                    color="rgba(255,255,255,0.5)"
-                  />
-                  <Text style={styles.emptyTitle}>{translate('queueEmpty')}</Text>
-                  <Text style={styles.emptyText}>
-                    {controls.repeatMode !== 'off'
-                      ? translate('queueEmptyRepeat')
-                      : controls.autoplayEnabled
-                        ? translate('queueEmptyAutoplay')
-                        : translate('queueEmptyPlayNext')}
-                  </Text>
-                </View>
-              }
-              renderItem={({ item, index }) => {
-                const from = preview?.from;
-                const to = preview?.to;
-                const shift =
-                  preview && index !== from
-                    ? from < to && index > from && index <= to
-                      ? -rowHeight
-                      : from > to && index >= to && index < from
-                        ? rowHeight
-                        : 0
-                    : 0;
-                const move = (delta) => {
-                  const target = upNextQueue[index + delta];
-                  if (target) controls.move?.(queueKey(item), queueKey(target));
-                };
-                return (
-                  <QueueItem
-                    item={item}
-                    onArtistPress={onArtistPress}
-                    onAlbumPress={onAlbumPress}
-                    rowHeight={rowHeight}
-                    dragging={preview?.from === index}
-                    dragScroll={dragScroll}
-                    shift={shift}
-                    onPress={() =>
-                      playTrack(item, { source: 'queue', queueIndex: index })
-                    }
-                    onRemove={() => controls.remove?.(queueKey(item))}
-                    onMove={move}
-                    canMoveUp={index > 0}
-                    canMoveDown={index < upNextQueue.length - 1}
-                    onPlayNext={() =>
-                      controls.move?.(queueKey(item), queueKey(upNextQueue[0]))
-                    }
-                    onDragStart={startDrag}
-                    onDragUpdate={updateDrag}
-                    onDragEnd={endDrag}
-                  />
-                );
-              }}
+              ListEmptyComponent={emptyList}
+              renderItem={renderItem}
             />
           </MaskedView>
         </DraggedCell.Provider>

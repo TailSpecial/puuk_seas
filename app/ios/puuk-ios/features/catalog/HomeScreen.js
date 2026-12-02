@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import CatalogTrackRow from './CatalogTrackRow';
+import TrackCard from '../../shared/components/TrackCard';
 import YourMixCard from './YourMixCard';
 import GenreMixesSection from './GenreMixesSection';
 import RecentlyListenedSection from './RecentlyListenedSection';
@@ -73,11 +73,10 @@ export default function HomeScreen({
   }, []);
 
   const renderItem = useCallback(
-    ({ item, index }) => (
-      <CatalogTrackRow
+    ({ item }) => (
+      <TrackCard
         track={item}
         onPress={onPlayTrack}
-        animationIndex={index}
         onPressEllipsis={onAddToPlaylist || onPressEllipsis}
       />
     ),

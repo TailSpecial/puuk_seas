@@ -20,7 +20,7 @@ export const LYRIC_LINE_STYLE = {
 };
 
 export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player, sourceAttemptId,
-  isLyricsView, isLyricsMounted, isPlayerVisible, isQueueVisible, fallbackTime, seekTo,
+  isLyricsView, isPlayerVisible, isQueueVisible, fallbackTime, seekTo,
   insets, width, height, styles, isEffectivelyCompact, inactivityTimerRef, isLyricsCompactRef, resetInactivityTimer }) {
   const translate = useTranslation();
   const { lines: lyrics, plainText: plainLyricsText, isSynced: hasSyncedLyrics, hasWords: hasWordLyrics } = parsed;
@@ -428,7 +428,6 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
   );
 
   const renderedSyncedLyrics = useMemo(() => {
-    if (!isPlayerVisible && !isLyricsView && !isLyricsMounted) return null;
     if (!hasSyncedLyrics || lyrics.length === 0) return null;
     return lyrics.map((line, idx) => {
       const rowKey = `${layoutContext}:${line.id || idx}`;
@@ -465,9 +464,6 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
       );
     });
   }, [
-    isPlayerVisible,
-    isLyricsView,
-    isLyricsMounted,
     layoutContext,
     trackId,
     width,
@@ -492,6 +488,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
     playbackMs,
   ]);
 
+  const listBottomPadding = (insets?.bottom || 34) + (isEffectivelyCompact ? 160 : 235);
   const renderedPlainLyrics = useMemo(() => {
     if (!plainLyricsText || plainLyricsText.trim().length === 0) return null;
     return parsePlainLyrics(
@@ -536,7 +533,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
             onTouchEnd={handleLyricsTouchFinished}
             onTouchCancel={handleLyricsTouchFinished}>
             <Animated.View
-              style={[styles.syncedLyricsList, animatedListStyle]}
+              style={[styles.syncedLyricsList, { paddingBottom: listBottomPadding }, animatedListStyle]}
               onLayout={(e) => {
                 contentHeight.value = e.nativeEvent.layout.height;
               }}
@@ -568,9 +565,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
           }}
           contentContainerStyle={{
             paddingTop: insets.top + 115,
-            paddingBottom: isEffectivelyCompact
-              ? (insets.bottom || 34) + 160
-              : (insets.bottom || 34) + 235,
+            paddingBottom: listBottomPadding,
             paddingHorizontal: 30,
           }}
         >

@@ -2,7 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { authFetch, SERVER_URL } from '../../shared/api/api';
 import { setCachedCatalog } from '../../shared/api/apiCache';
 import { areTrackIdsEqual, getTrackId } from '../../shared/domain/trackAdapter';
-import { getOfflineSession } from '../../offline';
+import { favoritesAfterRatingEvent } from '../../offline/outbox/runtime';
+import { getOfflineSession, subscribeOfflineIndex } from '../../offline';
 import { saveRatingWithFeedback, showRatingError } from '../downloads/ratingFeedback';
 
 const LibraryListeningContext = createContext(null);
@@ -27,6 +28,12 @@ export function LibraryListeningProvider({ userId, children }) {
     updateFavorites(next);
     return next;
   }, []);
+
+  useEffect(() => subscribeOfflineIndex(event => {
+    if (!event.session || event.session !== getOfflineSession() || String(userId) !== event.session.owner.userId) return;
+    const updated = favoritesAfterRatingEvent(favoritesRef.current, event);
+    if (updated !== favoritesRef.current) setFavorites(updated);
+  }), [setFavorites, userId]);
 
   const toggleFavorite = async (track) => {
     const id = getTrackId(track);

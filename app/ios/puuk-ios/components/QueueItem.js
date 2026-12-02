@@ -3,7 +3,6 @@ import { useTranslation } from '../shared/localization/useLanguage';
 import React, { useMemo } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   ActionSheetIOS,
@@ -18,7 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
-import CoverImage from '../shared/media/CoverImage';
+import TrackCard from '../shared/components/TrackCard';
 import { describeWaveTrace } from '../shared/domain/waveTrace';
 import {
   getSelectableArtists,
@@ -138,28 +137,16 @@ export default function QueueItem({
         enabled={!dragging}
         overshootRight={false}
         rightThreshold={55}
-        onSwipeableWillOpen={onRemove}
-        renderRightActions={() => <View style={styles.swipeSpace} />}
-      >
-        <View style={[styles.content, { height: rowHeight }]}>
-          <TouchableOpacity
-            style={styles.track}
-            onPress={onPress}
-            onLongPress={openMenu}
-            accessibilityRole="button"
-            accessibilityLabel={translate('playItemBy', { title: musicLabel(item.title, translate), artist: musicLabel(item.artist, translate) })}
-          >
-            <CoverImage source={item.coverArt} style={styles.cover} />
-            <View style={styles.info}>
-              <Text numberOfLines={1} style={styles.title}>
-                {musicLabel(item.title, translate)}
-              </Text>
-              <Text numberOfLines={1} style={styles.artist}>
-                {musicLabel(item.artist, translate)}
-                {item.queueOrigin === 'manual' ? translate('addedByYou') : ''}
-              </Text>
-            </View>
+        renderRightActions={() => (
+          <TouchableOpacity style={styles.remove} onPress={onRemove} accessibilityRole="button"
+            accessibilityLabel={translate('removeFromQueue')}>
+            <Ionicons name="trash-outline" size={22} color="white" />
           </TouchableOpacity>
+        )}
+      >
+        <TrackCard track={item} upcoming swipe={false} onPress={() => onPress()}
+          meta={item.queueOrigin === 'manual' ? translate('addedByYou').replace(/^[ ·•]+/, '') : undefined}
+          onPressEllipsis={openMenu} menuControl={(
           <GestureDetector gesture={drag}>
             <Animated.View>
               <TouchableOpacity
@@ -177,7 +164,7 @@ export default function QueueItem({
               </TouchableOpacity>
             </Animated.View>
           </GestureDetector>
-        </View>
+          )} />
       </ReanimatedSwipeable>
     </Animated.View>
   );
@@ -185,23 +172,11 @@ export default function QueueItem({
 
 const styles = StyleSheet.create({
   row: { borderRadius: 12 },
-  content: { flexDirection: 'row', alignItems: 'center' },
-  track: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0 },
-  cover: {
-    width: 48,
-    height: 48,
-    borderRadius: 7,
-    marginRight: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  info: { flex: 1, minWidth: 0 },
-  title: { color: 'white', fontSize: 17, fontWeight: '500' },
-  artist: { color: 'rgba(255,255,255,0.6)', fontSize: 14, marginTop: 3 },
   handle: {
     width: 44,
     height: 48,
     justifyContent: 'center',
     alignItems: 'flex-end',
   },
-  swipeSpace: { width: 72 },
+  remove: { width: 72, borderRadius: 12, backgroundColor: '#713136', alignItems: 'center', justifyContent: 'center' },
 });

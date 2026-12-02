@@ -78,7 +78,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       if (hapticsEnabled) {
         Haptics.selectionAsync().catch(() => {});
       }
-      if (activeTab === tabName) {
+      if (activeTab === tabName && tabName !== 'Search') {
         DeviceEventEmitter.emit(`PUUK_SCROLL_TO_TOP_${tabName.toUpperCase()}`);
       }
       setActiveTab(tabName);
@@ -136,10 +136,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         isPlaying={isPlaying}
         currentTrack={currentTrack}
         onPlayTrack={playTrack}
-        onAddToPlaylist={setTrackToManage}
         onPressEllipsis={setTrackToManage}
-        currentUser={currentUser}
-        onOpenAuthModal={onOpenAuthModal}
       />
     ),
     [
@@ -147,8 +144,6 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       currentTrack,
       playTrack,
       setTrackToManage,
-      currentUser,
-      onOpenAuthModal,
     ],
   );
 

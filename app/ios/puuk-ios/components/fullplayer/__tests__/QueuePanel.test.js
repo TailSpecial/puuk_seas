@@ -112,6 +112,24 @@ describe('QueuePanel interactions', () => {
     expect(controls.move).not.toHaveBeenCalled();
   });
 
+  test('keeps track rows stable when opening the queue and only updates rows displaced by drag', async () => {
+    const initialRows = rows().map(row => row.props);
+    await act(async () => renderer.update(<QueuePanel {...props} isQueueVisible={false} />));
+    await act(async () => renderer.update(<QueuePanel {...props} />));
+    rows().forEach((row, index) => expect(row.props).toBe(initialRows[index]));
+
+    await act(async () => rows()[0].props.onDragStart(tracks[0]));
+    await act(async () => rows()[0].props.onDragUpdate(tracks[0], 72));
+    expect(rows()[0].props.dragging).toBe(true);
+    expect(rows()[1].props.shift).toBeLessThan(0);
+    expect(rows()[2].props).toBe(initialRows[2]);
+
+    await act(async () => rows()[0].props.onDragEnd(tracks[0], false));
+    expect(rows()[1].props.shift).toBe(0);
+    expect(rows()[2].props).toBe(initialRows[2]);
+    expect(controls.move).not.toHaveBeenCalled();
+  });
+
   test('an audio transition cancels an active drag before it can reorder another track', async () => {
     await act(async () => rows()[0].props.onDragStart(tracks[0]));
     await act(async () => rows()[0].props.onDragUpdate(tracks[0], 72));

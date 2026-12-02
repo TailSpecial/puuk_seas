@@ -9,6 +9,9 @@ import DownloadedScreen from '../features/downloads/DownloadedScreen';
 import TrackEditScreen from '../features/library/TrackEditScreen';
 import ListeningHistoryScreen from '../features/library/ListeningHistoryScreen';
 import { LibraryListeningProvider } from '../features/library/LibraryListeningContext';
+import SearchTracksScreen from '../features/search/SearchTracksScreen';
+import { SearchHistoryProvider } from '../features/search/useSearchHistory';
+import { SERVER_URL } from '../shared/api/api';
 import { useTranslation } from '../shared/localization/useLanguage';
 import ArtistScreen from '../features/artists/ArtistScreen';
 import ArtistCreditBulkScreen from '../features/artists/ArtistCreditBulkScreen';
@@ -149,11 +152,31 @@ const RootNavigator = React.memo(function RootNavigator({
         )}
       </Stack.Screen>
       <Stack.Screen name="TrackEdit" component={TrackEditScreen} />
+      <Stack.Screen name="SearchTracks" options={{
+        headerShown: true,
+        title: translate('searchAllTracks'),
+        headerStyle: { backgroundColor: '#000' },
+        headerTintColor: '#F6F6F6',
+        headerBackButtonDisplayMode: 'minimal',
+        headerShadowVisible: false,
+      }}>
+        {(props) => (
+          <SearchTracksScreen
+            {...props}
+            currentTrack={currentTrack}
+            isPlaying={isPlaying}
+            onPlayTrack={playTrack}
+            onPressEllipsis={setTrackToManage}
+          />
+        )}
+      </Stack.Screen>
     </Stack.Navigator>
   );
   return (
     <LibraryListeningProvider key={currentUser?.id ?? 'guest'} userId={currentUser?.id}>
-      {screens}
+      <SearchHistoryProvider key={SERVER_URL} userId={currentUser?.id} serverUrl={SERVER_URL}>
+        {screens}
+      </SearchHistoryProvider>
     </LibraryListeningProvider>
   );
 });

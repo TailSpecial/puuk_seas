@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import TrackCard from '../../shared/components/TrackCard';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import { getOfflineCoverUri } from '../../offline/artwork';
 import { removeOfflineCollection } from '../../offline/collections';
@@ -245,40 +245,13 @@ export default function DownloadedScreen({
           const status =
             reasonText(state, ru) ||
             text('Status unavailable', 'Статус недоступен');
-          const contents = (
-            <>
-              <Text style={s.title}>{musicLabel(track.title, translate)}</Text>
-              <Text style={s.note}>
-                {track.artist ? `${musicLabel(track.artist, translate)} · ` : ''}
-                {status}
-              </Text>
-            </>
-          );
           return (
-            <View style={s.card}>
-              {state === 'ready' ? (
-                <TrackRowMenu
-                  track={track}
-                  previewArtwork={getOfflineCoverUri(track.coverArt)}
-                  accessibilityRole="button"
-                  style={s.track}
-                  accessibilityLabel={`${text('Play', 'Воспроизвести')} ${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}`}
-                  onPress={() =>
-                    onPlayTrackList(section.ready, section.readyIndexes[index])
-                  }
-                >
-                  {contents}
-                </TrackRowMenu>
-              ) : (
-                <View
-                  accessible
-                  style={s.track}
-                  accessibilityLabel={`${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}, ${status}`}
-                >
-                  {contents}
-                </View>
-              )}
-            </View>
+            <TrackCard track={track} meta={status} disabled={state !== 'ready'}
+              menuProps={{ previewArtwork: getOfflineCoverUri(track.coverArt) }}
+              accessibilityLabel={state === 'ready'
+                ? `${text('Play', 'Воспроизвести')} ${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}`
+                : `${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}, ${status}`}
+              onPress={() => onPlayTrackList(section.ready, section.readyIndexes[index])} />
           );
         }}
         renderSectionFooter={({ section: { collection } }) => (
@@ -330,13 +303,6 @@ const s = StyleSheet.create({
     paddingBottom: 14,
   },
   control: { minHeight: 44, justifyContent: 'center' },
-  track: {
-    minHeight: 52,
-    justifyContent: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: '#444',
-    paddingVertical: 8,
-  },
   title: { color: '#fff', fontSize: 16, fontWeight: '600', flexShrink: 1 },
   note: { color: '#aaa', fontSize: 14, marginVertical: 4 },
   warning: { color: '#FFDAB9', fontSize: 14, marginVertical: 6 },

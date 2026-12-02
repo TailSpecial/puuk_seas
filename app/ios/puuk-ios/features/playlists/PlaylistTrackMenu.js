@@ -1,23 +1,12 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
-import React from 'react';
-import {
-  ActionSheetIOS,
-  Alert,
-  Platform,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useContext } from 'react';
+import { ActionSheetIOS, Alert, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MenuView } from '@react-native-menu/menu';
-import TrackRowMenu, {
-  hasNativeTrackMenu,
-} from '../../shared/components/TrackRowMenu';
-import {
-  SHARE_LINKS_ENABLED,
-  presentShareEntity,
-} from '../../utils/shareLinks';
+import TrackCard from '../../shared/components/TrackCard';
+import { hasNativeTrackMenu, TrackMenuContext } from '../../shared/components/TrackRowMenu';
+import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
 
 export default function PlaylistTrackMenu({
   track,
@@ -29,11 +18,17 @@ export default function PlaylistTrackMenu({
   ...playbackProps
 }) {
   const translate = useTranslation();
+  const menu = useContext(TrackMenuContext);
   const actions = [
     SHARE_LINKS_ENABLED && {
       id: 'share',
       title: translate('share'),
       image: 'square.and.arrow.up',
+    },
+    menu?.onPlayNext && {
+      id: 'play_next',
+      title: translate('playNext'),
+      image: 'text.line.first.and.arrowtriangle.forward',
     },
     onAddToPlaylist && {
       id: 'add_to_playlist',
@@ -54,6 +49,7 @@ export default function PlaylistTrackMenu({
   ].filter(Boolean);
 
   const selectAction = (id) => {
+    if (id === 'play_next') return menu.onPlayNext(track);
     if (id === 'share') return presentShareEntity(track, 'track');
     if (id === 'add_to_playlist') return onAddToPlaylist?.(track);
     if (id === 'edit_track') return onEditTrack?.(track);
@@ -94,43 +90,38 @@ export default function PlaylistTrackMenu({
     );
   };
 
-  return (
-    <>
-      <TrackRowMenu
-        {...playbackProps}
-        track={track}
+  const menuControl =
+    actions.length > 0 &&
+    (hasNativeTrackMenu() ? (
+      <MenuView
         actions={actions}
-        onSelect={selectAction}
-        onOpenFallback={openFallbackMenu}
-      />
-      {accessory}
-      {actions.length > 0 &&
-        (hasNativeTrackMenu() ? (
-          <MenuView
-            actions={actions}
-            themeVariant="dark"
-            shouldOpenOnLongPress={false}
-            onPressAction={({ nativeEvent }) => selectAction(nativeEvent.event)}
-          >
-            <View
-              style={styles.button}
-              accessibilityRole="button"
-              accessibilityLabel={label}
-            >
-              {icon}
-            </View>
-          </MenuView>
-        ) : (
-          <TouchableOpacity
-            onPress={openFallbackMenu}
-            style={styles.button}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-          >
-            {icon}
-          </TouchableOpacity>
-        ))}
-    </>
+        themeVariant="dark"
+        shouldOpenOnLongPress={false}
+        onPressAction={({ nativeEvent }) => selectAction(nativeEvent.event)}
+      >
+        <View style={styles.button} accessibilityRole="button" accessibilityLabel={label}>
+          {icon}
+        </View>
+      </MenuView>
+    ) : (
+      <TouchableOpacity
+        onPress={openFallbackMenu}
+        style={styles.button}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        {icon}
+      </TouchableOpacity>
+    ));
+  return (
+    <TrackCard
+      {...playbackProps}
+      track={track}
+      liked={isFavorites || track.is_liked}
+      accessory={accessory}
+      menuControl={menuControl || undefined}
+      menuProps={{ actions, onSelect: selectAction, onOpenFallback: openFallbackMenu }}
+    />
   );
 }
 

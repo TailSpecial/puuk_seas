@@ -57,6 +57,7 @@ import AmbientBackground from './fullplayer/AmbientBackground';
 import styles, { QUEUE_COVER_SIZE, PLAYER_HEADER_CONTENT_GAP } from './fullplayer/playerStyles';
 
 const { width, height } = Dimensions.get('window');
+const controlsLayoutTransition = LinearTransition.springify();
 
 const FullPlayerModal = ({
   player,
@@ -143,7 +144,6 @@ const FullPlayerModal = ({
   }, [queueCoverLayout]);
 
   const [isLyricsView, setIsLyricsView] = useState(false);
-  const [isLyricsMounted, setIsLyricsMounted] = useState(false);
   const lyricsTransition = useSharedValue(0);
   const lyricsRotation = useSharedValue(0);
 
@@ -200,7 +200,6 @@ const FullPlayerModal = ({
       cancelAnimation(queueTransition);
       queueTransition.value = 0;
       setIsLyricsView(false);
-      setIsLyricsMounted(false);
       cancelAnimation(lyricsTransition);
       cancelAnimation(lyricsRotation);
       lyricsTransition.value = 0;
@@ -213,7 +212,6 @@ const FullPlayerModal = ({
         });
       }
       setIsLyricsView(false);
-      setIsLyricsMounted(false);
       setIsQueueVisible(false);
       cancelAnimation(queueTransition);
       cancelAnimation(lyricsTransition);
@@ -236,7 +234,6 @@ const FullPlayerModal = ({
       cancelAnimation(queueTransition);
       queueTransition.value = 0;
       setIsLyricsView(false);
-      setIsLyricsMounted(false);
       cancelAnimation(lyricsTransition);
       cancelAnimation(lyricsRotation);
       lyricsTransition.value = 0;
@@ -258,7 +255,6 @@ const FullPlayerModal = ({
       });
     }
     setIsLyricsView(false);
-    setIsLyricsMounted(false);
     setIsQueueVisible(false);
     cancelAnimation(queueTransition);
     cancelAnimation(lyricsTransition);
@@ -282,7 +278,6 @@ const FullPlayerModal = ({
     cancelAnimation(queueTransition);
     queueTransition.value = 0;
     setIsLyricsView(false);
-    setIsLyricsMounted(false);
     cancelAnimation(lyricsTransition);
     cancelAnimation(lyricsRotation);
     lyricsTransition.value = 0;
@@ -683,38 +678,50 @@ const FullPlayerModal = ({
     };
   });
 
-  const toggleQueue = useCallback(() => {
-    const nextState = !isQueueVisible;
-    if (nextState && isLyricsView) {
-      setIsLyricsView(false);
-      cancelAnimation(lyricsTransition);
-      cancelAnimation(lyricsRotation);
-      lyricsTransition.value = withTiming(0, { duration: 300 });
-      lyricsRotation.value = withTiming(0, { duration: 300 });
-    }
-    cancelAnimation(queueTransition);
-    queueTransition.value = withSpring(nextState ? 1 : 0, {
+  const closeLyrics = useCallback(() => {
+    lyricsTransition.value = withTiming(0, {
+      duration: 500,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+    });
+    lyricsRotation.value = withTiming(0, { duration: 500, easing: Easing.out(Easing.cubic) });
+    setIsLyricsView(false);
+  }, [lyricsTransition, lyricsRotation]);
+
+  const changeQueueVisibility = useCallback((visible) => {
+    queueTransition.value = withSpring(visible ? 1 : 0, {
       damping: 28, stiffness: 220, mass: 0.8, reduceMotion: ReduceMotion.System,
     });
-    setIsQueueVisible(nextState);
-  }, [isQueueVisible, isLyricsView, lyricsTransition, lyricsRotation, queueTransition]);
+    setIsQueueVisible(visible);
+  }, [queueTransition]);
+
+  const closeQueue = useCallback(() => changeQueueVisibility(false), [changeQueueVisibility]);
+
+  const toggleQueue = useCallback(() => {
+    if (isLyricsView) closeLyrics();
+    changeQueueVisibility(!isQueueVisible);
+  }, [isQueueVisible, isLyricsView, closeLyrics, changeQueueVisibility]);
 
   const handleToggleLyrics = useCallback(() => {
-    if (!isLyricsView && !hasLyrics) return;
-    setIsLyricsCompact(false);
-    if (!isLyricsView) {
-      setIsQueueVisible(false);
-      cancelAnimation(queueTransition);
-      queueTransition.value = withTiming(0, { duration: 250 });
-      setIsLyricsMounted(true);
-      cancelAnimation(lyricsTransition);
-      lyricsTransition.value = withTiming(1, {
-        duration: 750,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-      });
+    if (isLyricsView) {
+      closeLyrics();
+      return;
     }
-    setIsLyricsView(!isLyricsView);
-  }, [hasLyrics, isLyricsView, queueTransition, lyricsTransition]);
+    if (!hasLyrics) return;
+    lyricsTransition.value = withTiming(1, {
+      duration: 750,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+    });
+    lyricsRotation.value = withTiming(360, {
+      duration: 850,
+      easing: Easing.out(Easing.back(1)),
+    });
+    if (isQueueVisible) {
+      queueTransition.value = withTiming(0, { duration: 250 });
+      setIsQueueVisible(false);
+    }
+    setIsLyricsCompact(false);
+    setIsLyricsView(true);
+  }, [isLyricsView, closeLyrics, hasLyrics, lyricsTransition, lyricsRotation, isQueueVisible, queueTransition]);
 
   const playerAnimatedStyle = useAnimatedStyle(() => {
     return {
@@ -1238,9 +1245,8 @@ const FullPlayerModal = ({
             player={player}
             sourceAttemptId={currentPlayback?.sourceAttemptId ?? undefined}
             isLyricsView={isLyricsView}
-            isLyricsMounted={isLyricsMounted}
             currentTrack={activeTrack}
-            currentTime={isLyricsView || isLyricsMounted ? currentTime : 0}
+            currentTime={player || !isPlayerVisible ? 0 : currentTime}
             isPlayerVisible={isPlayerVisible}
             isQueueVisible={isQueueVisible}
             seekTo={seekTo}
@@ -1253,17 +1259,16 @@ const FullPlayerModal = ({
             height={height}
             contentAnimatedStyle={lyricsModalContentAnimatedStyle}
             lyricsTransition={lyricsTransition}
-            lyricsRotation={lyricsRotation}
             lyricsViewAnimatedStyle={lyricsViewAnimatedStyle}
             lyricsMiniHeaderAnimatedStyle={lyricsMiniHeaderAnimatedStyle}
             lyricsMiniTextAnimatedStyle={lyricsMiniTextAnimatedStyle}
             lyricsMiniHeartAnimatedStyle={lyricsMiniHeartAnimatedStyle}
             lyricsContentAnimatedStyle={lyricsContentAnimatedStyle}
-            setIsLyricsView={setIsLyricsView}
-            setIsLyricsMounted={setIsLyricsMounted}
+            onCloseLyrics={closeLyrics}
             lyricsHeaderSwipeGesture={lyricsHeaderSwipeGesture}
             onClose={handleClose}
             onExitCompactMode={handleExitCompactMode}
+            isEffectivelyCompact={isEffectivelyCompact}
             onLyricsCompactChange={setIsLyricsCompact}
             onRegisterResetTimer={handleRegisterResetTimer}
             isControlsInteractionActive={isSpeedControlOpen}
@@ -1403,7 +1408,10 @@ const FullPlayerModal = ({
                         </Animated.View>
                         <Animated.View style={trackInfoHeartAnimatedStyle}>
                           <TouchableOpacity
-                            onPress={() => onToggleLike && onToggleLike()}
+                            onPress={() => onToggleLike?.()}
+                            accessibilityRole="button"
+                            accessibilityLabel={translate(trackIsLiked ? 'removeFromFavorites' : 'addToFavorites')}
+                            accessibilityState={{ selected: trackIsLiked }}
                             hitSlop={{
                               top: 15,
                               bottom: 15,
@@ -1438,7 +1446,6 @@ const FullPlayerModal = ({
                 onCoverLayout={handleQueueCoverLayout}
                 queueAnimatedStyle={queueAnimatedStyle}
                 isQueueVisible={isQueueVisible}
-                isLyricsView={isLyricsView}
                 queueHeaderSwipeGesture={queueHeaderSwipeGesture}
                 upNextQueue={upNextQueue}
                 playTrack={playTrack}
@@ -1447,7 +1454,7 @@ const FullPlayerModal = ({
                 onToggleLike={onToggleLike}
                 onArtistPress={onArtistPress}
                 onAlbumPress={onAlbumPress}
-                onCloseQueue={toggleQueue}
+                onCloseQueue={closeQueue}
                 onClose={handleClose}
                 menuActions={menuActions}
                 handleMenuAction={handleMenuAction}
@@ -1461,7 +1468,7 @@ const FullPlayerModal = ({
 
             {/* Bottom controls container */}
             <Animated.View
-              layout={LinearTransition.springify()}
+              layout={controlsLayoutTransition}
               style={[{ width: '100%' }, playerControlsAnimatedStyle]}
             >
               <PlayerNetworkBanner
@@ -1480,11 +1487,10 @@ const FullPlayerModal = ({
                 styles={styles}
                 isEffectivelyCompact={isEffectivelyCompact}
                 isPlaying={
-                  isPlaying ||
-                  (currentPlayback?.intent === 'play' &&
-                    ['starting', 'playing', 'stalled', 'recovering'].includes(
-                      currentPlayback.status,
-                    ))
+                  currentPlayback?.intent === 'pause' && currentPlayback.status === 'paused'
+                    ? false
+                    : isPlaying || (currentPlayback?.intent === 'play' &&
+                      ['starting', 'playing', 'stalled', 'recovering'].includes(currentPlayback.status))
                 }
                 isLoading={isLoading}
                 currentTime={Math.floor(currentTime || 0)}

@@ -27,7 +27,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import TrackCard from '../../shared/components/TrackCard';
 import CoverImage from '../../shared/media/CoverImage';
 import { subscribeArtistCreditsUpdated } from '../../shared/domain/artistCreditEvents';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
@@ -157,34 +157,9 @@ export default function AlbumScreen({
   const resolvedTitle = musicLabel(album?.title || albumTitle, translate);
   const resolvedCover = album?.coverArt || coverArt;
   const renderTrack = ({ item, index }) => (
-    <TrackRowMenu
-      track={item}
-      previewArtwork={resolvedCover || item.coverArt}
-      previewAlbumTitle={resolvedTitle}
-      style={styles.trackRow}
-      activeOpacity={0.6}
-      onPress={() => onPlayTrackList(tracks, index)}
-    >
-      <Text style={styles.trackNumber}>
-        {item.track_number
-          ? String(item.track_number).split('/')[0]
-          : index + 1}
-      </Text>
-      <View style={styles.trackInfo}>
-        <Text style={styles.trackTitle} numberOfLines={1}>
-          {musicLabel(item.title, translate)}
-        </Text>
-        <Text style={styles.trackArtist} numberOfLines={1}>
-          {musicLabel(item.artist, translate)}
-        </Text>
-      </View>
-      <TouchableOpacity
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        onPress={() => onPressEllipsis && onPressEllipsis(item)}
-      >
-        <Ionicons name="ellipsis-horizontal" size={18} color="#555" />
-      </TouchableOpacity>
-    </TrackRowMenu>
+    <TrackCard track={item} number={item.track_number ? String(item.track_number).split('/')[0] : index + 1}
+      menuProps={{ previewArtwork: resolvedCover || item.coverArt, previewAlbumTitle: resolvedTitle }}
+      onPress={() => onPlayTrackList(tracks, index)} onPressEllipsis={onPressEllipsis} />
   );
 
   const albumArtist = album?.artists?.length
@@ -399,30 +374,5 @@ const styles = StyleSheet.create({
     color: '#8e8e93',
     marginTop: 8,
     textAlign: 'center',
-  },
-  trackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-  },
-  trackNumber: {
-    fontSize: 16,
-    color: '#8e8e93',
-    width: 30,
-  },
-  trackInfo: {
-    flex: 1,
-    marginRight: 16,
-  },
-  trackTitle: {
-    fontSize: 16,
-    color: '#fff',
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  trackArtist: {
-    fontSize: 14,
-    color: '#8e8e93',
   },
 });

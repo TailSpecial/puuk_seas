@@ -7,21 +7,20 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Dimensions,
   ActivityIndicator,
   TextInput,
   Keyboard,
-  DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import SearchTrackCard from './SearchTrackCard';
+import { useSearchHistory, findingKey } from './useSearchHistory';
+import { LinearGradient } from 'expo-linear-gradient';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import Animated, {
   FadeIn,
   FadeInDown,
   FadeInRight,
-  LinearTransition,
 } from 'react-native-reanimated';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
 import {
@@ -30,78 +29,13 @@ import {
 } from '../../shared/storage/settings';
 import {
   getTrackId,
-  areTrackIdsEqual,
   normalizeTrack,
 } from '../../shared/domain/trackAdapter';
 
-const { width } = Dimensions.get('window');
+const emptyResults = { tracks: [], albums: [], artists: [], bestMatch: null };
+const previewTrackCount = 3;
+const artistId = (artist) => artist.artist_id ?? artist.id;
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
-
-// ─── Search Result Track Row ─────────────────────────────────────────────
-const SearchResultRow = ({
-  track,
-  onPress,
-  index,
-  onPressEllipsis,
-  isCurrentPlaying,
-  isPlaying,
-  accentColor,
-  translate,
-}) => (
-  <TrackRowMenu
-    track={track}
-    as={AnimatedTouchable}
-    entering={FadeInDown.delay(index * 25).duration(250)}
-    style={[
-      styles.resultRow,
-      isCurrentPlaying && {
-        backgroundColor: '#181614',
-        borderLeftWidth: 3,
-        borderLeftColor: accentColor,
-      },
-    ]}
-    activeOpacity={0.65}
-    onPress={() => onPress(track)}
-    accessibilityRole="button"
-    accessibilityLabel={translate('playTrackBy', { title: musicLabel(track.title, translate), artist: musicLabel(track.artist, translate) })}
-  >
-    <CoverImage source={track.coverArt} style={styles.resultImage} />
-    <View style={styles.resultInfo}>
-      <Text
-        style={[styles.resultTitle, isCurrentPlaying && { color: accentColor }]}
-        numberOfLines={1}
-        ellipsizeMode="tail"
-      >
-        {musicLabel(track.title, translate)}
-      </Text>
-      <Text style={styles.resultArtist} numberOfLines={1} ellipsizeMode="tail">
-        {musicLabel(track.artist, translate)}{' '}
-        {track.album && musicLabel(track.album, translate) !== translate('unknownAlbum')
-          ? `• ${musicLabel(track.album, translate)}`
-          : ''}
-      </Text>
-    </View>
-
-    {isCurrentPlaying && isPlaying && (
-      <Ionicons
-        name="volume-high"
-        size={18}
-        color={accentColor}
-        style={{ marginRight: 8 }}
-      />
-    )}
-
-    <TouchableOpacity
-      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-      onPress={() => onPressEllipsis && onPressEllipsis(track)}
-      style={styles.ellipsisBtn}
-      accessibilityRole="button"
-      accessibilityLabel={translate('moreOptionsFor', { title: musicLabel(track.title, translate) })}
-    >
-      <Ionicons name="ellipsis-horizontal" size={18} color="#666" />
-    </TouchableOpacity>
-  </TrackRowMenu>
-);
 
 // ─── Artist Card ──────────────────────────────────────────────────────────
 const ArtistCard = ({ artist, onPress, index, accentColor, translate }) => (
@@ -115,8 +49,8 @@ const ArtistCard = ({ artist, onPress, index, accentColor, translate }) => (
     testID={`artist-card-${artist.artist_id || artist.id}`}
   >
     <View style={styles.artistAvatar}>
-      {artist.coverArt ? (
-        <CoverImage source={artist.coverArt} style={styles.artistImage} />
+      {(artist.artwork_url || artist.coverArt) ? (
+        <CoverImage source={artist.artwork_url || artist.coverArt} style={styles.artistImage} />
       ) : (
         <View style={styles.artistPlaceholder}>
           <Ionicons name="person" size={32} color={accentColor} />
@@ -150,9 +84,6 @@ const AlbumCard = ({ album, onPress, index, translate }) => (
   >
     <View style={styles.albumCoverContainer}>
       <CoverImage source={album.coverArt} style={styles.albumImage} />
-      <View style={styles.albumIconBadge}>
-        <Ionicons name="disc-outline" size={18} color="#fff" />
-      </View>
     </View>
     <Text style={styles.albumTitle} numberOfLines={1} ellipsizeMode="tail">
       {musicLabel(album.title, translate)}
@@ -163,13 +94,68 @@ const AlbumCard = ({ album, onPress, index, translate }) => (
   </AlbumPreviewMenu>
 );
 
+function SearchEntity({ type, item, featured, onPress, translate }) {
+  const isAlbum = type === 'album';
+  const title = musicLabel(isAlbum ? item.title : item.name, translate);
+  const detail = isAlbum
+    ? musicLabel(item.album_artist || item.artist, translate)
+    : translate('trackCount', { count: item.track_count ?? 0 });
+  const image = item.artwork_url || item.coverArt;
+  const accessibilityLabel = isAlbum
+    ? translate('albumCard', { title, artist: detail })
+    : translate('artistCard', { name: title, tracks: detail });
+  const pressProps = { onPress: () => onPress(item), activeOpacity: 0.7, accessibilityRole: 'button', accessibilityLabel };
+  const contents = featured ? (
+    <>
+      {image && <CoverImage source={image} style={StyleSheet.absoluteFill} />}
+      <LinearGradient
+        colors={['rgba(0,0,0,0.12)', 'rgba(0,0,0,0.88)']}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+      <View style={styles.featuredText}>
+        <Text style={styles.entityDetail} numberOfLines={1}>{translate(type)}{isAlbum && detail ? ` · ${detail}` : ''}</Text>
+        <Text style={styles.featuredTitle} numberOfLines={2}>{title}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={19} color="#FFF" />
+    </>
+  ) : (
+    <>
+      <CoverImage source={image} style={[styles.findingCover, !isAlbum && styles.artistFindingCover]} />
+      <View style={styles.entityText}>
+        <Text style={styles.entityTitle} numberOfLines={1}>{title}</Text>
+        <Text style={styles.entityDetail} numberOfLines={1}>{translate(type)}{isAlbum && detail ? ` · ${detail}` : ''}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={19} color="#AEAEB2" />
+    </>
+  );
+  const style = featured ? styles.featured : styles.findingRow;
+  return isAlbum ? (
+    <AlbumPreviewMenu album={item} style={style} {...pressProps}>{contents}</AlbumPreviewMenu>
+  ) : (
+    <TouchableOpacity style={style} {...pressProps}>{contents}</TouchableOpacity>
+  );
+}
+
+function fallbackBestMatch(results, query) {
+  const fold = (value) => value?.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() ?? '';
+  const term = fold(query);
+  const named = [
+    ...results.tracks.map((item) => ({ type: 'track', id: getTrackId(item), name: item.title })),
+    ...results.albums.map((item) => ({ type: 'album', id: item.id, name: item.title })),
+    ...results.artists.map((item) => ({ type: 'artist', id: artistId(item), name: item.name })),
+  ];
+  const exact = named.filter((item) => fold(item.name) === term);
+  if (exact.length) return exact.length === 1 ? exact[0] : null;
+  const prefixes = term.length >= 2 ? named.filter((item) => fold(item.name).startsWith(term)) : [];
+  return prefixes.length === 1 ? prefixes[0] : null;
+}
+
 // ─── Main SearchScreen ─────────────────────────────────────────────
 export default function SearchScreen({
   navigation,
   onPlayTrack,
-  onAddToPlaylist,
-  currentUser,
-  onOpenAuthModal,
+  onPressEllipsis,
   currentTrack,
   isPlaying,
 }) {
@@ -178,11 +164,8 @@ export default function SearchScreen({
     () => getSettings().accentColor || '#FFDAB9',
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [results, setResults] = useState({
-    tracks: [],
-    albums: [],
-    artists: [],
-  });
+  const [results, setResults] = useState(emptyResults);
+  const { history, save } = useSearchHistory();
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState(null);
@@ -201,22 +184,20 @@ export default function SearchScreen({
   }, []);
 
   useEffect(() => {
-    const sub = DeviceEventEmitter.addListener(
-      'PUUK_SCROLL_TO_TOP_SEARCH',
-      () => {
-        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
-      },
-    );
-    return () => sub.remove();
-  }, []);
-
-  // Auto-focus search input on mount
-  useEffect(() => {
-    const timer = setTimeout(() => {
+    const unsubscribePress = navigation.addListener('tabPress', () => {
+      if (!navigation.isFocused()) {
+        Keyboard.dismiss();
+        return;
+      }
+      scrollViewRef.current?.scrollTo({ y: 0, animated: true });
       searchInputRef.current?.focus();
-    }, 400);
-    return () => clearTimeout(timer);
-  }, []);
+    });
+    const unsubscribeBlur = navigation.addListener('blur', () => searchInputRef.current?.blur());
+    return () => {
+      unsubscribePress();
+      unsubscribeBlur();
+    };
+  }, [navigation]);
 
   // Cleanup timer and abort in-flight fetch on unmount
   useEffect(() => {
@@ -227,32 +208,21 @@ export default function SearchScreen({
     };
   }, []);
 
-  // ── Search with debounce and cancellation ──
+  const cancelSearch = useCallback(() => {
+    clearTimeout(searchTimerRef.current);
+    abortControllerRef.current?.abort();
+    latestRequestIdRef.current += 1;
+  }, []);
+
   const performSearch = useCallback(async (query) => {
     const trimmed = query.trim();
-    if (!trimmed) {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-        abortControllerRef.current = null;
-      }
-      latestRequestIdRef.current += 1;
-      setResults({ tracks: [], albums: [], artists: [] });
-      setIsSearching(false);
-      setHasSearched(false);
-      setSearchError(null);
-      return;
-    }
-
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
+    if (!trimmed) return;
+    cancelSearch();
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const requestId = ++latestRequestIdRef.current;
-
+    const requestId = latestRequestIdRef.current;
     setIsSearching(true);
     setSearchError(null);
-
     try {
       const response = await authFetch(
         `/api/search?q=${encodeURIComponent(trimmed)}&limit=30`,
@@ -260,38 +230,21 @@ export default function SearchScreen({
       );
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
-
-      if (requestId !== latestRequestIdRef.current) {
-        return;
-      }
-
-      let tracks = [];
-      let albums = [];
-      let artists = [];
-
-      if (Array.isArray(data)) {
-        tracks = data
-          .map((t) => normalizeTrack(t, { serverUrl: SERVER_URL }))
-          .filter(Boolean);
-      } else if (data && typeof data === 'object') {
-        tracks = (data.tracks || [])
-          .map((t) => normalizeTrack(t, { serverUrl: SERVER_URL }))
-          .filter(Boolean);
-        albums = data.albums || [];
-        artists = data.artists || [];
-      }
-
-      setResults({ tracks, albums, artists });
-      setSearchError(null);
+      if (requestId !== latestRequestIdRef.current) return;
+      const parsed = {
+        tracks: (Array.isArray(data) ? data : data?.tracks ?? [])
+          .map((track) => normalizeTrack(track, { serverUrl: SERVER_URL })).filter(Boolean),
+        albums: data?.albums ?? [],
+        artists: data?.artists ?? [],
+      };
+      setResults({
+        ...parsed,
+        bestMatch: data?.best_match === undefined ? fallbackBestMatch(parsed, trimmed) : data.best_match,
+      });
     } catch (error) {
-      if (error?.name === 'AbortError' || controller.signal.aborted) {
-        return;
-      }
-      if (requestId !== latestRequestIdRef.current) {
-        return;
-      }
+      if (controller.signal.aborted) return;
       console.warn('Search error:', error);
-      setResults({ tracks: [], albums: [], artists: [] });
+      setResults(emptyResults);
       setSearchError(true);
     } finally {
       if (requestId === latestRequestIdRef.current) {
@@ -299,96 +252,79 @@ export default function SearchScreen({
         setHasSearched(true);
       }
     }
-  }, []);
+  }, [cancelSearch]);
 
-  const handleSearchChange = useCallback(
-    (text) => {
-      setSearchQuery(text);
-      if (searchTimerRef.current) {
-        clearTimeout(searchTimerRef.current);
-      }
-      if (!text.trim()) {
-        if (abortControllerRef.current) {
-          abortControllerRef.current.abort();
-          abortControllerRef.current = null;
-        }
-        latestRequestIdRef.current += 1;
-        setResults({ tracks: [], albums: [], artists: [] });
-        setIsSearching(false);
-        setHasSearched(false);
-        setSearchError(null);
-        return;
-      }
-      searchTimerRef.current = setTimeout(() => {
-        performSearch(text);
-      }, 350);
-    },
-    [performSearch],
-  );
-
-  const clearSearch = useCallback(() => {
-    if (searchTimerRef.current) {
-      clearTimeout(searchTimerRef.current);
-    }
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    latestRequestIdRef.current += 1;
-    setSearchQuery('');
-    setResults({ tracks: [], albums: [], artists: [] });
-    setIsSearching(false);
+  const handleSearchChange = useCallback((text) => {
+    cancelSearch();
+    setSearchQuery(text);
     setHasSearched(false);
     setSearchError(null);
-    searchInputRef.current?.focus();
-  }, []);
+    setIsSearching(Boolean(text.trim()));
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    if (text.trim()) searchTimerRef.current = setTimeout(() => performSearch(text), 350);
+  }, [cancelSearch, performSearch]);
 
-  const handleSubmitEditing = useCallback(() => {
-    if (searchTimerRef.current) {
-      clearTimeout(searchTimerRef.current);
-    }
-    if (searchQuery.trim()) {
-      performSearch(searchQuery);
-    }
-  }, [performSearch, searchQuery]);
+  const submitQuery = (query) => {
+    if (!query.trim()) return;
+    save(query);
+    Keyboard.dismiss();
+    performSearch(query);
+  };
 
-  const handleTrackPress = useCallback(
-    (track) => {
-      onPlayTrack?.(track, { source: 'search' });
-      Keyboard.dismiss();
-    },
-    [onPlayTrack],
+  const handleTrackPress = (track) => {
+    save(searchQuery, { type: 'track', item: track });
+    Keyboard.dismiss();
+    onPlayTrack?.(track, { source: 'search' });
+  };
+
+  const handleAlbumPress = (album) => {
+    save(searchQuery, { type: 'album', item: album });
+    Keyboard.dismiss();
+    navigation.navigate('Album', { albumId: album.id, albumTitle: album.title, coverArt: album.coverArt });
+  };
+
+  const handleArtistPress = (artist) => {
+    const id = artistId(artist);
+    if (id == null) return;
+    save(searchQuery, { type: 'artist', item: artist });
+    Keyboard.dismiss();
+    navigation.navigate('ArtistDetail', { artistId: id });
+  };
+
+  const totalResults = results.tracks.length + results.albums.length + results.artists.length;
+  const groups = [
+    { type: 'track', items: results.tracks, id: getTrackId, onPress: handleTrackPress },
+    { type: 'album', items: results.albums, id: (album) => album.id, onPress: handleAlbumPress },
+    { type: 'artist', items: results.artists, id: artistId, onPress: handleArtistPress },
+  ];
+  const bestGroup = groups.find(({ type }) => type === results.bestMatch?.type);
+  const bestItem = bestGroup?.items.find((item) => String(bestGroup.id(item)) === String(results.bestMatch.id));
+  const remaining = (group) => group.items.filter((item) => item !== bestItem);
+  const [tracks, albums, artists] = groups.map(remaining);
+  const renderTrack = (track) => (
+    <SearchTrackCard
+      key={String(getTrackId(track))}
+      track={track}
+      currentTrack={currentTrack}
+      playing={isPlaying}
+      accentColor={accentColor}
+      onPlayTrack={handleTrackPress}
+      onPressEllipsis={onPressEllipsis}
+    />
   );
-
-  const handleAlbumPress = useCallback(
-    (album) => {
-      Keyboard.dismiss();
-      navigation?.navigate('Album', {
-        albumId: album.id,
-        albumTitle: album.title,
-        coverArt: album.coverArt,
-      });
-    },
-    [navigation],
+  const renderEntity = (type, item, featured = false) => (
+    <SearchEntity
+      key={findingKey({ type, item })}
+      type={type}
+      item={item}
+      featured={featured}
+      translate={translate}
+      onPress={type === 'album' ? handleAlbumPress : handleArtistPress}
+    />
   );
-
-  const handleArtistPress = useCallback(
-    (artist) => {
-      Keyboard.dismiss();
-      const artistId = artist?.artist_id || artist?.id;
-      if (artistId && navigation?.navigate) {
-        navigation.navigate('ArtistDetail', { artistId });
-      }
-    },
-    [navigation],
-  );
-
-  const totalResults =
-    results.tracks.length + results.albums.length + results.artists.length;
-
-  const showArtists = results.artists.length > 0;
-  const showAlbums = results.albums.length > 0;
-  const showTracks = results.tracks.length > 0;
+  const heading = (label) => <Text accessibilityRole="header" style={styles.sectionTitle}>{translate(label)}</Text>;
+  const hasHistory = history.queries.length > 0 || history.findings.length > 0;
+  const showStart = !searchQuery.trim();
 
   return (
     <View style={styles.container}>
@@ -408,10 +344,10 @@ export default function SearchScreen({
             ref={searchInputRef}
             style={styles.searchInput}
             placeholder={translate('searchPlaceholder')}
-            placeholderTextColor="#666"
+            placeholderTextColor="#AEAEB2"
             value={searchQuery}
             onChangeText={handleSearchChange}
-            onSubmitEditing={handleSubmitEditing}
+            onSubmitEditing={() => submitQuery(searchQuery)}
             returnKeyType="search"
             autoCorrect={false}
             autoCapitalize="none"
@@ -419,9 +355,8 @@ export default function SearchScreen({
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity
-              onPress={clearSearch}
+              onPress={() => handleSearchChange('')}
               style={styles.searchClearBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
               accessibilityLabel={translate('clearSearch')}
             >
@@ -443,19 +378,46 @@ export default function SearchScreen({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        {/* Initial state — no query */}
-        {!searchQuery.trim() && !hasSearched && !isSearching && !searchError && (
-          <Animated.View
-            entering={FadeIn.duration(500)}
-            style={styles.initialState}
-          >
+        {showStart && (hasHistory ? (
+          <>
+            {history.queries.length > 0 && (
+              <View style={styles.sectionBlock}>
+                {heading('searchHistory')}
+                {history.queries.map((query) => (
+                  <TouchableOpacity
+                    key={query}
+                    style={styles.queryRow}
+                    accessibilityRole="button"
+                    accessibilityLabel={translate('repeatSearch', { query })}
+                    onPress={() => {
+                      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+                      setSearchQuery(query);
+                      submitQuery(query);
+                    }}
+                  >
+                    <Ionicons name="time-outline" size={19} color="#AEAEB2" />
+                    <Text numberOfLines={1} style={[styles.entityTitle, styles.entityText]}>{query}</Text>
+                    <Ionicons name="chevron-forward" size={17} color="#AEAEB2" />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+            {history.findings.length > 0 && (
+              <View style={styles.sectionBlock}>
+                {heading('searchRecentFindings')}
+                {history.findings.map(({ type, item }) => type === 'track' ? renderTrack(item) : renderEntity(type, item))}
+              </View>
+            )}
+          </>
+        ) : (
+          <View style={styles.initialState}>
             <View style={styles.initialIconContainer}>
               <Ionicons name="search" size={44} color="#444" />
             </View>
             <Text style={styles.initialTitle}>{translate('findMusic')}</Text>
             <Text style={styles.initialHint}>{translate('searchInstructions')}</Text>
-          </Animated.View>
-        )}
+          </View>
+        ))}
 
         {/* Loading */}
         {isSearching && (
@@ -468,73 +430,54 @@ export default function SearchScreen({
           </Animated.View>
         )}
 
-        {/* ─── Search Results ─── */}
         {!isSearching && !searchError && hasSearched && totalResults > 0 && (
           <View style={styles.resultsWrapper}>
-            {/* 1. Artists Section */}
-            {showArtists && (
+            {bestItem && (
               <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>{translate('artists')}</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalScroll}
-                >
-                  {results.artists.map((artist, idx) => (
-                    <ArtistCard
-                        translate={translate}
-                      key={`art-${artist.artist_id || artist.id || artist.name}-${idx}`}
-                      artist={artist}
-                      onPress={handleArtistPress}
-                      index={idx}
-                      accentColor={accentColor}
-                    />
-                  ))}
-                </ScrollView>
+                {heading('searchBestMatch')}
+                {bestGroup.type === 'track' ? renderTrack(bestItem) : renderEntity(bestGroup.type, bestItem, true)}
               </View>
             )}
-
-            {/* 2. Albums Section */}
-            {showAlbums && (
+            {tracks.length > 0 && (
               <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>{translate('albums')}</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizontalScroll}
-                >
-                  {results.albums.map((album, idx) => (
-                    <AlbumCard
-                        translate={translate}
-                      key={`alb-${album.id}-${idx}`}
-                      album={album}
-                      onPress={handleAlbumPress}
-                      index={idx}
-                    />
-                  ))}
-                </ScrollView>
-              </View>
-            )}
-
-            {/* 3. Tracks Section */}
-            {showTracks && (
-              <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>{translate('tracks')}</Text>
-                <View style={styles.resultsList}>
-                  {results.tracks.map((track, index) => (
-                    <SearchResultRow
-                        translate={translate}
-                      key={`search-${getTrackId(track) ?? index}`}
-                      track={track}
-                      onPress={handleTrackPress}
-                      index={index}
-                      onPressEllipsis={onAddToPlaylist}
-                      isCurrentPlaying={areTrackIdsEqual(currentTrack, track)}
-                      isPlaying={isPlaying}
-                      accentColor={accentColor}
-                    />
-                  ))}
+                <View style={styles.sectionHeader}>
+                  {heading('tracks')}
+                  {tracks.length > previewTrackCount && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={styles.allTracksButton}
+                      onPress={() => {
+                        save(searchQuery);
+                        Keyboard.dismiss();
+                        navigation.navigate('SearchTracks', { query: searchQuery.trim() });
+                      }}
+                    >
+                      <Text style={{ color: accentColor }}>{translate('searchAllTracks')}</Text>
+                      <Ionicons name="chevron-forward" size={15} color={accentColor} />
+                    </TouchableOpacity>
+                  )}
                 </View>
+                {tracks.slice(0, previewTrackCount).map(renderTrack)}
+              </View>
+            )}
+            {albums.length > 0 && (
+              <View style={styles.sectionBlock}>
+                {heading('albums')}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.horizontalScroll}>
+                  {albums.map((album, index) => (
+                    <AlbumCard key={album.id} album={album} onPress={handleAlbumPress} index={index} translate={translate} />
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+            {artists.length > 0 && (
+              <View style={styles.sectionBlock}>
+                {heading('artists')}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.horizontalScroll}>
+                  {artists.map((artist, index) => (
+                    <ArtistCard key={artistId(artist)} artist={artist} onPress={handleArtistPress} index={index} accentColor={accentColor} translate={translate} />
+                  ))}
+                </ScrollView>
               </View>
             )}
           </View>
@@ -598,25 +541,27 @@ const styles = StyleSheet.create({
   searchBarContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#16161c',
+    backgroundColor: '#1C1C1E',
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#262630',
-    paddingHorizontal: 12,
-    height: 44,
+    borderCurve: 'continuous',
+    paddingLeft: 12,
+    minHeight: 44,
   },
   searchIcon: {
     marginRight: 8,
   },
   searchInput: {
     flex: 1,
+    minHeight: 44,
     fontSize: 16,
     color: '#fff',
-    paddingVertical: 0,
+    paddingVertical: 6,
   },
   searchClearBtn: {
-    padding: 4,
-    marginLeft: 4,
+    width: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   // ── Scroll ──
@@ -635,12 +580,30 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: 18,
+    fontWeight: '600',
     color: '#ffffff',
     letterSpacing: -0.3,
     marginBottom: 12,
   },
+  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
+  allTracksButton: { flexDirection: 'row', gap: 4, minHeight: 44, alignItems: 'center', paddingLeft: 8 },
+  queryRow: {
+    flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingVertical: 6, gap: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#323234',
+  },
+  featured: {
+    minHeight: 116, borderRadius: 13, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: '#252426',
+    flexDirection: 'row', alignItems: 'flex-end', padding: 14,
+  },
+  featuredText: { flex: 1, gap: 4 },
+  featuredTitle: { fontSize: 26, letterSpacing: -0.6, fontWeight: '700', color: '#FFF' },
+  findingRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  findingCover: { width: 50, height: 50, borderRadius: 8 },
+  artistFindingCover: { borderRadius: 25 },
+  entityText: { flex: 1 },
+  entityTitle: { color: '#F6F6F7', fontSize: 15, fontWeight: '600' },
+  entityDetail: { color: '#C4C4C8', fontSize: 13, marginTop: 1 },
   horizontalScroll: {
     gap: 14,
     paddingBottom: 4,
@@ -706,17 +669,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  albumIconBadge: {
-    position: 'absolute',
-    bottom: 6,
-    right: 6,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   albumTitle: {
     color: '#ffffff',
     fontSize: 13,
@@ -769,47 +721,6 @@ const styles = StyleSheet.create({
   loadingText: {
     color: '#8e8e93',
     fontSize: 14,
-  },
-
-  // ── Results List ──
-  resultsList: {
-    backgroundColor: '#111115',
-    borderRadius: 14,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#1e1e26',
-  },
-  resultRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#1c1c22',
-  },
-  resultImage: {
-    width: 46,
-    height: 46,
-    borderRadius: 8,
-    backgroundColor: '#1c1c22',
-  },
-  resultInfo: {
-    flex: 1,
-    marginLeft: 12,
-    justifyContent: 'center',
-  },
-  resultTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#fff',
-    marginBottom: 3,
-  },
-  resultArtist: {
-    fontSize: 13,
-    color: '#8e8e93',
-  },
-  ellipsisBtn: {
-    padding: 6,
   },
 
   // ── Empty ──

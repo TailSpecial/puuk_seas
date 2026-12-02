@@ -1,18 +1,14 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
-import { musicLabel } from '../../shared/localization/musicLabel';
 import React, { useCallback, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   FlatList,
-  TouchableOpacity,
   ScrollView,
   useWindowDimensions,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
-import CoverImage from '../../shared/media/CoverImage';
+import TrackCard from '../../shared/components/TrackCard';
 import { areTrackIdsEqual, getTrackId } from '../../shared/domain/trackAdapter';
 
 const COLUMN_GAP = 12;
@@ -47,78 +43,11 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
   onPlayTrack,
   onPressEllipsis,
 }) {
-  const translate = useTranslation();
-  const isCurrent = areTrackIdsEqual(track, currentTrack);
   const trackId = getTrackId(track);
-
-  const handlePress = useCallback(() => {
-    if (onPlayTrack) {
-      onPlayTrack(track);
-    }
-  }, [onPlayTrack, track]);
-
-  const handleEllipsis = useCallback(
-    (e) => {
-      e?.stopPropagation?.();
-      if (onPressEllipsis) {
-        onPressEllipsis(track);
-      }
-    },
-    [onPressEllipsis, track],
-  );
-
-  const title = musicLabel(track.title, translate) || translate('unknownTrack');
-  const artist = musicLabel(track.artist, translate) || translate('unknownArtist');
-
   return (
-    <TrackRowMenu
-      track={track}
-      style={styles.trackRow}
-      activeOpacity={0.75}
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={translate('playItemBy', { title: title, artist: artist })}
-      testID={`recently-listened-card-${trackId}`}
-    >
-      <View style={styles.coverWrapper}>
-        <CoverImage source={track.coverArt} style={styles.coverImage} />
-
-        {isCurrent && (
-          <View
-            style={styles.playbackBadge}
-            accessibilityLabel={isPlaying ? translate('playing') : translate('paused')}
-            testID={`recently-listened-${isPlaying ? 'playing' : 'paused'}-${trackId}`}
-          >
-            <Ionicons
-              name={isPlaying ? 'play' : 'pause'}
-              size={16}
-              color="#FFFFFF"
-            />
-          </View>
-        )}
-      </View>
-
-      <View style={styles.trackInfo}>
-        <Text style={styles.trackTitle} numberOfLines={1}>
-          {title}
-        </Text>
-        <Text style={styles.trackArtist} numberOfLines={1}>
-          {artist}
-        </Text>
-      </View>
-
-      <TouchableOpacity
-        style={styles.ellipsisButton}
-        activeOpacity={0.7}
-        onPress={handleEllipsis}
-        accessibilityRole="button"
-        accessibilityLabel={translate('actionsForTrack', { title: title })}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        testID={`recently-listened-ellipsis-${trackId}`}
-      >
-        <Ionicons name="ellipsis-horizontal" size={18} color="#8e8e93" />
-      </TouchableOpacity>
-    </TrackRowMenu>
+    <TrackCard track={track} onPress={onPlayTrack} onPressEllipsis={onPressEllipsis}
+      current={areTrackIdsEqual(track, currentTrack)} playing={isPlaying} swipe={false}
+      playTestID={`recently-listened-card-${trackId}`} menuTestID={`recently-listened-ellipsis-${trackId}`} />
   );
 });
 
@@ -279,7 +208,7 @@ const styles = StyleSheet.create({
   },
   column: {
     flexDirection: 'column',
-    gap: 8,
+    gap: 0,
   },
   trackRow: {
     height: 56,
@@ -302,42 +231,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  coverImage: {
-    width: '100%',
-    height: '100%',
-  },
-  playbackBadge: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   trackInfo: {
     flex: 1,
     marginLeft: 10,
     justifyContent: 'center',
-  },
-  trackTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#ffffff',
-    letterSpacing: -0.2,
-  },
-  trackArtist: {
-    fontSize: 13,
-    fontWeight: '400',
-    color: '#8e8e93',
-    marginTop: 2,
-  },
-  ellipsisButton: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   skeletonBox: {
     backgroundColor: '#242428',

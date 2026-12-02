@@ -49,6 +49,7 @@ import GlowTrackBoundary from './components/fullplayer/GlowTrackBoundary';
 import AppAuthGate from './features/auth/AppAuthGate';
 import AddToPlaylistModal from './features/playlists/AddToPlaylistModal';
 import TrackContextMenuModal from './shared/components/TrackContextMenuModal';
+import { TrackCardContext } from './shared/components/TrackCard';
 import { TrackMenuContext } from './shared/components/TrackRowMenu';
 import { applyEqualizer } from './features/equalizer/equalizer';
 import RootNavigator from './navigation/RootNavigator';
@@ -144,6 +145,8 @@ function AppContent() {
     playTrack,
     playTrackList,
     handleToggleLike,
+    playerIsLiked,
+    getRowLike,
     handleToggleDislike,
     dislikeIds,
     dislikePending,
@@ -620,8 +623,8 @@ function AppContent() {
   );
 
   const handleToggleActiveLike = useCallback(() => {
-    handleToggleLike(activeTrack);
-  }, [handleToggleLike, activeTrack]);
+    handleToggleLike(activeTrack, playerIsLiked);
+  }, [handleToggleLike, activeTrack, playerIsLiked]);
 
   const handleAlbumPress = useCallback(
     (albumId) => {
@@ -646,6 +649,10 @@ function AppContent() {
     },
     [hasCurrentTrack, playTrack, enqueueTrack],
   );
+
+  const trackCardState = useMemo(() => ({
+    currentTrack, isPlaying, accentColor, togglePlayPause, toggleLike: handleToggleLike, getLiked: getRowLike,
+  }), [currentTrack, isPlaying, accentColor, togglePlayPause, handleToggleLike, getRowLike]);
 
   const trackMenuHandlers = useMemo(
     () => ({
@@ -866,6 +873,7 @@ function AppContent() {
     <GestureHandlerRootView
       style={{ flex: 1, backgroundColor: PLAYER_BACKGROUND_COLOR }}
     >
+      <TrackCardContext.Provider value={trackCardState}>
       <StatusBar style="light" />
 
       {/* СЛОЙ 0 (ПОДЛОЖКА): Плеер на весь экран под карточкой */}
@@ -898,7 +906,7 @@ function AppContent() {
         trackIsDisliked={dislikeIds.has(String(getTrackId(activeTrack)))}
         dislikePending={dislikePending}
         onToggleLike={handleToggleActiveLike}
-        isLiked={!!activeTrack?.is_liked}
+        isLiked={playerIsLiked}
         expandProgress={expandProgress}
         bottomBarHeight={bottomBarHeight}
         insets={insets}
@@ -984,7 +992,7 @@ function AppContent() {
         <MiniPlayerBar
           currentTrack={activeTrack}
           displayTitle={displayTitle}
-          isPlaying={isPlaying}
+          isPlaying={isPlaying && !(currentPlayback?.intent === 'pause' && currentPlayback.status === 'paused')}
           isStartingPlayback={isStartingPlayback}
           isPlayerVisible={isPlayerVisible}
           handleExpand={handleExpand}
@@ -998,7 +1006,7 @@ function AppContent() {
           insets={insets}
           expandProgress={expandProgress}
           onToggleLike={handleToggleActiveLike}
-          isLiked={!!activeTrack?.is_liked}
+          isLiked={playerIsLiked}
         />
       </Animated.View>
 
@@ -1039,6 +1047,7 @@ function AppContent() {
         onClose={handleCloseAddModal}
       />
 
+      </TrackCardContext.Provider>
     </GestureHandlerRootView>
   );
 }
