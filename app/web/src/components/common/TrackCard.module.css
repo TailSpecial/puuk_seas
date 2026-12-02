@@ -1,0 +1,161 @@
+.clip {
+  flex-shrink: 0;
+  position: relative;
+  min-width: 0;
+  margin-bottom: 2px;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 68px;
+  padding: 0 2px 0 12px;
+  border-radius: inherit;
+  touch-action: pan-y;
+}
+.row[data-current='true'] {
+  background: #28282a;
+}
+.body,
+.icon,
+.tray button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.body {
+  flex: 1;
+  min-width: 0;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  padding: 9px 0;
+}
+.art {
+  width: 50px;
+  height: 50px;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #232325;
+  color: #aaaab0;
+}
+.art[data-number='true'] {
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.art img {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+}
+.copy {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.title,
+.artist {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.title {
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 500;
+  color: #fff;
+}
+.row[data-playing='true'] .title,
+.icon[aria-pressed='true'] {
+  color: #ffdbbe;
+}
+.artist,
+.duration {
+  font-size: 14px;
+  line-height: 18px;
+  color: #aaaab0;
+}
+.duration {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: #aaaab0;
+  border-radius: 8px;
+}
+.clip button:focus-visible {
+  outline: 2px solid #ffdbbe;
+  outline-offset: -3px;
+}
+.icon:hover,
+.menu button:hover {
+  background: #ffffff10;
+}
+.tray {
+  position: absolute;
+  right: 0;
+  inset-block: 0;
+  overflow: hidden;
+  display: flex;
+  justify-content: flex-end;
+}
+.tray button {
+  flex: 0 0 56px;
+  padding: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  font-size: 11px;
+  background: #323235;
+  color: white;
+}
+.tray button:last-child {
+  background: #43352d;
+  color: #ffdbbe;
+}
+.menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  background: #29292b;
+  color: #fff;
+  border: 1px solid #454548;
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #0005;
+  max-height: 80dvh;
+  max-width: calc(100vw - 8px);
+}
+.menu button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.menu button:disabled {
+  opacity: 0.4;
+}

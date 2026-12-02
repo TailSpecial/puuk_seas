@@ -1,3 +1,4 @@
+import { TrackCard, useTrackFavorites } from '../common/TrackCard';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -10,24 +11,15 @@ import {
   Radio,
   FolderOpen,
   Sparkles,
-  Tag,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { usePlayerStore } from '../../store/usePlayerStore';
-import { useTagEditorStore } from '../../store/useTagEditorStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useAlbumNavigationStore } from '../../store/useAlbumNavigationStore';
 import { fetchTracks, fetchAlbums, getCoverUrl } from '../../api/tracks';
 import { AuthorizedImage } from '../common/AuthorizedImage';
 import { Track, Album } from '../../types/track';
 import styles from './LibraryDrawer.module.css';
-
-function formatDuration(seconds: number): string {
-  if (!seconds || isNaN(seconds)) return '0:00';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
 
 interface LibraryDrawerProps {
   isOpen: boolean;
@@ -42,11 +34,8 @@ export const LibraryDrawer: React.FC<LibraryDrawerProps> = ({ isOpen, onClose })
   const status = usePlayerStore((state) => state.status);
   const playTrack = usePlayerStore((state) => state.playTrack);
   const togglePlay = usePlayerStore((state) => state.togglePlay);
-  const toggleLike = usePlayerStore((state) => state.toggleLike);
   const isWaveActive = usePlayerStore((state) => state.isWaveActive);
   const toggleWave = usePlayerStore((state) => state.toggleWave);
-  const setIsLoginOpen = usePlayerStore((state) => state.setIsLoginOpen);
-  const openTagEditor = useTagEditorStore((state) => state.openTagEditor);
   const requestOpenAlbum = useAlbumNavigationStore((state) => state.requestOpenAlbum);
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.token);
@@ -78,8 +67,9 @@ export const LibraryDrawer: React.FC<LibraryDrawerProps> = ({ isOpen, onClose })
   const tracks = serverTracks;
   const isPlaying = status === 'playing';
 
+  const favorites = useTrackFavorites();
   const displayedTracks =
-    activeTab === 'favorites' ? tracks.filter((t) => t.is_liked) : tracks;
+    activeTab === 'favorites' ? tracks.filter(t => favorites?.has(t.id) ?? t.is_liked) : tracks;
 
   const handleTrackClick = (track: Track) => {
     if (currentTrack?.id === track.id) {
@@ -241,74 +231,9 @@ export const LibraryDrawer: React.FC<LibraryDrawerProps> = ({ isOpen, onClose })
               ) : (
                 /* Tracks Table */
                 <div className={styles.trackList}>
-                  {displayedTracks.map((track) => {
-                    const isCurrent = currentTrack?.id === track.id;
-                    const isCurrentPlaying = isCurrent && isPlaying;
-                    const cover = getCoverUrl(track);
-
-                    return (
-                      <div
-                        key={track.id}
-                        className={`${styles.trackRow} ${isCurrent ? styles.activeTrackRow : ''}`}
-                        onClick={() => handleTrackClick(track)}
-                      >
-                        <div className={styles.rowCoverWrap}>
-                          {cover ? (
-                            <AuthorizedImage src={cover} alt="" className={styles.rowCover} />
-                          ) : (
-                            <div className={styles.placeholderIcon}>
-                              <Music2 size={16} />
-                            </div>
-                          )}
-                          <div className={styles.rowPlayOverlay}>
-                            {isCurrentPlaying ? <Pause size={14} /> : <Play size={14} />}
-                          </div>
-                        </div>
-
-                        <div className={styles.rowMeta}>
-                          <span className={styles.rowTitle}>{track.title}</span>
-                          <span className={styles.rowArtist}>{track.artist}</span>
-                        </div>
-
-                        <span className={styles.rowDuration}>
-                          {formatDuration(track.duration)}
-                        </span>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <button
-                            type="button"
-                            className={styles.rowLikeBtn}
-                            title="Редактировать теги ID3"
-                            aria-label="Редактировать теги ID3"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (!token) {
-                                setIsLoginOpen(true);
-                                return;
-                              }
-                              openTagEditor(track);
-                            }}
-                          >
-                            <Tag size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            className={`${styles.rowLikeBtn} ${track.is_liked ? styles.liked : ''}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleLike(track.id);
-                            }}
-                          >
-                            <Heart
-                              size={16}
-                              fill={track.is_liked ? 'var(--accent-color)' : 'none'}
-                            />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {displayedTracks.map(track => (
+                    <TrackCard key={track.id} track={track} onPlay={handleTrackClick} showDuration />
+                  ))}
                 </div>
               )}
             </div>

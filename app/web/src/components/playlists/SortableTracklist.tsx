@@ -1,5 +1,6 @@
+import { TrackCard, type TrackAction } from '../common/TrackCard';
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Music2, Loader2 } from 'lucide-react';
+import { Music2, Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { reorderPlaylistTracks } from '../../api/tracks';
@@ -12,7 +13,7 @@ import styles from './SortableTracklist.module.css';
 interface SortableTracklistProps {
   tracks: Track[];
   playlistId: string;
-  renderTrackActions: (track: Track) => React.ReactNode;
+  getActions: (track: Track) => TrackAction[];
 }
 
 function idsSignature(tracks: Track[]): string {
@@ -29,13 +30,10 @@ function moveItem(list: Track[], from: number, to: number): Track[] {
 export const SortableTracklist: React.FC<SortableTracklistProps> = ({
   tracks,
   playlistId,
-  renderTrackActions,
+  getActions,
 }) => {
   const queryClient = useQueryClient();
-  const currentTrack = usePlayerStore((state) => state.currentTrack);
-  const status = usePlayerStore((state) => state.status);
   const playTrack = usePlayerStore((state) => state.playTrack);
-  const togglePlay = usePlayerStore((state) => state.togglePlay);
 
   const [ordered, setOrdered] = useState<Track[]>(tracks);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -49,17 +47,10 @@ export const SortableTracklist: React.FC<SortableTracklistProps> = ({
     orderedSignature.current = idsSignature(tracks);
   }, [tracks]);
 
-  const handleRowClick = (track: Track) => {
+  const play = (track: Track, index: number) => {
     const state = usePlayerStore.getState();
-    const sameCollection = state.autoplayAfterQueue && !state.isWaveActive
-      && state.queue.length === ordered.length
-      && state.queue.every((item, index) => trackRowKey(item) === trackRowKey(ordered[index]));
-    if (currentTrack != null && trackRowKey(currentTrack) === trackRowKey(track) && sameCollection) {
-      togglePlay();
-    } else {
-      if (state.isShuffled) state.toggleShuffle();
-      playTrack(track, ordered, 'collection');
-    }
+    if (state.isShuffled) state.toggleShuffle();
+    void playTrack(track, ordered, 'collection', index);
   };
 
   const commitOrder = async (next: Track[]) => {
@@ -120,8 +111,6 @@ export const SortableTracklist: React.FC<SortableTracklistProps> = ({
       ) : (
         <ol className={`${cdStyles.tracklist} ${isSaving ? styles.tracklistSaving : ''}`}>
           {ordered.map((track, index) => {
-            const isCurrent = currentTrack != null && trackRowKey(currentTrack) === trackRowKey(track);
-            const isRowPlaying = isCurrent && status === 'playing';
             const isDropTarget =
               canReorderNow && dragIndex !== null && overIndex === index && dragIndex !== index;
             const isDragging = dragIndex === index;
@@ -130,15 +119,9 @@ export const SortableTracklist: React.FC<SortableTracklistProps> = ({
               <li
                 key={trackRowKey(track)}
                 className={[
-                  cdStyles.trackRow,
-                  isCurrent ? cdStyles.trackRowActive : '',
                   isDropTarget ? styles.dropTarget : '',
                   isDragging ? styles.dragging : '',
                 ].join(' ')}
-                onClick={() => handleRowClick(track)}
-                onKeyDown={(e) => e.key === 'Enter' && handleRowClick(track)}
-                role="button"
-                tabIndex={0}
                 draggable={canReorderNow}
                 onDragStart={(e) => {
                   if (!canReorderNow) {
@@ -167,60 +150,11 @@ export const SortableTracklist: React.FC<SortableTracklistProps> = ({
                   handleDrop(index);
                 }}
               >
-                <span className={cdStyles.trackIndex}>
-                  {isRowPlaying ? (
-                    <span className={cdStyles.playingDots}>
-                      <span />
-                      <span />
-                      <span />
-                    </span>
-                  ) : (
-                    String(index + 1).padStart(2, '0')
-                  )}
-                </span>
-
-                <div className={cdStyles.trackMeta}>
-                  <span className={cdStyles.trackTitle} title={track.title}>
-                    {track.title}
-                  </span>
-                  <span className={cdStyles.trackArtist} title={track.artist}>
-                    {track.artist}
-                    {track.album ? `, ${track.album}` : ''}
-                  </span>
-                </div>
-
-                <div className={cdStyles.trackActions}>
-                  {renderTrackActions(track)}
-
-                  <div className={styles.reorderButtons}>
-                    <button
-                      type="button"
-                      className={styles.reorderBtn}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleMoveRelative(index, -1);
-                      }}
-                      disabled={!canReorderNow || index === 0}
-                      aria-label="Переместить выше"
-                      title="Выше"
-                    >
-                      <ChevronUp size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.reorderBtn}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleMoveRelative(index, 1);
-                      }}
-                      disabled={!canReorderNow || index === ordered.length - 1}
-                      aria-label="Переместить ниже"
-                      title="Ниже"
-                    >
-                      <ChevronDown size={13} />
-                    </button>
-                  </div>
-                </div>
+                <TrackCard track={track} onPlay={() => play(track, index)} showDuration
+                  extraActions={[...getActions(track),
+                    { label: 'Переместить выше', disabled: !canReorderNow || index === 0, run: () => handleMoveRelative(index, -1) },
+                    { label: 'Переместить ниже', disabled: !canReorderNow || index === ordered.length - 1, run: () => handleMoveRelative(index, 1) },
+                  ]} />
               </li>
             );
           })}

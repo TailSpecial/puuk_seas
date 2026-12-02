@@ -1,16 +1,14 @@
+import { TrackCard } from '../common/TrackCard';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
   ArrowLeft,
-  Play,
-  Pause,
   Music2,
   Disc3,
   X,
   Loader2,
   User,
-  ListPlus,
 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePlayerStore } from '../../store/usePlayerStore';
@@ -44,12 +42,10 @@ import { WideTrackInfoIsland } from '../player/TrackInfoIslands';
 
 interface HomeScreenProps {
   onOpenAuth: () => void;
-  onAddToPlaylist: (track: Track) => void;
 }
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlaylist }) => {
+export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth }) => {
   const currentTrack = usePlayerStore((state) => state.currentTrack);
-  const status = usePlayerStore((state) => state.status);
   const playTrack = usePlayerStore((state) => state.playTrack);
   const togglePlay = usePlayerStore((state) => state.togglePlay);
   const startWave = usePlayerStore((state) => state.startWave);
@@ -168,7 +164,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
     searchResults.albums.length > 0 ||
     searchResults.artists.length > 0;
 
-  const isCurrentPlaying = (trackId: string) => currentTrack?.id === trackId && status === 'playing';
 
   const handleTrackItemClick = (track: Track) => {
     if (currentTrack?.id === track.id) {
@@ -450,7 +445,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
                 subtitle={selectedPlaylist.subtitle}
                 coverUrl={selectedPlaylist.coverUrl}
                 tracks={selectedPlaylist.tracks}
-                onAddToPlaylist={onAddToPlaylist}
                 onDeletedDetail={handlePlaylistDeleted}
               />
             )}
@@ -511,66 +505,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
 
                     <div className={styles.resultTracksList}>
                       {searchResults.tracks.map((track) => (
-                        <div
-                          key={track.id}
-                          className={styles.resultTrackRow}
-                          onClick={() => handleTrackItemClick(track)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => e.key === 'Enter' && handleTrackItemClick(track)}
-                        >
-                          {getCoverUrl(track) ? (
-                            <AuthorizedImage
-                              src={getCoverUrl(track)}
-                              alt=""
-                              className={styles.resultCover}
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className={styles.resultCoverFallback}>
-                              <Music2 size={14} />
-                            </div>
-                          )}
-
-                          <div className={styles.trackPillMeta}>
-                            <span className={styles.pillTrackTitle}>{track.title}</span>
-                            <span className={styles.pillTrackArtist}>
-                              {track.artist}
-                              {track.album ? ` • ${track.album}` : ''}
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            className={styles.miniPlayBtn}
-                            aria-label="Воспроизвести"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleTrackItemClick(track);
-                            }}
-                          >
-                            {isCurrentPlaying(track.id) ? (
-                              <Pause size={14} fill="currentColor" />
-                            ) : (
-                              <Play size={14} fill="currentColor" />
-                            )}
-                          </button>
-
-                          {isAuthorized && (
-                            <button
-                              type="button"
-                              className={styles.miniPlayBtn}
-                              aria-label="Добавить в плейлист"
-                              title="Добавить в плейлист"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onAddToPlaylist(track);
-                              }}
-                            >
-                              <ListPlus size={14} />
-                            </button>
-                          )}
-                        </div>
+                        <TrackCard key={track.id} track={track} onPlay={handleTrackItemClick}
+                          subtitle={[track.artist, track.album].filter(Boolean).join(' · ')} />
                       ))}
                     </div>
                   </div>
@@ -690,18 +626,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenAuth, onAddToPlayl
 
               <FreshTracksCard
                 tracks={freshTracks}
-                isCurrentPlaying={isCurrentPlaying}
                 onTrackClick={handleTrackItemClick}
-                onAddToPlaylist={isAuthorized ? onAddToPlaylist : undefined}
               />
             </div>
 
             {/* 4. Recommendation Shelf */}
             <RecommendationShelf
               tracks={recommendedTracks}
-              isCurrentPlaying={isCurrentPlaying}
               onTrackClick={handleTrackItemClick}
-              onAddToPlaylist={onAddToPlaylist}
             />
           </>
         ))}

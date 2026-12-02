@@ -2,6 +2,7 @@ export interface Track {
   audio_revision?: string | null;
   audio_unavailable?: boolean;
   playlist_entry_id?: number;
+  queuedNext?: boolean; // Local queue occurrence scheduled explicitly by the listener.
   id: string;
   share_id?: string;
   title: string;

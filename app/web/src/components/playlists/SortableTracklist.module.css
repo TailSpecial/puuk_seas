@@ -21,38 +21,6 @@
   cursor: grabbing;
 }
 
-.reorderButtons {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 2px;
-}
-
-.reorderBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.4);
-  cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease;
-}
-
-.reorderBtn:hover:not(:disabled) {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.reorderBtn:disabled {
-  opacity: 0.25;
-  cursor: not-allowed;
-}
-
 /* Saving indicator pinned under the list */
 .savingBadge {
   display: inline-flex;

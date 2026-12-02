@@ -1,3 +1,4 @@
+import { TrackCardProvider } from './components/common/TrackCard';
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
@@ -150,6 +151,7 @@ function AppContent() {
   }
 
   return (
+    <TrackCardProvider userId={user.id} addToPlaylist={setTrackForPlaylist}>
     <div className={styles.appShell}>
       {viewMode === 'home' ? (
         /* Sketch-based Home View with Glassmorphism Islands */
@@ -157,7 +159,6 @@ function AppContent() {
           <div hidden={Boolean(share.currentTarget) || Boolean(window.location.pathname !== '/' && !share.currentTarget)}>
           <HomeScreen
             onOpenAuth={() => setIsLoginOpen(true)}
-            onAddToPlaylist={setTrackForPlaylist}
           />
           </div>
           {(share.currentTarget || window.location.pathname !== '/') && <main ref={shareStage} className={shareStyles.stage} aria-label="По ссылке">
@@ -224,6 +225,7 @@ function AppContent() {
         position="bottom-right"
       />
     </div>
+    </TrackCardProvider>
   );
 }
 

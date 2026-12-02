@@ -1,19 +1,11 @@
+import { TrackCard, type TrackAction } from '../common/TrackCard';
 import React, { useMemo } from 'react';
-import { Heart, Play, Shuffle, Music2, Loader2, Tag, ListPlus, Trash2 } from 'lucide-react';
+import { Play, Shuffle, Music2, Loader2 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
-import { useTagEditorStore } from '../../store/useTagEditorStore';
 import type { Track } from '../../types/track';
-import { trackRowKey } from '../../utils/trackRowKey';
 import { SortableTracklist } from '../playlists/SortableTracklist';
 import styles from './CollectionDetail.module.css';
 import { AuthorizedImage } from '../common/AuthorizedImage';
-
-function formatDuration(seconds?: number): string {
-  if (!seconds || isNaN(seconds)) return '--:--';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
 
 function pluralTracks(count: number): string {
   if (count % 10 === 1 && count % 100 !== 11) return `${count} трек`;
@@ -31,31 +23,20 @@ interface TracklistProps {
   tracks: Track[];
   isLoading?: boolean;
   emptyLabel?: string;
-  renderTrackActions?: (track: Track) => React.ReactNode;
+  numbered?: boolean;
+  getActions?: (track: Track) => TrackAction[];
 }
 
 export const Tracklist: React.FC<TracklistProps> = ({
   tracks,
   isLoading,
   emptyLabel = 'Пусто',
-  renderTrackActions,
+  numbered, getActions,
 }) => {
-  const currentTrack = usePlayerStore((state) => state.currentTrack);
-  const status = usePlayerStore((state) => state.status);
-  const playTrack = usePlayerStore((state) => state.playTrack);
-  const togglePlay = usePlayerStore((state) => state.togglePlay);
-
-  const handleRowClick = (track: Track) => {
-    const state = usePlayerStore.getState();
-    const sameCollection = state.autoplayAfterQueue && !state.isWaveActive
-      && state.queue.length === tracks.length
-      && state.queue.every((item, index) => trackRowKey(item) === trackRowKey(tracks[index]));
-    if (currentTrack != null && trackRowKey(currentTrack) === trackRowKey(track) && sameCollection) {
-      togglePlay();
-    } else {
-      if (state.isShuffled) state.toggleShuffle();
-      playTrack(track, tracks, 'collection');
-    }
+  const play = (track: Track, index: number) => {
+    const player = usePlayerStore.getState();
+    if (player.isShuffled) player.toggleShuffle();
+    void player.playTrack(track, tracks, 'collection', index);
   };
 
   if (isLoading) {
@@ -78,47 +59,12 @@ export const Tracklist: React.FC<TracklistProps> = ({
 
   return (
     <ol className={styles.tracklist}>
-      {tracks.map((track, index) => {
-        const isCurrent = currentTrack != null && trackRowKey(currentTrack) === trackRowKey(track);
-        const isRowPlaying = isCurrent && status === 'playing';
-
-        return (
-          <li
-            key={track.playlist_entry_id ?? `${track.id}-${index}`}
-            className={`${styles.trackRow} ${isCurrent ? styles.trackRowActive : ''}`}
-            onClick={() => handleRowClick(track)}
-            onKeyDown={(e) => e.key === 'Enter' && handleRowClick(track)}
-            role="button"
-            tabIndex={0}
-          >
-            <span className={styles.trackIndex}>
-              {isRowPlaying ? (
-                <span className={styles.playingDots}>
-                  <span />
-                  <span />
-                  <span />
-                </span>
-              ) : (
-                String(index + 1).padStart(2, '0')
-              )}
-            </span>
-
-            <div className={styles.trackMeta}>
-              <span className={styles.trackTitle} title={track.title}>
-                {track.title}
-              </span>
-              <span className={styles.trackArtist} title={track.artist}>
-                {track.artist}
-                {track.album ? `, ${track.album}` : ''}
-              </span>
-            </div>
-
-            <div className={styles.trackActions}>
-              {renderTrackActions?.(track)}
-            </div>
-          </li>
-        );
-      })}
+      {tracks.map((track, index) => (
+        <li key={track.playlist_entry_id ?? `${track.id}-${index}`}>
+          <TrackCard track={track} number={numbered ? track.track_number?.toString().split('/')[0] || index + 1 : undefined}
+            onPlay={() => play(track, index)} extraActions={getActions?.(track)} showDuration />
+        </li>
+      ))}
     </ol>
   );
 };
@@ -151,6 +97,7 @@ const Cover: React.FC<CoverProps> = ({ coverUrl }) => {
 
 export interface CollectionDetailProps {
   name: string;
+  numbered?: boolean;
   subtitle?: string;
   coverUrl?: string;
   tracks: Track[];
@@ -158,8 +105,6 @@ export interface CollectionDetailProps {
   emptyLabel?: string;
   /** Extra controls rendered next to the collection title (e.g. actions menu) */
   headerActions?: React.ReactNode;
-  /** Show per-track "add to playlist" entry point */
-  onAddToPlaylist?: (track: Track) => void;
   /** Owner-only: optimistic removal of a track from a saved playlist */
   canRemoveTracks?: boolean;
   onRemoveTrack?: (track: Track) => void;
@@ -169,14 +114,13 @@ export interface CollectionDetailProps {
 }
 
 export const CollectionDetail: React.FC<CollectionDetailProps> = ({
-  name,
+  name, numbered,
   subtitle,
   coverUrl,
   tracks,
   isLoading,
   emptyLabel,
   headerActions,
-  onAddToPlaylist,
   canRemoveTracks,
   onRemoveTrack,
   canReorder,
@@ -184,8 +128,6 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
 }) => {
   const playTrack = usePlayerStore((state) => state.playTrack);
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
-  const toggleLike = usePlayerStore((state) => state.toggleLike);
-  const openTagEditor = useTagEditorStore((state) => state.openTagEditor);
   const isShuffled = usePlayerStore((state) => state.isShuffled);
 
   const totalDuration = useMemo(() => {
@@ -209,69 +151,8 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
     playTrack(tracks[randomIndex], tracks, 'collection');
   };
 
-  const renderTrackActions = (track: Track): React.ReactNode => (
-    <>
-      <button
-        type="button"
-        className={`${styles.heartBtn} ${track.is_liked ? styles.heartBtnActive : ''}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          toggleLike(track.id);
-        }}
-        aria-label={track.is_liked ? 'Убрать из избранного' : 'В избранное'}
-        title={track.is_liked ? 'Убрать из избранного' : 'В избранное'}
-      >
-        <Heart size={14} fill={track.is_liked ? 'var(--accent-color)' : 'none'} />
-      </button>
-
-      <span className={`${styles.trackDuration} tabular-nums`}>
-        {formatDuration(track.duration)}
-      </span>
-
-      <button
-        type="button"
-        className={styles.actionBtn}
-        onClick={(e) => {
-          e.stopPropagation();
-          openTagEditor(track);
-        }}
-        title="Редактировать теги ID3"
-        aria-label="Редактировать теги ID3"
-      >
-        <Tag size={13} />
-      </button>
-
-      {onAddToPlaylist && (
-        <button
-          type="button"
-          className={styles.actionBtn}
-          onClick={(e) => {
-            e.stopPropagation();
-            onAddToPlaylist(track);
-          }}
-          title="Добавить в плейлист"
-          aria-label="Добавить в плейлист"
-        >
-          <ListPlus size={13} />
-        </button>
-      )}
-
-      {canRemoveTracks && onRemoveTrack && (
-        <button
-          type="button"
-          className={styles.actionBtn}
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemoveTrack(track);
-          }}
-          title="Удалить из плейлиста"
-          aria-label="Удалить из плейлиста"
-        >
-          <Trash2 size={13} />
-        </button>
-      )}
-    </>
-  );
+  const getActions = (track: Track): TrackAction[] => canRemoveTracks && onRemoveTrack
+    ? [{ label: 'Удалить из плейлиста', run: () => onRemoveTrack(track) }] : [];
 
   return (
     <div className={styles.detailStage}>
@@ -329,14 +210,15 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
           <SortableTracklist
             tracks={tracks}
             playlistId={playlistId}
-            renderTrackActions={renderTrackActions}
+            getActions={getActions}
           />
         ) : (
           <Tracklist
+            numbered={numbered}
             tracks={tracks}
             isLoading={isLoading}
             emptyLabel={emptyLabel}
-            renderTrackActions={renderTrackActions}
+            getActions={getActions}
           />
         )}
       </section>

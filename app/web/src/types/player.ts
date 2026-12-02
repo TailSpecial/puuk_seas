@@ -45,6 +45,7 @@ export interface PlayerStoreState {
   isHistoryLoading: boolean;
   currentTrackIndex: number;
   wavePlayedIds: string[];
+  likesById: Record<string, boolean>;
 
   // Lyrics
   lyrics: LyricsLine[];
@@ -52,7 +53,7 @@ export interface PlayerStoreState {
   rawLyricsText: string;
 
   // Actions
-  playTrack: (track: Track, queue?: Track[], source?: 'collection' | 'search' | 'wave') => Promise<void>;
+  playTrack: (track: Track, queue?: Track[], source?: 'collection' | 'search' | 'wave', atIndex?: number) => Promise<void>;
   togglePlay: () => void;
   pause: () => void;
   resume: () => void;
@@ -65,6 +66,7 @@ export interface PlayerStoreState {
   toggleShuffle: () => void;
   startWave: () => Promise<boolean>;
   toggleWave: () => Promise<boolean>;
+  enqueueNext: (track: Track) => void;
   addToQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
   purgeTrackFromQueue: (trackId: string) => void;
@@ -81,7 +83,7 @@ export interface PlayerStoreState {
   fetchLyrics: (trackId: string, force?: boolean) => Promise<void>;
   updateTime: (currentTime: number, duration: number) => void;
   setStatus: (status: PlaybackStatus) => void;
-  toggleLike: (trackId: string) => void;
+  toggleLike: (trackId: string, liked?: boolean, track?: Track) => Promise<void>;
   recordHistory: (track: Track) => void;
   loadHistory: () => Promise<void>;
   resetUserData: () => void;

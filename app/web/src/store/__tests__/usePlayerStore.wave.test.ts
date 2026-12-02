@@ -477,3 +477,28 @@ describe('Collection order and search recommendations', () => {
     });
   }
 });
+
+describe('track card queue actions', () => {
+  it('plays the requested occurrence next even with shuffle enabled', async () => {
+    const [a, b] = [track('A'), track('B')];
+    usePlayerStore.setState({ currentTrack: a, currentTrackIndex: 0, queue: [a, b], isShuffled: true });
+    const player = usePlayerStore.getState();
+    player.enqueueNext(a);
+    player.enqueueNext(b);
+    assert.deepEqual(usePlayerStore.getState().queue.map(item => item.id), ['A', 'B', 'A', 'B']);
+    await player.nextTrack();
+    await player.nextTrack();
+    assert.equal(usePlayerStore.getState().currentTrackIndex, 2);
+    assert.equal(usePlayerStore.getState().currentTrack?.id, 'A');
+    player.removeFromQueue(3);
+    assert.equal(usePlayerStore.getState().currentTrackIndex, 2);
+  });
+
+  it('can remove a favorite directly from a list before the track has played', async () => {
+    const likedTrack = { ...track('favorite'), is_liked: true };
+    await usePlayerStore.getState().toggleLike(likedTrack.id, true, likedTrack);
+    assert.ok(networkCalls.some(call => call.url.endsWith('/favorite/like') && call.method === 'DELETE'));
+    assert.equal(usePlayerStore.getState().likesById[likedTrack.id], false);
+    assert.equal(usePlayerStore.getState().currentTrack, null);
+  });
+});
