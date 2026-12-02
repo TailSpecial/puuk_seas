@@ -1,11 +1,18 @@
 {
-  "version": 1,
   "skills": {
+    "anti-slop-ui": {
+      "commit": "828a28b1a0ad8d799dd39282bfa3c1013880944d",
+      "computedHash": "37117c10db6dc030551269cc778cc99e77aa049147a5ab26c69f0c8bfbecdbe0",
+      "skillPath": "skills/anti-slop-ui/SKILL.md",
+      "source": "Surajmaurya1/anti-slop-ui",
+      "sourceType": "github"
+    },
     "improve-animations": {
-      "source": "emilkowalski/skills",
-      "sourceType": "github",
+      "computedHash": "eeb219a407e325b687af88db25771cc3018e3148245604112f5ac6990b6fd79c",
       "skillPath": "skills/improve-animations/SKILL.md",
-      "computedHash": "eeb219a407e325b687af88db25771cc3018e3148245604112f5ac6990b6fd79c"
+      "source": "emilkowalski/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

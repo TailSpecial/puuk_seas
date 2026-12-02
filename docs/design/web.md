@@ -13,7 +13,6 @@
 | Плавающий плеер | `components/player/FloatingPlayerDock.tsx` и соседний CSS Module |
 | Полный режим с текстами | `components/player/ApplePlayerDeck.tsx`, `components/lyrics/AppleLyricsStream.tsx` |
 | Динамический фон | `components/player/AmbientBackground.tsx` |
-| Другой компонент полного плеера | `components/player/FullPlayerModal.tsx`; проверить вызывающие компоненты перед изменением |
 | Очередь и библиотека | `components/layout/RightPanel.tsx`, `components/catalog/LibraryDrawer.tsx` |
 | Состояние воспроизведения | `store/usePlayerStore.ts` |
 | Аудио-движок | `engine/AudioEngine.ts` |
