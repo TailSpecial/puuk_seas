@@ -17,7 +17,8 @@ import {
   t,
 } from '../../shared/storage/settings';
 import { setServerUrl } from '../../shared/api/api';
-import styles from './settingsStyles';
+import { useTheme, useThemedStyles } from '../../shared/theme';
+import { createSettingsStyles } from './settingsStyles';
 
 export function usePageSettings() {
   const [settings, setSettings] = useState(getSettings);
@@ -32,6 +33,8 @@ export function SettingsPage({
   children,
   scrollEnabled = true,
 }) {
+  const { colors, spacing } = useTheme();
+  const styles = useThemedStyles(createSettingsStyles);
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
@@ -42,14 +45,14 @@ export function SettingsPage({
           accessibilityLabel={t('back', lang)}
           onPress={() => navigation.goBack()}
         >
-          <Ionicons name="chevron-back" size={25} color="#fff" />
+          <Ionicons name="chevron-back" size={25} color={colors.textPrimary} />
         </TouchableOpacity>
       )}
       <ScrollView
         scrollEnabled={scrollEnabled}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 20) },
+          { paddingBottom: Math.max(insets.bottom, spacing.gutter) },
         ]}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
@@ -64,6 +67,8 @@ export function SettingsPage({
 }
 
 export function ServerRow({ lang }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createSettingsStyles);
   const { serverUrl } = usePageSettings();
   const handleChangeServerUrl = () => {
     if (Platform.OS === 'ios') {
@@ -98,29 +103,32 @@ export function ServerRow({ lang }) {
   return (
     <TouchableOpacity
       style={styles.rowItem}
+      accessibilityRole="button"
       onPress={handleChangeServerUrl}
       activeOpacity={0.7}
     >
-      <View style={[styles.rowIconBox, { backgroundColor: '#5AC8FA' }]}>
-        <Ionicons name="cloud-outline" size={18} color="#fff" />
+      <View style={styles.rowIconBox}>
+        <Ionicons name="cloud-outline" size={18} color={colors.textPrimary} />
       </View>
       <Text style={styles.rowLabel}>{t('serverUrl', lang)}</Text>
       <Text style={[styles.rowValue, { maxWidth: 140 }]} numberOfLines={1}>
         {(serverUrl || '').replace(/^https?:\/\//, '')}
       </Text>
-      <Ionicons name="chevron-forward" size={16} color="#636366" />
+      <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
     </TouchableOpacity>
   );
 }
 
 export function LanguageRow({ lang }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createSettingsStyles);
   const handleChangeLanguage = () => {
     ActionSheetIOS.showActionSheetWithOptions(
       {
         options: [
           t('cancel', lang),
-          lang === 'ru' ? 'Английский 🇬🇧' : 'English 🇬🇧',
-          lang === 'ru' ? 'Русский 🇷🇺' : 'Russian 🇷🇺',
+          t('languageEnglish', lang),
+          t('languageRussian', lang),
         ],
         cancelButtonIndex: 0,
         title: t('language', lang),
@@ -135,17 +143,16 @@ export function LanguageRow({ lang }) {
   return (
     <TouchableOpacity
       style={styles.rowItem}
+      accessibilityRole="button"
       onPress={handleChangeLanguage}
       activeOpacity={0.7}
     >
-      <View style={[styles.rowIconBox, { backgroundColor: '#007AFF' }]}>
-        <Ionicons name="globe-outline" size={18} color="#fff" />
+      <View style={styles.rowIconBox}>
+        <Ionicons name="globe-outline" size={18} color={colors.textPrimary} />
       </View>
       <Text style={styles.rowLabel}>{t('language', lang)}</Text>
-      <Text style={styles.rowValue}>
-        {t('languageName', lang)}
-      </Text>
-      <Ionicons name="chevron-forward" size={16} color="#636366" />
+      <Text style={styles.rowValue}>{t('languageName', lang)}</Text>
+      <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
     </TouchableOpacity>
   );
 }

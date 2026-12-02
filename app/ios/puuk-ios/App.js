@@ -43,6 +43,7 @@ import {
 } from 'react-native-gesture-handler';
 
 import FullPlayerModal from './components/FullPlayerModal';
+import { ThemeProvider } from './shared/theme';
 import MiniPlayerBar from './components/fullplayer/MiniPlayerBar';
 import { PLAYER_BACKGROUND_COLOR } from './components/fullplayer/playerBackground';
 import GlowTrackBoundary from './components/fullplayer/GlowTrackBoundary';
@@ -1046,7 +1047,9 @@ function AppContent() {
 export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <AppContent />
+      <ThemeProvider>
+        <AppContent />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

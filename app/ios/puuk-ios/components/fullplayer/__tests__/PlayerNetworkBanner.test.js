@@ -1,6 +1,8 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
+import { StyleSheet } from 'react-native';
 import PlayerNetworkBanner from '../PlayerNetworkBanner';
+import { GlassSurface, palette } from '../../../shared/theme';
 import { TRACK_STATUS } from '../../../utils/preloadScheduler';
 
 jest.mock('@expo/vector-icons', () => ({
@@ -267,5 +269,54 @@ test('current startup has loading priority over next failure', () => {
     );
   });
   expect(renderer.toJSON()).toBeNull();
+  act(() => renderer.unmount());
+});
+
+test('uses GlassSurface control capsules with warning and danger palette tokens plus icon and text', () => {
+  let renderer;
+  act(() => {
+    renderer = TestRenderer.create(
+      <PlayerNetworkBanner current={{ status: 'stalled' }} />,
+    );
+  });
+  const warningSurface = renderer.root.findByType(GlassSurface);
+  expect(warningSurface.props.variant).toBe('control');
+  expect(warningSurface.props.tintColor).toBe(palette.warning);
+  expect(renderer.root.findByType('Ionicons').props.color).toBe(palette.warning);
+  expect(
+    StyleSheet.flatten(renderer.root.findByType('Text').props.style).color,
+  ).toBe(palette.warning);
+  act(() => renderer.unmount());
+
+  act(() => {
+    renderer = TestRenderer.create(
+      <PlayerNetworkBanner current={{ status: 'recovering' }} />,
+    );
+  });
+  expect(renderer.root.findByType(GlassSurface).props.tintColor).toBe(
+    palette.warning,
+  );
+  expect(renderer.root.findByType('Ionicons').props.color).toBe(palette.warning);
+  act(() => renderer.unmount());
+
+  act(() => {
+    renderer = TestRenderer.create(
+      <PlayerNetworkBanner
+        current={{ status: 'error', error: { kind: 'timeout', retryable: true } }}
+        onRetryCurrent={jest.fn()}
+        onSkip={jest.fn()}
+      />,
+    );
+  });
+  const errorSurface = renderer.root.findByType(GlassSurface);
+  expect(errorSurface.props.variant).toBe('control');
+  expect(errorSurface.props.tintColor).toBe(palette.danger);
+  expect(renderer.root.findByType('Ionicons').props.color).toBe(palette.danger);
+  const errorText = renderer.root
+    .findAllByType('Text')
+    .find((node) => node.props.children === 'Playback timed out');
+  expect(StyleSheet.flatten(errorText.props.style).color).toBe(
+    palette.textPrimary,
+  );
   act(() => renderer.unmount());
 });

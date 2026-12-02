@@ -19,8 +19,22 @@ import { useFocusEffect } from '@react-navigation/native';
 import CoverImage from '../../shared/media/CoverImage';
 import { subscribeArtistCreditsUpdated } from '../../shared/domain/artistCreditEvents';
 import { SERVER_URL } from '../../shared/api/api';
-import { getTrackId, normalizeTrack } from '../../shared/domain/trackAdapter';
+import {
+  areTrackIdsEqual,
+  getTrackId,
+  normalizeTrack,
+} from '../../shared/domain/trackAdapter';
 import { getArtistDetail } from '../../shared/api/artists';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
+
+function shuffleList(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 function formatDuration(seconds) {
   if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds < 0) {
@@ -42,16 +56,307 @@ function formatStats(artist, translate) {
   return parts.join(' · ');
 }
 
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 52,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xxs,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    headerButton: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerTitle: {
+      flex: 1,
+      ...typography.headline,
+      color: colors.textPrimary,
+      marginHorizontal: spacing.xxs,
+    },
+    headerSpacer: {
+      width: 44,
+    },
+    center: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: spacing.xl,
+      gap: spacing.sm,
+    },
+    stateIconCircle: {
+      width: 72,
+      height: 72,
+      borderRadius: radii.full,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginBottom: spacing.xxs,
+    },
+    stateText: {
+      ...typography.title3,
+      color: colors.textPrimary,
+      textAlign: 'center',
+    },
+    stateSubText: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      maxWidth: 280,
+    },
+    actionButton: {
+      minHeight: 44,
+      paddingHorizontal: spacing.lg,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginTop: spacing.xs,
+    },
+    actionButtonText: {
+      ...typography.callout,
+      color: colors.textPrimary,
+      fontWeight: '600',
+    },
+    retryButtonText: {
+      ...typography.callout,
+      color: colors.accent,
+      fontWeight: '600',
+    },
+    scrollContent: {
+      paddingBottom: spacing.xxxl,
+    },
+    artistHero: {
+      alignItems: 'center',
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.lg,
+      paddingHorizontal: spacing.gutter,
+    },
+    avatarImage: {
+      width: 156,
+      height: 156,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      marginBottom: spacing.md,
+    },
+    avatarPlaceholder: {
+      width: 156,
+      height: 156,
+      borderRadius: radii.full,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginBottom: spacing.md,
+    },
+    artistName: {
+      ...typography.title1,
+      color: colors.textPrimary,
+      textAlign: 'center',
+    },
+    artistStats: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      marginTop: spacing.xs,
+      textAlign: 'center',
+    },
+    heroActionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      width: '100%',
+      marginTop: spacing.lg,
+    },
+    primaryActionButton: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: radii.full,
+      backgroundColor: colors.accent,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+    },
+    primaryActionText: {
+      ...typography.headline,
+      color: colors.onAccent,
+    },
+    secondaryActionGlass: {
+      flex: 1,
+    },
+    secondaryActionButton: {
+      minHeight: 48,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+    },
+    secondaryActionText: {
+      ...typography.headline,
+      color: colors.textPrimary,
+    },
+    bulkButton: {
+      marginTop: spacing.sm,
+    },
+    section: {
+      marginTop: spacing.lg,
+    },
+    sectionTitle: {
+      ...typography.title2,
+      color: colors.textPrimary,
+      paddingHorizontal: spacing.gutter,
+      marginBottom: spacing.sm,
+    },
+    tracksContainer: {
+      gap: 2,
+    },
+    trackRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 56,
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.gutter,
+    },
+    trackRowCurrent: {
+      backgroundColor: colors.accentSoft,
+    },
+    trackNumber: {
+      ...typography.subhead,
+      fontVariant: ['tabular-nums'],
+      fontWeight: '600',
+      color: colors.textTertiary,
+      width: 24,
+      textAlign: 'center',
+      marginRight: spacing.xs,
+    },
+    trackNumberCurrent: {
+      color: colors.accent,
+    },
+    trackThumb: {
+      width: 48,
+      height: 48,
+      borderRadius: radii.artwork,
+      backgroundColor: colors.surfaceRaised,
+      marginRight: spacing.sm,
+    },
+    trackInfo: {
+      flex: 1,
+      marginRight: spacing.xs,
+    },
+    trackTitle: {
+      ...typography.headline,
+      color: colors.textPrimary,
+      marginBottom: 2,
+    },
+    trackTitleCurrent: {
+      color: colors.accent,
+    },
+    trackMeta: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+    },
+    trackDuration: {
+      ...typography.footnote,
+      fontVariant: ['tabular-nums'],
+      color: colors.textTertiary,
+      marginRight: spacing.xxs,
+    },
+    playingIcon: {
+      marginRight: spacing.xxs,
+    },
+    ellipsisBtn: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: -spacing.xs,
+    },
+    albumsContainer: {
+      gap: spacing.xxs,
+    },
+    albumRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 68,
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.gutter,
+    },
+    albumCover: {
+      width: 56,
+      height: 56,
+      borderRadius: radii.artwork,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      marginRight: spacing.sm,
+    },
+    albumInfo: {
+      flex: 1,
+      marginRight: spacing.xs,
+    },
+    albumTitle: {
+      ...typography.headline,
+      color: colors.textPrimary,
+      marginBottom: 2,
+    },
+    albumYear: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+    },
+    emptyContainer: {
+      marginHorizontal: spacing.gutter,
+      paddingVertical: spacing.lg,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.md,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    emptyText: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      textAlign: 'center',
+    },
+    footerSpacer: {
+      height: 120,
+    },
+  });
+
 export default function ArtistScreen({
   route,
   navigation,
   onPlayTrack,
+  onPlayTrackList,
   onPressEllipsis,
   onPressEdit,
   currentUser,
+  currentTrack = null,
+  isPlaying = false,
 }) {
   const translate = useTranslation();
   const language = useLanguage();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const artistId = route?.params?.artistId || route?.params?.id;
   const effectiveUser = currentUser ?? route?.params?.currentUser;
   const isAdmin = effectiveUser?.role === 'admin';
@@ -164,19 +469,41 @@ export default function ArtistScreen({
     };
   }, []);
 
-  useEffect(() => subscribeArtistCreditsUpdated(() => fetchArtist()), [fetchArtist]);
+  useEffect(
+    () => subscribeArtistCreditsUpdated(() => fetchArtist()),
+    [fetchArtist],
+  );
+
+  const handlePlayPopular = useCallback(() => {
+    if (popularTracks.length === 0) return;
+    if (typeof onPlayTrackList === 'function') {
+      onPlayTrackList(popularTracks, 0);
+    } else if (typeof onPlayTrack === 'function') {
+      onPlayTrack(popularTracks[0]);
+    }
+  }, [popularTracks, onPlayTrackList, onPlayTrack]);
+
+  const handleShufflePopular = useCallback(() => {
+    if (popularTracks.length === 0) return;
+    const shuffled = shuffleList(popularTracks);
+    if (typeof onPlayTrackList === 'function') {
+      onPlayTrackList(shuffled, 0);
+    } else if (typeof onPlayTrack === 'function') {
+      onPlayTrack(shuffled[0]);
+    }
+  }, [popularTracks, onPlayTrackList, onPlayTrack]);
 
   const renderHeader = () => (
     <View style={styles.header}>
       <TouchableOpacity
         testID="artist-back-button"
         onPress={() => navigation?.goBack?.()}
-        style={styles.backButton}
+        style={styles.headerButton}
         accessibilityRole="button"
         accessibilityLabel={translate('back')}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
-        <Ionicons name="chevron-back" size={28} color="#fff" />
+        <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
       </TouchableOpacity>
       <Text
         testID="artist-header-title"
@@ -187,14 +514,19 @@ export default function ArtistScreen({
         {musicLabel(artist?.name, translate) || ''}
       </Text>
       {SHARE_LINKS_ENABLED && artist && !isLoading && !errorMessage && (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('shareArtist')} onPress={() => presentShareEntity(artist, 'artist')} style={{ padding: 12 }}>
-          <Ionicons name="share-outline" size={22} color="#fff" />
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={translate('shareArtist')}
+          onPress={() => presentShareEntity(artist, 'artist')}
+          style={styles.headerButton}
+        >
+          <Ionicons name="share-outline" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
       )}
       {isAdmin ? (
         <TouchableOpacity
           testID="artist-admin-edit-button"
-          style={styles.editButton}
+          style={styles.headerButton}
           onPress={() => {
             if (onPressEdit) {
               onPressEdit(artist);
@@ -204,9 +536,13 @@ export default function ArtistScreen({
           }}
           accessibilityRole="button"
           accessibilityLabel={translate('editArtist')}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="create-outline" size={22} color="#fff" />
+          <Ionicons
+            name="create-outline"
+            size={22}
+            color={colors.textPrimary}
+          />
         </TouchableOpacity>
       ) : (
         <View style={styles.headerSpacer} />
@@ -220,7 +556,7 @@ export default function ArtistScreen({
         {renderHeader()}
         <View style={styles.center} testID="loading-state">
           <ActivityIndicator
-            color="#6C3AED"
+            color={colors.accent}
             size="large"
             accessibilityLabel={translate('loadingArtist')}
           />
@@ -234,9 +570,17 @@ export default function ArtistScreen({
       <SafeAreaView style={styles.container} edges={['top']}>
         {renderHeader()}
         <View style={styles.center} testID="not-found-state">
-          <Ionicons name="alert-circle-outline" size={36} color="#8e8e93" />
+          <View style={styles.stateIconCircle}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={32}
+              color={colors.textSecondary}
+            />
+          </View>
           <Text style={styles.stateText}>{translate('artistNotFound')}</Text>
-          <Text style={styles.stateSubText}>{translate('artistProfileUnavailable')}</Text>
+          <Text style={styles.stateSubText}>
+            {translate('artistProfileUnavailable')}
+          </Text>
           {navigation?.goBack ? (
             <TouchableOpacity
               style={styles.actionButton}
@@ -256,17 +600,29 @@ export default function ArtistScreen({
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         {renderHeader()}
-        <View style={styles.center} testID="offline-state" accessibilityRole="alert">
-          <Ionicons name="cloud-offline-outline" size={36} color="#8e8e93" />
+        <View
+          style={styles.center}
+          testID="offline-state"
+          accessibilityRole="alert"
+        >
+          <View style={styles.stateIconCircle}>
+            <Ionicons
+              name="cloud-offline-outline"
+              size={32}
+              color={colors.warning}
+            />
+          </View>
           <Text style={styles.stateText}>{translate('offlineNetwork')}</Text>
-          <Text style={styles.stateSubText}>{translate('checkInternetRetry')}</Text>
+          <Text style={styles.stateSubText}>
+            {translate('checkInternetRetry')}
+          </Text>
           <TouchableOpacity
             style={styles.actionButton}
             onPress={fetchArtist}
             accessibilityRole="button"
             accessibilityLabel={translate('retry')}
           >
-            <Text style={styles.actionButtonText}>{translate('retry')}</Text>
+            <Text style={styles.retryButtonText}>{translate('retry')}</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -278,15 +634,27 @@ export default function ArtistScreen({
       <SafeAreaView style={styles.container} edges={['top']}>
         {renderHeader()}
         <View style={styles.center} testID="error-state">
-          <Ionicons name="alert-circle-outline" size={36} color="#8e8e93" />
-          <Text style={styles.stateText}>{localizedErrorMessage(errorMessage.message, translate('artistLoadFailed'), language)}</Text>
+          <View style={styles.stateIconCircle}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={32}
+              color={colors.danger}
+            />
+          </View>
+          <Text style={styles.stateText}>
+            {localizedErrorMessage(
+              errorMessage.message,
+              translate('artistLoadFailed'),
+              language,
+            )}
+          </Text>
           <TouchableOpacity
             style={styles.actionButton}
             onPress={fetchArtist}
             accessibilityRole="button"
             accessibilityLabel={translate('retry')}
           >
-            <Text style={styles.actionButtonText}>{translate('retry')}</Text>
+            <Text style={styles.retryButtonText}>{translate('retry')}</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -309,7 +677,9 @@ export default function ArtistScreen({
               style={styles.avatarImage}
               testID="artist-artwork"
               accessibilityRole="image"
-              accessibilityLabel={musicLabel(artist?.name, translate) || translate('artistCover')}
+              accessibilityLabel={
+                musicLabel(artist?.name, translate) || translate('artistCover')
+              }
             />
           ) : (
             <View
@@ -318,7 +688,7 @@ export default function ArtistScreen({
               accessibilityRole="image"
               accessibilityLabel={translate('noArtistCover')}
             >
-              <Ionicons name="person" size={56} color="#8e8e93" />
+              <Ionicons name="person" size={56} color={colors.textTertiary} />
             </View>
           )}
           <Text
@@ -329,14 +699,69 @@ export default function ArtistScreen({
           >
             {musicLabel(artist?.name, translate)}
           </Text>
-          {isAdmin && artist && (
-            <TouchableOpacity testID="artist-bulk-button" style={styles.actionButton} accessibilityRole="button" accessibilityLabel={translate('correctArtist')} onPress={() => navigation.navigate('ArtistCreditBulk', { artistId, artistName: artist.name })}>
-              <Text style={styles.actionButtonText}>{translate('correctArtist')}</Text>
-            </TouchableOpacity>
-          )}
           {statsText ? (
             <Text style={styles.artistStats}>{statsText}</Text>
           ) : null}
+
+          {popularTracks.length > 0 && (
+            <View style={styles.heroActionRow}>
+              <TouchableOpacity
+                style={styles.primaryActionButton}
+                activeOpacity={0.8}
+                onPress={handlePlayPopular}
+                accessibilityRole="button"
+                accessibilityLabel={translate('listen')}
+                testID="artist-play-button"
+              >
+                <Ionicons name="play" size={18} color={colors.onAccent} />
+                <Text style={styles.primaryActionText}>
+                  {translate('listen')}
+                </Text>
+              </TouchableOpacity>
+              <GlassSurface
+                variant="control"
+                interactive
+                style={styles.secondaryActionGlass}
+              >
+                <TouchableOpacity
+                  style={styles.secondaryActionButton}
+                  activeOpacity={0.8}
+                  onPress={handleShufflePopular}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate('shuffle')}
+                  testID="artist-shuffle-button"
+                >
+                  <Ionicons
+                    name="shuffle"
+                    size={18}
+                    color={colors.textPrimary}
+                  />
+                  <Text style={styles.secondaryActionText}>
+                    {translate('shuffle')}
+                  </Text>
+                </TouchableOpacity>
+              </GlassSurface>
+            </View>
+          )}
+
+          {isAdmin && artist && (
+            <TouchableOpacity
+              testID="artist-bulk-button"
+              style={[styles.actionButton, styles.bulkButton]}
+              accessibilityRole="button"
+              accessibilityLabel={translate('correctArtist')}
+              onPress={() =>
+                navigation.navigate('ArtistCreditBulk', {
+                  artistId,
+                  artistName: artist.name,
+                })
+              }
+            >
+              <Text style={styles.actionButtonText}>
+                {translate('correctArtist')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* ── Popular Tracks (Top 10 sorted by API, no artist link) ── */}
@@ -346,13 +771,19 @@ export default function ArtistScreen({
             <View style={styles.tracksContainer}>
               {popularTracks.map((track, index) => {
                 const trackId = getTrackId(track) ?? index;
+                const isCurrent = areTrackIdsEqual(track, currentTrack);
                 const durationText = formatDuration(track.duration);
                 const metaParts = [];
                 if (track.album) {
                   metaParts.push(musicLabel(track.album, translate));
                 }
-                if (typeof track.play_count === 'number' && track.play_count > 0) {
-                  metaParts.push(translate('playCount', { count: track.play_count }));
+                if (
+                  typeof track.play_count === 'number' &&
+                  track.play_count > 0
+                ) {
+                  metaParts.push(
+                    translate('playCount', { count: track.play_count }),
+                  );
                 }
                 const trackMetaText = metaParts.join(' · ');
 
@@ -361,13 +792,27 @@ export default function ArtistScreen({
                     key={String(trackId)}
                     track={track}
                     testID={`track-row-${trackId}`}
-                    style={styles.trackRow}
+                    style={[
+                      styles.trackRow,
+                      isCurrent && styles.trackRowCurrent,
+                    ]}
                     activeOpacity={0.6}
                     onPress={() => onPlayTrack && onPlayTrack(track)}
                     accessibilityRole="button"
-                    accessibilityLabel={translate('playItem', { title: musicLabel(track.title, translate) || translate('trackLowercase') })}
+                    accessibilityLabel={translate('playItem', {
+                      title:
+                        musicLabel(track.title, translate) ||
+                        translate('trackLowercase'),
+                    })}
                   >
-                    <Text style={styles.trackNumber}>{index + 1}</Text>
+                    <Text
+                      style={[
+                        styles.trackNumber,
+                        isCurrent && styles.trackNumberCurrent,
+                      ]}
+                    >
+                      {index + 1}
+                    </Text>
                     {track.coverArt ? (
                       <CoverImage
                         source={track.coverArt}
@@ -376,7 +821,10 @@ export default function ArtistScreen({
                     ) : null}
                     <View style={styles.trackInfo}>
                       <Text
-                        style={styles.trackTitle}
+                        style={[
+                          styles.trackTitle,
+                          isCurrent && styles.trackTitleCurrent,
+                        ]}
                         numberOfLines={1}
                         ellipsizeMode="tail"
                       >
@@ -392,13 +840,21 @@ export default function ArtistScreen({
                         </Text>
                       ) : null}
                     </View>
+                    {isCurrent && isPlaying && (
+                      <Ionicons
+                        name="volume-high"
+                        size={18}
+                        color={colors.accent}
+                        style={styles.playingIcon}
+                      />
+                    )}
                     {durationText ? (
                       <Text style={styles.trackDuration}>{durationText}</Text>
                     ) : null}
                     {onPressEllipsis ? (
                       <TouchableOpacity
                         testID={`track-ellipsis-${trackId}`}
-                        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         onPress={() => onPressEllipsis(track)}
                         style={styles.ellipsisBtn}
                         accessibilityRole="button"
@@ -406,8 +862,8 @@ export default function ArtistScreen({
                       >
                         <Ionicons
                           name="ellipsis-horizontal"
-                          size={18}
-                          color="#555"
+                          size={20}
+                          color={colors.textSecondary}
                         />
                       </TouchableOpacity>
                     ) : null}
@@ -457,7 +913,9 @@ export default function ArtistScreen({
                       }
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={translate('namedAlbum', { title: musicLabel(album.title, translate) || '' })}
+                    accessibilityLabel={translate('namedAlbum', {
+                      title: musicLabel(album.title, translate) || '',
+                    })}
                   >
                     <CoverImage
                       source={album.coverArt}
@@ -481,7 +939,11 @@ export default function ArtistScreen({
                         </Text>
                       )}
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color="#555" />
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={colors.textTertiary}
+                    />
                   </AlbumPreviewMenu>
                 );
               })}
@@ -498,199 +960,3 @@ export default function ArtistScreen({
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#1c1c1e',
-  },
-  backButton: {
-    marginRight: 12,
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#fff',
-  },
-  editButton: {
-    marginLeft: 12,
-  },
-  headerSpacer: {
-    width: 22,
-  },
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-    gap: 12,
-  },
-  stateText: {
-    color: '#8e8e93',
-    fontSize: 15,
-    textAlign: 'center',
-  },
-  stateSubText: {
-    color: '#666',
-    fontSize: 13,
-    textAlign: 'center',
-    maxWidth: 260,
-  },
-  actionButton: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#1c1c1e',
-    marginTop: 8,
-  },
-  actionButtonText: {
-    color: '#fff',
-    fontWeight: '600',
-    fontSize: 15,
-  },
-  scrollContent: {
-    paddingBottom: 40,
-  },
-  artistHero: {
-    alignItems: 'center',
-    paddingVertical: 28,
-    paddingHorizontal: 20,
-  },
-  avatarImage: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#1c1c1e',
-    marginBottom: 16,
-  },
-  avatarPlaceholder: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#1c1c1e',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  artistName: {
-    fontSize: 26,
-    fontWeight: 'bold',
-    color: '#fff',
-    textAlign: 'center',
-  },
-  artistStats: {
-    fontSize: 14,
-    color: '#8e8e93',
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  section: {
-    marginTop: 16,
-    paddingHorizontal: 16,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#fff',
-    marginBottom: 12,
-  },
-  tracksContainer: {
-    gap: 2,
-  },
-  trackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-  },
-  trackNumber: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#8e8e93',
-    width: 24,
-    textAlign: 'center',
-    marginRight: 8,
-  },
-  trackThumb: {
-    width: 40,
-    height: 40,
-    borderRadius: 6,
-    backgroundColor: '#1c1c1e',
-    marginRight: 12,
-  },
-  trackInfo: {
-    flex: 1,
-    marginRight: 10,
-  },
-  trackTitle: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#fff',
-    marginBottom: 2,
-  },
-  trackMeta: {
-    fontSize: 13,
-    color: '#8e8e93',
-  },
-  trackDuration: {
-    fontSize: 14,
-    color: '#8e8e93',
-    marginRight: 8,
-  },
-  ellipsisBtn: {
-    padding: 4,
-  },
-  albumsContainer: {
-    gap: 8,
-  },
-  albumRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-  },
-  albumCover: {
-    width: 56,
-    height: 56,
-    borderRadius: 8,
-    backgroundColor: '#1c1c1e',
-    marginRight: 12,
-  },
-  albumInfo: {
-    flex: 1,
-    marginRight: 8,
-  },
-  albumTitle: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#fff',
-    marginBottom: 2,
-  },
-  albumYear: {
-    fontSize: 13,
-    color: '#8e8e93',
-  },
-  emptyContainer: {
-    paddingVertical: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyText: {
-    fontSize: 14,
-    color: '#8e8e93',
-  },
-  footerSpacer: {
-    height: 100,
-  },
-});

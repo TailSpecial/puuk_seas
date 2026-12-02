@@ -1,9 +1,32 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
+import { AccessibilityInfo, StyleSheet, TouchableOpacity } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import MiniPlayerBar from '../MiniPlayerBar';
+import {
+  DEFAULT_ACCENT,
+  GlassSurface,
+  ThemeProvider,
+  palette,
+  radii,
+} from '../../../shared/theme';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  updateSetting,
+} from '../../../shared/storage/settings';
 
 jest.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
+}));
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn(),
+}));
+
+jest.mock('expo-blur', () => ({
+  BlurView: 'BlurView',
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
@@ -11,7 +34,11 @@ jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
 jest.mock('react-native-gesture-handler', () => {
   const { View } = require('react-native');
   return {
-    GestureDetector: ({ children }) => <View>{children}</View>,
+    GestureDetector: ({ gesture, children }) => (
+      <View testID="mini-gesture-detector" gesture={gesture}>
+        {children}
+      </View>
+    ),
     Gesture: {
       Pan: () => {
         const gesture = {
@@ -39,17 +66,49 @@ jest.mock('react-native-reanimated', () => {
       Text,
     },
     useAnimatedStyle: (fn) => fn(),
-    interpolate: () => 1,
+    interpolate: (_val, _in, output) => output[0],
     Extrapolation: { CLAMP: 'clamp' },
   };
 });
 
 describe('MiniPlayerBar', () => {
-  const mockCurrent = { id: 1, title: 'Current Song', artist: 'Current Artist', coverArt: 'http://c.jpg' };
-  const mockPrev = { id: 0, title: 'Prev Song', artist: 'Prev Artist', coverArt: 'http://p.jpg' };
-  const mockNext = { id: 2, title: 'Next Song', artist: 'Next Artist', coverArt: 'http://n.jpg' };
+  const mockCurrent = {
+    id: 1,
+    title: 'Current Song',
+    artist: 'Current Artist',
+    coverArt: 'http://c.jpg',
+    cover_color: '#3A7BD5',
+  };
+  const mockPrev = {
+    id: 0,
+    title: 'Prev Song',
+    artist: 'Prev Artist',
+    coverArt: 'http://p.jpg',
+  };
+  const mockNext = {
+    id: 2,
+    title: 'Next Song',
+    artist: 'Next Artist',
+    coverArt: 'http://n.jpg',
+  };
 
-  it('renders prepared next and previous tracks along with the current track', async () => {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    SecureStore.getItemAsync.mockResolvedValue(JSON.stringify(DEFAULT_SETTINGS));
+    await loadSettings();
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled')
+      .mockResolvedValue(false);
+    jest
+      .spyOn(AccessibilityInfo, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('renders prepared next and previous tracks along with the current track without ThemeProvider', async () => {
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
@@ -60,7 +119,7 @@ describe('MiniPlayerBar', () => {
           trackSwipeX={{ value: 0 }}
           expandProgress={{ value: 0 }}
           isPlaying={true}
-        />
+        />,
       );
     });
 
@@ -74,16 +133,45 @@ describe('MiniPlayerBar', () => {
     expect(renderedTexts).toContain('Prev Artist');
     expect(renderedTexts).toContain('Next Song');
     expect(renderedTexts).toContain('Next Artist');
+
+    const surface = root.findByType(GlassSurface);
+    expect(surface.props.variant).toBe('chrome');
+    expect(surface.props.interactive).toBe(true);
+    expect(surface.props.tintColor).toBeUndefined();
+
+    const covers = root.findAllByType('CoverImage');
+    expect(covers.length).toBe(3);
+    const flatCoverStyle = Object.assign(
+      {},
+      ...(Array.isArray(covers[1].props.style)
+        ? covers[1].props.style
+        : [covers[1].props.style]),
+    );
+    expect(flatCoverStyle.borderRadius).toBe(radii.artwork);
+
+    // No progress bar when progress props are absent
+    expect(
+      root.findAllByProps({ testID: 'mini-player-progress' }),
+    ).toHaveLength(0);
+
+    await act(async () => renderer.unmount());
   });
 
   it('shows the selected song and allows pause while its audio is loading', async () => {
     const togglePlayPause = jest.fn();
     let renderer;
     await act(async () => {
-      renderer = TestRenderer.create(<MiniPlayerBar currentTrack={mockCurrent}
-        isStartingPlayback togglePlayPause={togglePlayPause} />);
+      renderer = TestRenderer.create(
+        <MiniPlayerBar
+          currentTrack={mockCurrent}
+          isStartingPlayback
+          togglePlayPause={togglePlayPause}
+        />,
+      );
     });
-    expect(renderer.root.findAllByType('Text').map(node => node.props.children)).toContain(mockCurrent.title);
+    expect(
+      renderer.root.findAllByType('Text').map((node) => node.props.children),
+    ).toContain(mockCurrent.title);
     const play = renderer.root.findByProps({ testID: 'mini-play-button' });
     expect(play.props.accessibilityState.busy).toBe(true);
     expect(play.props.accessibilityLabel).toBe('Pause');
@@ -96,18 +184,30 @@ describe('MiniPlayerBar', () => {
     const handleExpand = jest.fn();
     let renderer;
     act(() => {
-      renderer = TestRenderer.create(<MiniPlayerBar currentTrack={mockCurrent}
-        isPlayerVisible={false} expandProgress={{ value: 0 }} handleExpand={handleExpand} />);
+      renderer = TestRenderer.create(
+        <MiniPlayerBar
+          currentTrack={mockCurrent}
+          isPlayerVisible={false}
+          expandProgress={{ value: 0 }}
+          handleExpand={handleExpand}
+        />,
+      );
     });
-    const { TouchableOpacity } = require('react-native');
-    const track = renderer.root.findAllByType(TouchableOpacity).find(node =>
-      node.props.onPress === handleExpand);
-    act(() => { track.props.onPress(); });
+    const track = renderer.root
+      .findAllByType(TouchableOpacity)
+      .find((node) => node.props.onPress === handleExpand);
+    expect(track.props.accessibilityRole).toBe('button');
+    expect(track.props.accessibilityLabel).toBe('Current Song, Current Artist');
+    act(() => {
+      track.props.onPress();
+    });
     expect(handleExpand).toHaveBeenCalledTimes(1);
-    act(() => { renderer.unmount(); });
+    act(() => {
+      renderer.unmount();
+    });
   });
 
-  it('renders like button to the left of play/pause and handles like toggle', async () => {
+  it('renders like button to the left of play/pause with accessibility labels and theme accent', async () => {
     const onToggleLike = jest.fn();
     const togglePlayPause = jest.fn();
 
@@ -123,7 +223,7 @@ describe('MiniPlayerBar', () => {
           togglePlayPause={togglePlayPause}
           onToggleLike={onToggleLike}
           isLiked={true}
-        />
+        />,
       );
     });
 
@@ -133,21 +233,94 @@ describe('MiniPlayerBar', () => {
     expect(likeButton).toBeTruthy();
     expect(playButton).toBeTruthy();
 
-    // Verify like button has heart icon with active color
+    expect(likeButton.props.accessibilityRole).toBe('button');
+    expect(likeButton.props.accessibilityLabel).toBe('Remove from Favorites');
+    expect(likeButton.props.accessibilityState).toEqual({ selected: true });
+    expect(playButton.props.accessibilityLabel).toBe('Play');
+
     const likeIcon = likeButton.findByType('Ionicons');
     expect(likeIcon.props.name).toBe('heart');
-    expect(likeIcon.props.color).toBe('#ff2d55');
+    expect(likeIcon.props.color).toBe(DEFAULT_ACCENT);
 
-    // Toggle like
     act(() => {
       likeButton.props.onPress({ stopPropagation: jest.fn() });
     });
     expect(onToggleLike).toHaveBeenCalledTimes(1);
 
-    // Toggle play
     act(() => {
       playButton.props.onPress({ stopPropagation: jest.fn() });
     });
     expect(togglePlayPause).toHaveBeenCalledTimes(1);
+
+    // Verify unliked state accessibilityLabel and token color
+    await act(async () => {
+      renderer.update(
+        <MiniPlayerBar
+          currentTrack={mockCurrent}
+          isPlaying={false}
+          togglePlayPause={togglePlayPause}
+          onToggleLike={onToggleLike}
+          isLiked={false}
+        />,
+      );
+    });
+    const unlikedBtn = renderer.root.findByProps({
+      testID: 'mini-like-button',
+    });
+    expect(unlikedBtn.props.accessibilityLabel).toBe('Add to Favorites');
+    expect(unlikedBtn.props.accessibilityState).toEqual({ selected: false });
+    expect(unlikedBtn.findByType('Ionicons').props.color).toBe(
+      palette.textSecondary,
+    );
+
+    await act(async () => renderer.unmount());
+  });
+
+  it('applies ThemeProvider accent, optional cover tint, panGesture, and progress line when supplied', async () => {
+    const customAccent = '#5AC8FA';
+    const mockPanGesture = { id: 'mini-pan' };
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ThemeProvider>
+          <MiniPlayerBar
+            currentTrack={mockCurrent}
+            isPlaying={true}
+            isLiked={true}
+            panGesture={mockPanGesture}
+            progress={0.4}
+            togglePlayPause={jest.fn()}
+          />
+        </ThemeProvider>,
+      );
+    });
+
+    await act(async () => {
+      await updateSetting('accentColor', customAccent);
+      await updateSetting('miniPlayerCoverTint', true);
+    });
+
+    const root = renderer.root;
+    const detector = root.findByProps({ testID: 'mini-gesture-detector' });
+    expect(detector.props.gesture).toBe(mockPanGesture);
+
+    const surface = root.findByType(GlassSurface);
+    expect(surface.props.tintColor).toBe('#3A7BD5');
+
+    const likeIcon = root
+      .findByProps({ testID: 'mini-like-button' })
+      .findByType('Ionicons');
+    expect(likeIcon.props.color).toBe(customAccent);
+
+    const progressTrack = root.findByProps({ testID: 'mini-player-progress' });
+    expect(progressTrack).toBeTruthy();
+    const progressFill = root.findByProps({
+      testID: 'mini-player-progress-fill',
+    });
+    const fillStyle = StyleSheet.flatten(progressFill.props.style);
+    expect(fillStyle.width).toBe('40%');
+    expect(fillStyle.backgroundColor).toBe(customAccent);
+
+    await act(async () => renderer.unmount());
   });
 });

@@ -1,12 +1,37 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { ActivityIndicator, TouchableOpacity, Text } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+} from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import SyncHeaderIndicator from '../SyncHeaderIndicator';
 import SyncStatusModal from '../SyncStatusModal';
+import {
+  DEFAULT_ACCENT,
+  GlassSurface,
+  ThemeProvider,
+  palette,
+} from '../../theme';
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  updateSetting,
+} from '../../storage/settings';
 
 jest.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
+}));
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn(),
+}));
+
+jest.mock('expo-blur', () => ({
+  BlurView: 'BlurView',
 }));
 
 jest.mock('expo-haptics', () => ({
@@ -15,8 +40,20 @@ jest.mock('expo-haptics', () => ({
 }));
 
 describe('SyncHeaderIndicator component', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    SecureStore.getItemAsync.mockResolvedValue(JSON.stringify(DEFAULT_SETTINGS));
+    await loadSettings();
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled')
+      .mockResolvedValue(false);
+    jest
+      .spyOn(AccessibilityInfo, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   test('исчезает при отсутствии активных операций и ошибок (idle)', () => {
@@ -38,7 +75,7 @@ describe('SyncHeaderIndicator component', () => {
     expect(renderer.toJSON()).toBeNull();
   });
 
-  test('отображает небольшую крутилку при активной фоновой операции', () => {
+  test('отображает небольшую крутилку на GlassSurface control (44pt) без ThemeProvider', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(
@@ -58,9 +95,45 @@ describe('SyncHeaderIndicator component', () => {
     const spinner = root.findByType(ActivityIndicator);
     expect(spinner).toBeTruthy();
     expect(spinner.props.size).toBe('small');
+    expect(spinner.props.color).toBe(DEFAULT_ACCENT);
+
+    const glass = root.findByType(GlassSurface);
+    expect(glass.props.variant).toBe('control');
+    expect(glass.props.interactive).toBe(false);
+    expect(StyleSheet.flatten(glass.props.style)).toMatchObject({
+      width: 44,
+      height: 44,
+    });
 
     const button = root.findByProps({ testID: 'sync-header-indicator' });
     expect(button.props.accessibilityLabel).toBe('Syncing data');
+    act(() => renderer.unmount());
+  });
+
+  test('использует акцент из ThemeProvider на спиннере', async () => {
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ThemeProvider>
+          <SyncHeaderIndicator
+            syncStatus={{
+              isLoading: true,
+              hasError: false,
+              isServerUnavailable: false,
+              isNetworkError: false,
+              errors: [],
+            }}
+          />
+        </ThemeProvider>,
+      );
+    });
+
+    await act(async () => updateSetting('accentColor', '#4FE3C1'));
+
+    const spinner = renderer.root.findByType(ActivityIndicator);
+    expect(spinner.props.color).toBe('#4FE3C1');
+
+    await act(async () => renderer.unmount());
   });
 
   test('отображает спокойную иконку при ошибке соединения', () => {
@@ -83,7 +156,12 @@ describe('SyncHeaderIndicator component', () => {
     const icon = root.findByProps({ testID: 'sync-indicator-error-icon' });
     expect(icon).toBeTruthy();
     expect(icon.props.name).toBe('cloud-offline-outline');
-    expect(icon.props.color).toBe('#E5A93C');
+    expect(icon.props.color).toBe(palette.warning);
+
+    const glass = root.findByType(GlassSurface);
+    expect(glass.props.variant).toBe('control');
+    expect(glass.props.interactive).toBe(true);
+    expect(glass.props.tintColor).toBe(palette.warning);
 
     const button = root.findByProps({ testID: 'sync-header-indicator' });
     expect(button.props.accessibilityRole).toBe('button');
@@ -93,6 +171,7 @@ describe('SyncHeaderIndicator component', () => {
       left: 10,
       right: 10,
     });
+    act(() => renderer.unmount());
   });
 
   test('нажатие на ошибку открывает краткий статус и действие «Повторить»', () => {
@@ -116,7 +195,6 @@ describe('SyncHeaderIndicator component', () => {
     const root = renderer.root;
     const button = root.findByProps({ testID: 'sync-header-indicator' });
 
-    // Тап по иконке ошибки
     act(() => {
       button.props.onPress();
     });
@@ -131,6 +209,7 @@ describe('SyncHeaderIndicator component', () => {
 
     expect(onRetryMock).toHaveBeenCalledTimes(1);
     expect(modal.props.visible).toBe(false);
+    act(() => renderer.unmount());
   });
 
   test('для 5xx сообщает о недоступности сервера, не утверждая, что у телефона нет интернета', () => {
@@ -157,7 +236,7 @@ describe('SyncHeaderIndicator component', () => {
       String(t.props.children).includes('Puuk is temporarily unavailable (5xx)'),
     );
     expect(bodyText).toBeTruthy();
-    // Не утверждает, что у телефона нет интернета!
     expect(String(bodyText.props.children)).not.toContain('нет интернета');
+    act(() => renderer.unmount());
   });
 });

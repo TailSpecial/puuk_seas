@@ -911,4 +911,35 @@ describe('ArtistScreen', () => {
     });
     expect(getArtistDetail).toHaveBeenCalledWith('art_legacy_789', expect.anything());
   });
+
+  test('кнопки Слушать и Перемешать в шапке артиста запускают популярные треки', async () => {
+    const onPlayTrack = jest.fn();
+    getArtistDetail.mockResolvedValueOnce({
+      artist: sampleArtist,
+      popular_tracks: sampleTracks,
+      albums: [],
+    });
+
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ArtistScreen
+          route={mockRoute}
+          navigation={mockNavigation}
+          onPlayTrack={onPlayTrack}
+        />,
+      );
+    });
+
+    await act(async () => {
+      renderer.root.findByProps({ testID: 'artist-play-button' }).props.onPress();
+    });
+    expect(onPlayTrack).toHaveBeenCalledWith(expect.objectContaining({ id: 'trk-1' }));
+
+    await act(async () => {
+      renderer.root.findByProps({ testID: 'artist-shuffle-button' }).props.onPress();
+    });
+    expect(onPlayTrack).toHaveBeenCalledTimes(2);
+    expect(['trk-1', 'trk-2']).toContain(onPlayTrack.mock.calls[1][0].id);
+  });
 });

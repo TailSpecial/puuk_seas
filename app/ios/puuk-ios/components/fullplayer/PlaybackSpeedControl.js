@@ -1,6 +1,7 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Dimensions,
   Modal,
   Pressable,
@@ -25,10 +26,12 @@ import {
   normalizePlaybackRate,
 } from '../../utils/playbackSpeed';
 import { normalizeReverbMix } from '../../utils/reverb';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 import ReverbVisualizer, { REVERB_VISUAL_HEIGHT } from './ReverbVisualizer';
 
 const PANEL_WIDTH = 320;
 const PANEL_HEIGHT = 200 + REVERB_VISUAL_HEIGHT;
+const REDUCE_MOTION_NEVER = ReduceMotion?.Never ?? 'never';
 
 const formatRate = (rate) => `${Number(rate.toFixed(3))}×`;
 
@@ -76,7 +79,10 @@ function AdjustmentSlider({
   disabled = false,
   children,
 }) {
+  const styles = useThemedStyles(createStyles);
   const { display, change, stepBy } = control;
+  const percent = Math.max(0, Math.min(100, ((display - min) / (max - min)) * 100));
+  const isModified = !disabled && display !== reset;
   return (
     <>
       <View style={styles.heading}>
@@ -88,7 +94,8 @@ function AdjustmentSlider({
           accessibilityState={{ disabled: disabled || display <= min }}
           style={({ pressed }) => [
             styles.stepButton,
-            (disabled || pressed || display <= min) && styles.stepDimmed,
+            pressed && styles.stepPressed,
+            (disabled || display <= min) && styles.stepDimmed,
           ]}
         >
           <Text style={styles.stepText}>−</Text>
@@ -101,7 +108,7 @@ function AdjustmentSlider({
           accessibilityState={{ disabled }}
           style={styles.valueButton}
         >
-          <Text style={styles.value}>
+          <Text style={[styles.value, isModified && styles.valueModified]}>
             {title ? `${title} · ${formatted}` : formatted}
           </Text>
         </Pressable>
@@ -113,7 +120,8 @@ function AdjustmentSlider({
           accessibilityState={{ disabled: disabled || display >= max }}
           style={({ pressed }) => [
             styles.stepButton,
-            (disabled || pressed || display >= max) && styles.stepDimmed,
+            pressed && styles.stepPressed,
+            (disabled || display >= max) && styles.stepDimmed,
           ]}
         >
           <Text style={styles.stepText}>+</Text>
@@ -124,8 +132,15 @@ function AdjustmentSlider({
         <View pointerEvents="none" style={styles.track}>
           <View
             style={[
+              styles.trackFill,
+              disabled && styles.trackFillDisabled,
+              { width: `${percent}%` },
+            ]}
+          />
+          <View
+            style={[
               styles.thumb,
-              { left: `${((display - min) / (max - min)) * 100}%` },
+              { left: `${percent}%` },
             ]}
           />
         </View>
@@ -158,10 +173,15 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
   onVisibilityChange,
 }) {
   const translate = useTranslation();
+  const { colors, radii, motion } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const { damping, stiffness, mass } = motion.springSnappy;
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
   const mountedRef = useRef(true);
+  const reduceMotionRef = useRef(false);
+  const reduceMotionValue = useSharedValue(0);
   const speed = useLiveValue(rate, normalizePlaybackRate, onChange);
   const reverb = useLiveValue(
     reverbControl?.mix ?? 0,
@@ -177,17 +197,54 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
   const [anchor, setAnchor] = useState(null);
   const popoverProgress = useSharedValue(0);
   const popoverOpacity = useSharedValue(0);
-  const popoverStyle = useAnimatedStyle(() => ({
+  const popoverStyle = useAnimatedStyle(() => {
+    if (reduceMotionValue.value) {
+      return {
+        opacity: popoverOpacity.value,
+        transform: [{ translateY: 0 }, { scale: 1 }],
+      };
+    }
+    return {
+      opacity: popoverOpacity.value,
+      transform: [
+        {
+          translateY:
+            (1 - popoverProgress.value) *
+            (anchor?.y >= panelHeight + 20 ? 6 : -6),
+        },
+        { scale: 0.94 + 0.06 * popoverProgress.value },
+      ],
+    };
+  });
+  const backdropStyle = useAnimatedStyle(() => ({
     opacity: popoverOpacity.value,
-    transform: [
-      {
-        translateY:
-          (1 - popoverProgress.value) *
-          (anchor?.y >= panelHeight + 20 ? 6 : -6),
-      },
-      { scale: 0.94 + 0.06 * popoverProgress.value },
-    ],
   }));
+
+  useEffect(() => {
+    let acceptInitial = true;
+    const applyReduceMotion = (enabled) => {
+      const next = Boolean(enabled);
+      reduceMotionRef.current = next;
+      reduceMotionValue.value = next ? 1 : 0;
+    };
+    const subscription = AccessibilityInfo.addEventListener?.(
+      'reduceMotionChanged',
+      (value) => {
+        acceptInitial = false;
+        applyReduceMotion(value);
+      },
+    );
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((value) => {
+        if (acceptInitial && value) applyReduceMotion(true);
+      })
+      .catch(() => {});
+    return () => {
+      acceptInitial = false;
+      subscription?.remove?.();
+    };
+  }, [reduceMotionValue]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -210,23 +267,36 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
     setClosing(true);
     speed.commit();
     reverb.commit();
+    const reduced = reduceMotionRef.current;
     runOnUI(() => {
       'worklet';
-      popoverProgress.value = withTiming(0, {
-        duration: 150,
-        reduceMotion: ReduceMotion.System,
-      });
-      popoverOpacity.value = withTiming(
-        0,
-        { duration: 150, reduceMotion: ReduceMotion.System },
-        (finished) => {
-          if (finished) runOnJS(finishClose)();
-        },
-      );
+      if (reduced) {
+        popoverProgress.value = 1;
+        popoverOpacity.value = withTiming(
+          0,
+          { duration: 150, reduceMotion: REDUCE_MOTION_NEVER },
+          (finished) => {
+            if (finished) runOnJS(finishClose)();
+          },
+        );
+      } else {
+        popoverProgress.value = withTiming(0, {
+          duration: 150,
+          reduceMotion: ReduceMotion.System,
+        });
+        popoverOpacity.value = withTiming(
+          0,
+          { duration: 150, reduceMotion: ReduceMotion.System },
+          (finished) => {
+            if (finished) runOnJS(finishClose)();
+          },
+        );
+      }
     })();
   };
   const window = Dimensions.get('window');
   const panelWidth = Math.min(PANEL_WIDTH, window.width - 24);
+  const isModified = speed.display !== 1 || reverb.display > 0;
   return (
     <>
       <View ref={buttonRef} collapsable={false}>
@@ -243,11 +313,33 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
           }}
           style={({ pressed }) => [
             styles.button,
-            (speed.display !== 1 || reverb.display > 0) && styles.active,
             pressed && styles.pressed,
           ]}
         >
-          <Text style={styles.buttonText}>{formatRate(speed.display)}</Text>
+          <GlassSurface
+            variant="control"
+            interactive
+            radius={radii.full}
+            tintColor={isModified ? undefined : colors.scrim}
+            style={styles.pill}
+            testID="speed-control-pill"
+          >
+            {isModified && (
+              <View
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, styles.pillActiveFill]}
+              />
+            )}
+            <Text
+              style={[
+                styles.buttonText,
+                isModified && styles.buttonTextActive,
+              ]}
+              maxFontSizeMultiplier={1.3}
+            >
+              {formatRate(speed.display)}
+            </Text>
+          </GlassSurface>
         </Pressable>
       </View>
       {visible && (
@@ -257,25 +349,38 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
           animationType="none"
           onShow={() => {
             if (closingRef.current) return;
+            const reduced = reduceMotionRef.current;
             runOnUI(() => {
               'worklet';
-              popoverProgress.value = 0;
               popoverOpacity.value = 0;
-              popoverProgress.value = withSpring(1, {
-                stiffness: 350,
-                damping: 21,
-                mass: 0.7,
-                reduceMotion: ReduceMotion.System,
-              });
-              popoverOpacity.value = withTiming(1, {
-                duration: 120,
-                reduceMotion: ReduceMotion.System,
-              });
+              if (reduced) {
+                popoverProgress.value = 1;
+                popoverOpacity.value = withTiming(1, {
+                  duration: 150,
+                  reduceMotion: REDUCE_MOTION_NEVER,
+                });
+              } else {
+                popoverProgress.value = 0;
+                popoverProgress.value = withSpring(1, {
+                  damping,
+                  stiffness,
+                  mass,
+                  reduceMotion: ReduceMotion.System,
+                });
+                popoverOpacity.value = withTiming(1, {
+                  duration: 120,
+                  reduceMotion: ReduceMotion.System,
+                });
+              }
             })();
           }}
           onRequestClose={close}
         >
           <View style={styles.overlay}>
+            <Animated.View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}
+            />
             <Pressable
               style={StyleSheet.absoluteFill}
               onPress={close}
@@ -312,38 +417,47 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
               accessibilityViewIsModal
               pointerEvents={closing ? 'none' : 'auto'}
             >
-              <AdjustmentSlider
-                control={speed}
-                min={MIN_PLAYBACK_RATE}
-                max={MAX_PLAYBACK_RATE}
-                step={PLAYBACK_RATE_STEP}
-                reset={1}
-                title={translate('speed')}
-                formatted={formatRate(speed.display)}
-                sliderLabel={translate('playbackSpeed')}
-                decreaseLabel={translate('decreaseSpeed')}
-                increaseLabel={translate('increaseSpeed')}
-                resetLabel={translate('resetSpeed', { rate: formatRate(speed.display) })}
-              />
-              <AdjustmentSlider
-                control={reverb}
-                min={0}
-                max={100}
-                step={1}
-                reset={0}
-                title={translate('reverb')}
-                formatted={`${reverb.display}%`}
-                sliderLabel={translate('reverb')}
-                decreaseLabel={translate('decreaseReverb')}
-                increaseLabel={translate('increaseReverb')}
-                resetLabel={translate('resetReverb', { amount: reverb.display })}
-                disabled={Boolean(reverbHint)}
+              <GlassSurface
+                variant="panel"
+                radius={radii.lg}
+                tintColor={colors.scrim}
+                style={styles.panelSurface}
+                testID="speed-control-panel"
               >
-                <ReverbVisualizer mix={reverbHint ? 0 : reverb.display} />
-              </AdjustmentSlider>
-              {reverbHint && (
-                <Text style={styles.unavailableText}>{reverbHint}</Text>
-              )}
+                <AdjustmentSlider
+                  control={speed}
+                  min={MIN_PLAYBACK_RATE}
+                  max={MAX_PLAYBACK_RATE}
+                  step={PLAYBACK_RATE_STEP}
+                  reset={1}
+                  title={translate('speed')}
+                  formatted={formatRate(speed.display)}
+                  sliderLabel={translate('playbackSpeed')}
+                  decreaseLabel={translate('decreaseSpeed')}
+                  increaseLabel={translate('increaseSpeed')}
+                  resetLabel={translate('resetSpeed', { rate: formatRate(speed.display) })}
+                />
+                <View style={styles.sectionDivider} />
+                <AdjustmentSlider
+                  control={reverb}
+                  min={0}
+                  max={100}
+                  step={1}
+                  reset={0}
+                  title={translate('reverb')}
+                  formatted={`${reverb.display}%`}
+                  sliderLabel={translate('reverb')}
+                  decreaseLabel={translate('decreaseReverb')}
+                  increaseLabel={translate('increaseReverb')}
+                  resetLabel={translate('resetReverb', { amount: reverb.display })}
+                  disabled={Boolean(reverbHint)}
+                >
+                  <ReverbVisualizer mix={reverbHint ? 0 : reverb.display} />
+                </AdjustmentSlider>
+                {reverbHint && (
+                  <Text style={styles.unavailableText}>{reverbHint}</Text>
+                )}
+              </GlassSurface>
             </Animated.View>
           </View>
         </Modal>
@@ -354,79 +468,135 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
 
 export default PlaybackSpeedControl;
 
-const styles = StyleSheet.create({
-  button: {
-    minWidth: 44,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-  },
-  active: { backgroundColor: 'rgba(255,255,255,0.15)' },
-  pressed: { opacity: 0.6 },
-  buttonText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  overlay: { flex: 1 },
-  panel: {
-    position: 'absolute',
-    borderRadius: 14,
-    backgroundColor: '#29292b',
-    paddingHorizontal: 8,
-    paddingTop: 4,
-    shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
-  },
-  unavailableText: { color: '#ddd', textAlign: 'center', paddingHorizontal: 8 },
-  heading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  valueButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-  },
-  value: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  sliderRow: { height: 48, justifyContent: 'center' },
-  track: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#555557',
-  },
-  thumb: {
-    position: 'absolute',
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#ffffff',
-    top: -5,
-    marginLeft: -14,
-  },
-  stepButton: {
-    width: 44,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepDimmed: { opacity: 0.35 },
-  stepText: { color: '#ffffff', fontSize: 24, fontWeight: '400' },
-  slider: { width: '100%', height: 48 },
-});
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    button: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pill: {
+      height: 32,
+      minWidth: 40,
+      paddingHorizontal: spacing.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pillActiveFill: {
+      backgroundColor: colors.accent,
+      borderRadius: radii.full,
+    },
+    pressed: { opacity: 0.7 },
+    buttonText: {
+      ...typography.callout,
+      fontWeight: '600',
+      color: colors.textPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    buttonTextActive: {
+      color: colors.onAccent,
+    },
+    overlay: { flex: 1 },
+    backdrop: {
+      backgroundColor: colors.scrim,
+    },
+    panel: {
+      position: 'absolute',
+      borderRadius: radii.lg,
+      shadowColor: colors.background,
+      shadowOpacity: 0.35,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 10,
+    },
+    panelSurface: {
+      flex: 1,
+      paddingHorizontal: spacing.xs,
+      paddingTop: spacing.xxs,
+      paddingBottom: spacing.xs,
+    },
+    sectionDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.hairline,
+      marginHorizontal: spacing.sm,
+      marginVertical: 2,
+    },
+    unavailableText: {
+      ...typography.footnote,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      paddingHorizontal: spacing.xs,
+    },
+    heading: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    valueButton: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 44,
+    },
+    value: {
+      ...typography.headline,
+      color: colors.textPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    valueModified: {
+      color: colors.accent,
+    },
+    sliderRow: { height: 44, justifyContent: 'center' },
+    track: {
+      position: 'absolute',
+      left: spacing.md,
+      right: spacing.md,
+      height: 16,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfacePressed,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.glassBorder,
+    },
+    trackFill: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      borderRadius: radii.full,
+      backgroundColor: colors.accent,
+    },
+    trackFillDisabled: {
+      backgroundColor: colors.textTertiary,
+    },
+    thumb: {
+      position: 'absolute',
+      width: 26,
+      height: 26,
+      borderRadius: radii.full,
+      backgroundColor: colors.textPrimary,
+      top: -6,
+      marginLeft: -13,
+      shadowColor: colors.background,
+      shadowOpacity: 0.25,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 2 },
+    },
+    stepButton: {
+      width: 44,
+      height: 44,
+      borderRadius: radii.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepPressed: {
+      backgroundColor: colors.surfacePressed,
+    },
+    stepDimmed: { opacity: 0.35 },
+    stepText: {
+      ...typography.title2,
+      fontWeight: '400',
+      color: colors.textPrimary,
+    },
+    slider: { width: '100%', height: 44 },
+  });

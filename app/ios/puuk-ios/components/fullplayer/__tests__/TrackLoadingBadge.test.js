@@ -1,7 +1,12 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { ActivityIndicator } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, StyleSheet } from 'react-native';
 import TrackLoadingBadge from '../TrackLoadingBadge';
+import { GlassSurface, palette, radii } from '../../../shared/theme';
+
+jest.mock('@expo/vector-icons', () => ({
+  Ionicons: 'Ionicons',
+}));
 
 jest.mock('react-native-reanimated', () => {
   const { View, Text } = require('react-native');
@@ -38,6 +43,10 @@ jest.mock('react-native-reanimated', () => {
 });
 
 describe('TrackLoadingBadge', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('returns null when idle and not slow', async () => {
     let renderer;
     await act(async () => {
@@ -65,13 +74,19 @@ describe('TrackLoadingBadge', () => {
       );
     });
     const root = renderer.root;
+    const surface = root.findByType(GlassSurface);
+    expect(surface.props.variant).toBe('control');
+    expect(surface.props.radius).toBe(radii.full);
+    expect(surface.props.tintColor).toBe(palette.scrim);
     const spinner = root.findByType(ActivityIndicator);
     expect(spinner).toBeTruthy();
+    expect(spinner.props.color).toBe(palette.textPrimary);
     const texts = root.findAllByType('Text');
     expect(texts.length).toBe(0);
+    await act(async () => renderer.unmount());
   });
 
-  it('renders loading spinner with "kinda slow" text when buffering is slow', async () => {
+  it('renders loading spinner with "kinda slow" text and warning icon using palette.warning when buffering is slow', async () => {
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
@@ -83,11 +98,20 @@ describe('TrackLoadingBadge', () => {
       );
     });
     const root = renderer.root;
+    const surface = root.findByType(GlassSurface);
+    expect(surface.props.variant).toBe('control');
+    expect(surface.props.tintColor).toBe(palette.warning);
     const spinner = root.findByType(ActivityIndicator);
     expect(spinner).toBeTruthy();
+    expect(spinner.props.color).toBe(palette.warning);
+    const warningIcon = root.findByType('Ionicons');
+    expect(warningIcon.props.name).toBe('warning-outline');
+    expect(warningIcon.props.color).toBe(palette.warning);
     const texts = root.findAllByType('Text');
     expect(texts.length).toBe(1);
     expect(texts[0].props.children).toBe('kinda slow');
+    expect(StyleSheet.flatten(texts[0].props.style).color).toBe(palette.warning);
+    await act(async () => renderer.unmount());
   });
 
   it('does not show a loading spinner for network quality alone', async () => {
@@ -134,6 +158,7 @@ describe('TrackLoadingBadge', () => {
       );
     });
     expect(renderer.toJSON()).toBeNull();
+    await act(async () => renderer.unmount());
   });
 
   it('shows ongoing slow buffering after initial loading finishes', async () => {
@@ -150,9 +175,13 @@ describe('TrackLoadingBadge', () => {
       renderer.update(<TrackLoadingBadge isBufferingSlow={false} />);
     });
     expect(renderer.toJSON()).toBeNull();
+    await act(async () => renderer.unmount());
   });
 
-  it('uses entering and exiting fade animations for appearance in place', async () => {
+  it('uses entering and exiting fade animations for appearance in place and disables layout shift under Reduce Motion', async () => {
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
@@ -167,5 +196,7 @@ describe('TrackLoadingBadge', () => {
     const animatedView = root.children[0];
     expect(animatedView.props.entering).toBeDefined();
     expect(animatedView.props.exiting).toBeDefined();
+    expect(animatedView.props.layout).toBeUndefined();
+    await act(async () => renderer.unmount());
   });
 });

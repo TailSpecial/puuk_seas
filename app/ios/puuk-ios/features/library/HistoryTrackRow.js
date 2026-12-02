@@ -6,24 +6,95 @@ import CoverImage from '../../shared/media/CoverImage';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { translateMessage } from '../../shared/localization/translations';
-import { libraryColors } from './libraryTheme';
+import { useTheme, useThemedStyles } from '../../shared/theme';
+
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    trackRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 56,
+      paddingVertical: spacing.xs,
+      paddingLeft: spacing.sm,
+      paddingRight: spacing.xxs,
+      backgroundColor: colors.surface,
+      borderRadius: radii.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      marginBottom: spacing.xs,
+    },
+    trackRowCurrent: {
+      backgroundColor: colors.accentSoft,
+      borderColor: colors.accentGlow,
+    },
+    trackImage: {
+      width: 48,
+      height: 48,
+      borderRadius: radii.artwork,
+      backgroundColor: colors.surfaceRaised,
+      marginRight: spacing.sm,
+    },
+    trackInfo: {
+      flex: 1,
+      justifyContent: 'center',
+      marginRight: spacing.xxs,
+    },
+    trackTitle: {
+      ...typography.headline,
+      color: colors.textPrimary,
+      marginBottom: 2,
+    },
+    trackMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    trackArtist: {
+      flexShrink: 1,
+      ...typography.subhead,
+      color: colors.textSecondary,
+    },
+    trackTimeAgo: {
+      ...typography.footnote,
+      color: colors.textTertiary,
+      marginLeft: spacing.xxs,
+    },
+    playingIcon: {
+      marginRight: spacing.xxs,
+    },
+    actionButton: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });
 
 // Relative time formatting for history
 function formatRelativeTime(dateStr, language) {
   if (!dateStr) return '';
   try {
     const utcDate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(dateStr)
-      ? dateStr.replace(' ', 'T') + 'Z' : dateStr;
+      ? dateStr.replace(' ', 'T') + 'Z'
+      : dateStr;
     const date = new Date(utcDate);
     if (!Number.isFinite(date.getTime())) return '';
     const now = new Date();
     const diffSec = Math.floor((now - date) / 1000);
 
     if (diffSec < 60) return translateMessage('justNow', language);
-    if (diffSec < 3600) return translateMessage('minutesAgo', language, { count: Math.floor(diffSec / 60) });
-    if (diffSec < 86400) return translateMessage('hoursAgo', language, { count: Math.floor(diffSec / 3600) });
+    if (diffSec < 3600)
+      return translateMessage('minutesAgo', language, {
+        count: Math.floor(diffSec / 60),
+      });
+    if (diffSec < 86400)
+      return translateMessage('hoursAgo', language, {
+        count: Math.floor(diffSec / 3600),
+      });
     if (diffSec < 172800) return translateMessage('yesterday', language);
-    return date.toLocaleDateString(language, { day: 'numeric', month: 'short' });
+    return date.toLocaleDateString(language, {
+      day: 'numeric',
+      month: 'short',
+    });
   } catch (e) {
     return '';
   }
@@ -41,6 +112,10 @@ export default React.memo(function HistoryTrackRow({
 }) {
   const language = useLanguage();
   const translate = useTranslation();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const effectiveAccent = accentColor || colors.accent;
+
   const handlePlay = useCallback(() => {
     if (onPlayTrack) onPlayTrack(track);
   }, [onPlayTrack, track]);
@@ -56,7 +131,7 @@ export default React.memo(function HistoryTrackRow({
   return (
     <TrackRowMenu
       track={track}
-      style={styles.trackRow}
+      style={[styles.trackRow, isCurrentPlaying && styles.trackRowCurrent]}
       activeOpacity={0.65}
       onPress={handlePlay}
     >
@@ -66,7 +141,7 @@ export default React.memo(function HistoryTrackRow({
         <Text
           style={[
             styles.trackTitle,
-            isCurrentPlaying && { color: accentColor },
+            isCurrentPlaying && { color: effectiveAccent },
           ]}
           numberOfLines={1}
         >
@@ -88,83 +163,40 @@ export default React.memo(function HistoryTrackRow({
         <Ionicons
           name="volume-high"
           size={18}
-          color={accentColor}
-          style={{ marginRight: 8 }}
+          color={effectiveAccent}
+          style={styles.playingIcon}
         />
       )}
 
       <TouchableOpacity
-        hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
+        hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
         accessibilityRole="button"
-        accessibilityLabel={translate(isLiked ? 'removeFromFavorites' : 'addToFavorites')}
+        accessibilityLabel={translate(
+          isLiked ? 'removeFromFavorites' : 'addToFavorites',
+        )}
         onPress={handleFavorite}
-        style={styles.trackLikeBtn}
+        style={styles.actionButton}
       >
         <Ionicons
           name={isLiked ? 'heart' : 'heart-outline'}
           size={20}
-          color={isLiked ? accentColor : libraryColors.secondaryText}
+          color={isLiked ? effectiveAccent : colors.textSecondary}
         />
       </TouchableOpacity>
 
       <TouchableOpacity
-        hitSlop={{ top: 12, bottom: 12, left: 10, right: 12 }}
+        hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
         accessibilityRole="button"
         accessibilityLabel={translate('trackOptions')}
         onPress={handleEllipsis}
-        style={styles.trackEllipsisBtn}
+        style={styles.actionButton}
       >
-        <Ionicons name="ellipsis-horizontal" size={18} color={libraryColors.secondaryText} />
+        <Ionicons
+          name="ellipsis-horizontal"
+          size={20}
+          color={colors.textSecondary}
+        />
       </TouchableOpacity>
     </TrackRowMenu>
   );
-});
-
-const styles = StyleSheet.create({
-  trackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    backgroundColor: libraryColors.surface,
-    borderRadius: 12,
-    marginBottom: 8,
-  },
-  trackImage: {
-    width: 46,
-    height: 46,
-    borderRadius: 8,
-    backgroundColor: '#1c1c22',
-    marginRight: 12,
-  },
-  trackInfo: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  trackTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#ffffff',
-    marginBottom: 3,
-  },
-  trackMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  trackArtist: {
-    flexShrink: 1,
-    fontSize: 13,
-    color: libraryColors.secondaryText,
-  },
-  trackTimeAgo: {
-    fontSize: 12,
-    color: libraryColors.secondaryText,
-    marginLeft: 4,
-  },
-  trackLikeBtn: {
-    padding: 6,
-  },
-  trackEllipsisBtn: {
-    padding: 6,
-  },
 });

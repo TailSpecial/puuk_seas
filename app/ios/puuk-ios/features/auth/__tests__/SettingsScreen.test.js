@@ -6,6 +6,7 @@ jest.mock('../../../offline/availability', () => ({
   clearOrdinaryAudioCache: jest.fn(),
 }));
 import SettingsScreen from '../SettingsScreen';
+import { ThemeProvider } from '../../../shared/theme';
 import {
   getSettings,
   t,
@@ -66,7 +67,9 @@ describe('SettingsScreen', () => {
     let tree;
     await act(async () => {
       tree = TestRenderer.create(
-        <SettingsScreen navigation={{ goBack: jest.fn() }} />,
+        <ThemeProvider>
+          <SettingsScreen navigation={{ goBack: jest.fn() }} />
+        </ThemeProvider>,
       );
     });
     const button = (label) =>
@@ -124,9 +127,12 @@ describe('SettingsScreen', () => {
     // Check that sectionAudio and soundCheck labels are rendered
     const textInstances = renderer.root.findAllByType(Text);
     const audioSectionFound = textInstances.some(
-      (node) => node.props.children === t('sectionAudio').toUpperCase(),
+      (node) => node.props.children === t('sectionAudio'),
     );
     expect(audioSectionFound).toBe(true);
+    expect(
+      textInstances.some((node) => node.props.children === t('appearance')),
+    ).toBe(true);
 
     const soundCheckLabelFound = textInstances.some(
       (node) => node.props.children === t('soundCheck'),
@@ -137,7 +143,9 @@ describe('SettingsScreen', () => {
     const switches = renderer.root.findAllByType(Switch);
     expect(switches.length).toBeGreaterThanOrEqual(1);
 
-    const soundCheckSwitch = switches[0];
+    const soundCheckSwitch = switches.find(
+      (node) => node.props.accessibilityLabel === t('soundCheck'),
+    );
     // By default soundCheck is true
     expect(soundCheckSwitch.props.value).toBe(true);
 
@@ -154,6 +162,7 @@ describe('SettingsScreen', () => {
     });
 
     expect(getSettings().soundCheck).toBe(true);
+    await act(async () => renderer.unmount());
   });
   test.each([
     ['complete', { freedBytes: 5000, failedFiles: 0 }, t('cacheCleared')],

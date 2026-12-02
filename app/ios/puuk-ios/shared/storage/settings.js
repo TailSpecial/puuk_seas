@@ -4,12 +4,16 @@ import { DeviceEventEmitter } from 'react-native';
 import { DEFAULT_SERVER_URL } from '../api/api';
 import { TRANSLATIONS, translateMessage } from '../localization/translations';
 import { normalizeTrack } from '../domain/trackAdapter';
+import { DEFAULT_ACCENT } from '../theme/tokens';
+import { deriveAccent } from '../theme/accent';
 
 const SETTINGS_KEY = 'puuk_app_settings';
 
 export const DEFAULT_SETTINGS = {
   language: 'en', // 'en' | 'ru'
-  accentColor: '#FFDAB9',
+  accentColor: DEFAULT_ACCENT,
+  glassMaterial: 'liquid', // 'liquid' | 'frosted' | 'solid'
+  miniPlayerCoverTint: false,
   audioQuality: 'high', // 'high' (320k) | 'medium' (256k) | 'low' (128k)
   hapticsEnabled: true,
   soundCheck: true,
@@ -21,6 +25,17 @@ export const DEFAULT_SETTINGS = {
 };
 
 const normalizeLanguage = (language) => language === 'ru' ? 'ru' : DEFAULT_SETTINGS.language;
+
+const GLASS_MATERIALS = ['liquid', 'frosted', 'solid'];
+
+// Appearance values come from storage or UI; invalid ones fall back to defaults.
+const normalizeAppearanceSetting = (key, value) => {
+  if (key === 'accentColor') return deriveAccent(value).accent;
+  if (key === 'glassMaterial')
+    return GLASS_MATERIALS.includes(value) ? value : DEFAULT_SETTINGS.glassMaterial;
+  if (key === 'miniPlayerCoverTint') return value === true;
+  return value;
+};
 
 let cachedSettings = { ...DEFAULT_SETTINGS };
 
@@ -50,6 +65,8 @@ export const loadSettings = async () => {
       cachedSettings.language = normalizeLanguage(cachedSettings.language);
       for (const key of ['offlineBudgetBytes', 'waveReserveMinutes'])
         cachedSettings[key] = normalizeOfflineSetting(key, cachedSettings[key]);
+      for (const key of ['accentColor', 'glassMaterial', 'miniPlayerCoverTint'])
+        cachedSettings[key] = normalizeAppearanceSetting(key, cachedSettings[key]);
     }
   } catch (e) {
     console.warn('[Settings load error]', e);
@@ -59,7 +76,10 @@ export const loadSettings = async () => {
 };
 
 export const updateSetting = async (key, value) => {
-  value = key === 'language' ? normalizeLanguage(value) : normalizeOfflineSetting(key, value);
+  value =
+    key === 'language'
+      ? normalizeLanguage(value)
+      : normalizeAppearanceSetting(key, normalizeOfflineSetting(key, value));
   cachedSettings[key] = value;
   const snapshot = JSON.stringify(cachedSettings);
   pendingSave = pendingSave

@@ -1,7 +1,10 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
-import React, { useState, useEffect } from 'react';
+import React, { useContext, useState, useEffect, useRef } from 'react';
 import {
+  AccessibilityInfo,
+  Animated,
   Modal,
+  Pressable,
   View,
   Text,
   StyleSheet,
@@ -11,20 +14,89 @@ import {
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { authFetch } from '../../shared/api/api';
 import { getTrackId } from '../../shared/domain/trackAdapter';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
+
+function useReduceMotion() {
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let acceptInitial = true;
+    const subscription = AccessibilityInfo.addEventListener?.(
+      'reduceMotionChanged',
+      (value) => {
+        acceptInitial = false;
+        setReduceMotion(Boolean(value));
+      },
+    );
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((value) => {
+        if (acceptInitial && value) setReduceMotion(true);
+      })
+      .catch(() => {});
+    return () => {
+      acceptInitial = false;
+      subscription?.remove?.();
+    };
+  }, []);
+
+  return reduceMotion;
+}
 
 export default function AddToPlaylistModal({ visible, track, onClose }) {
   const translate = useTranslation();
+  const { colors, radii, spacing, motion } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const insets = useContext(SafeAreaInsetsContext);
+  const reduceMotion = useReduceMotion();
   const [playlists, setPlaylists] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (visible) {
       fetchPlaylists();
     }
   }, [visible]);
+
+  useEffect(() => {
+    if (!visible) {
+      opacity.setValue(0);
+      translateY.setValue(0);
+      return;
+    }
+
+    opacity.setValue(0);
+    if (reduceMotion) {
+      translateY.setValue(0);
+      const animation = Animated.timing(opacity, {
+        toValue: 1,
+        duration: 150,
+        useNativeDriver: true,
+      });
+      animation.start();
+      return () => animation.stop();
+    }
+
+    translateY.setValue(40);
+    const animation = Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 160,
+        useNativeDriver: true,
+      }),
+      Animated.spring(translateY, {
+        toValue: 0,
+        ...motion.spring,
+        useNativeDriver: true,
+      }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [visible, reduceMotion, motion.spring, opacity, translateY]);
 
   const fetchPlaylists = async () => {
     setIsLoading(true);
@@ -64,95 +136,189 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
     }
   };
 
+  const sheetBottomMargin = Math.max(insets?.bottom ?? 0, spacing.sm);
+
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType="none"
       transparent={true}
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
-        <View style={styles.container}>
-          <View style={styles.header}>
-            <Text style={styles.title}>{translate('addToPlaylist')}</Text>
-            <TouchableOpacity onPress={onClose}>
-              <Ionicons name="close" size={24} color="#fff" />
-            </TouchableOpacity>
-          </View>
-
-          {isLoading ? (
-            <ActivityIndicator color="#6C3AED" style={{ marginTop: 20 }} />
-          ) : (
-            <FlatList
-              data={playlists}
-              keyExtractor={(item) => item.id.toString()}
-              contentContainerStyle={styles.list}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={styles.playlistRow}
-                  onPress={() => handleAddToPlaylist(item)}
-                >
-                  <Ionicons
-                    name="list"
-                    size={24}
-                    color="#8e8e93"
-                    style={{ marginRight: 12 }}
-                  />
-                  <Text style={styles.playlistName}>{item.name}</Text>
-                </TouchableOpacity>
-              )}
-              ListEmptyComponent={
-                <Text style={styles.emptyText}>{translate('noPlaylists')}</Text>
-              }
+      <Animated.View style={[styles.overlay, { opacity }]}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={translate('close')}
+        />
+        <Animated.View
+          style={[
+            styles.sheetWrapper,
+            {
+              marginBottom: sheetBottomMargin,
+              transform: [{ translateY }],
+            },
+          ]}
+        >
+          <GlassSurface
+            variant="panel"
+            radius={radii.xl}
+            style={styles.container}
+            accessibilityViewIsModal
+            testID="add-to-playlist-sheet"
+          >
+            <View
+              style={styles.grabber}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              testID="sheet-grabber"
             />
-          )}
-        </View>
-      </View>
+            <View style={styles.header}>
+              <Text style={styles.title}>{translate('addToPlaylist')}</Text>
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.closeButton}
+                accessibilityRole="button"
+                accessibilityLabel={translate('close')}
+                activeOpacity={0.7}
+              >
+                <View style={styles.closePill}>
+                  <Ionicons name="close" size={20} color={colors.textPrimary} />
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {isLoading ? (
+              <ActivityIndicator color={colors.accent} style={styles.loader} />
+            ) : (
+              <FlatList
+                data={playlists}
+                keyExtractor={(item) => item.id.toString()}
+                contentContainerStyle={styles.list}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.playlistRow}
+                    onPress={() => handleAddToPlaylist(item)}
+                    accessibilityRole="button"
+                    activeOpacity={0.65}
+                  >
+                    <Ionicons
+                      name="list"
+                      size={22}
+                      color={colors.textSecondary}
+                      style={styles.playlistIcon}
+                    />
+                    <Text style={styles.playlistName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                ListEmptyComponent={
+                  <View style={styles.empty}>
+                    <Ionicons
+                      name="list-outline"
+                      size={28}
+                      color={colors.textTertiary}
+                    />
+                    <Text style={styles.emptyText}>
+                      {translate('noPlaylists')}
+                    </Text>
+                  </View>
+                }
+              />
+            )}
+          </GlassSurface>
+        </Animated.View>
+      </Animated.View>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  container: {
-    backgroundColor: '#1c1c1e',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    height: '60%',
-    padding: 20,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  list: {
-    paddingBottom: 20,
-  },
-  playlistRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#333',
-  },
-  playlistName: {
-    fontSize: 16,
-    color: '#fff',
-  },
-  emptyText: {
-    color: '#8e8e93',
-    textAlign: 'center',
-    marginTop: 20,
-  },
-});
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    overlay: {
+      flex: 1,
+      backgroundColor: colors.scrim,
+      justifyContent: 'flex-end',
+    },
+    sheetWrapper: {
+      height: '62%',
+      marginHorizontal: spacing.xs,
+    },
+    container: {
+      flex: 1,
+      paddingTop: spacing.xs,
+    },
+    grabber: {
+      alignSelf: 'center',
+      width: 36,
+      height: 5,
+      borderRadius: radii.full,
+      backgroundColor: colors.glassShine,
+      marginBottom: spacing.xs,
+    },
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingLeft: spacing.lg,
+      paddingRight: spacing.xs,
+      paddingBottom: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    title: {
+      ...typography.title3,
+      color: colors.textPrimary,
+      flex: 1,
+    },
+    closeButton: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closePill: {
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfacePressed,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    loader: {
+      marginTop: spacing.lg,
+    },
+    list: {
+      paddingBottom: spacing.lg,
+    },
+    playlistRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 50,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    playlistIcon: {
+      marginRight: spacing.md,
+    },
+    playlistName: {
+      ...typography.body,
+      color: colors.textPrimary,
+      flex: 1,
+    },
+    empty: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xl,
+      gap: spacing.xs,
+    },
+    emptyText: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      textAlign: 'center',
+    },
+  });

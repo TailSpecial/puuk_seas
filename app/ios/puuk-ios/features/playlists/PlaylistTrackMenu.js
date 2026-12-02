@@ -14,6 +14,7 @@ import { MenuView } from '@react-native-menu/menu';
 import TrackRowMenu, {
   hasNativeTrackMenu,
 } from '../../shared/components/TrackRowMenu';
+import { useTheme } from '../../shared/theme';
 import {
   SHARE_LINKS_ENABLED,
   presentShareEntity,
@@ -29,6 +30,7 @@ export default function PlaylistTrackMenu({
   ...playbackProps
 }) {
   const translate = useTranslation();
+  const { colors } = useTheme();
   const actions = [
     SHARE_LINKS_ENABLED && {
       id: 'share',
@@ -61,7 +63,9 @@ export default function PlaylistTrackMenu({
   };
 
   const label = translate('actionsFor', { title: musicLabel(track.title, translate) });
-  const icon = <Ionicons name="ellipsis-horizontal" size={20} color="#aaa" />;
+  const icon = (
+    <Ionicons name="ellipsis-horizontal" size={20} color={colors.textSecondary} />
+  );
 
   const openFallbackMenu = () => {
     if (Platform.OS === 'ios') {

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
 import convert from 'color-convert';
+import { useTheme, useThemedStyles } from '../../shared/theme';
 import { t } from '../../shared/storage/settings';
 
 const spectrum = ['#F00', '#FF0', '#0F0', '#0FF', '#00F', '#F0F', '#F00'];
@@ -14,13 +15,16 @@ export default function AccentPalette({
   onSave,
   onCancel,
   onDrag,
+  onPreview,
 }) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [[hue, saturation, brightness], setColor] = useState(() =>
     convert.hex.hsv.raw(accent),
   );
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const ru = lang === 'ru';
   const hex = '#' + convert.hsv.hex(hue % 360, saturation, brightness);
+  useEffect(() => onPreview?.(hex), [hex, onPreview]);
   const touchColor = ({ nativeEvent: { locationX, locationY } }) => {
     if (!size.width || !size.height) return;
     setColor([
@@ -35,25 +39,23 @@ export default function AccentPalette({
       <View
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel={
-          ru ? 'Оттенок и насыщенность' : 'Hue and saturation'
-        }
+        accessibilityLabel={t('hueSaturation', lang)}
         accessibilityValue={{
           text: `${Math.round(hue)}°, ${Math.round(saturation)}%`,
         }}
         accessibilityActions={[
-          { name: 'increment', label: ru ? 'Следующий оттенок' : 'Next hue' },
+          { name: 'increment', label: t('nextHue', lang) },
           {
             name: 'decrement',
-            label: ru ? 'Предыдущий оттенок' : 'Previous hue',
+            label: t('previousHue', lang),
           },
           {
             name: 'saturate',
-            label: ru ? 'Увеличить насыщенность' : 'Increase saturation',
+            label: t('increaseSaturation', lang),
           },
           {
             name: 'desaturate',
-            label: ru ? 'Уменьшить насыщенность' : 'Decrease saturation',
+            label: t('decreaseSaturation', lang),
           },
         ]}
         onAccessibilityAction={({ nativeEvent: { actionName } }) => {
@@ -70,13 +72,13 @@ export default function AccentPalette({
         onLayout={({ nativeEvent: { layout } }) => setSize(layout)}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(event) => {
-          onDrag(true);
+          onDrag?.(true);
           touchColor(event);
         }}
         onResponderMove={touchColor}
         onResponderTerminationRequest={() => false}
-        onResponderRelease={() => onDrag(false)}
-        onResponderTerminate={() => onDrag(false)}
+        onResponderRelease={() => onDrag?.(false)}
+        onResponderTerminate={() => onDrag?.(false)}
       >
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <LinearGradient
@@ -92,7 +94,10 @@ export default function AccentPalette({
           <View
             style={[
               StyleSheet.absoluteFill,
-              { backgroundColor: '#000', opacity: 1 - brightness / 100 },
+              {
+                backgroundColor: colors.background,
+                opacity: 1 - brightness / 100,
+              },
             ]}
           />
           <View
@@ -114,13 +119,13 @@ export default function AccentPalette({
         </View>
       </View>
       <View style={styles.row}>
-        <Text style={styles.label}>{ru ? 'Яркость' : 'Brightness'}</Text>
+        <Text style={styles.label}>{t('brightness', lang)}</Text>
         <Slider
           style={styles.slider}
           minimumValue={0}
           maximumValue={100}
           value={brightness}
-          accessibilityLabel={ru ? 'Яркость' : 'Brightness'}
+          accessibilityLabel={t('brightness', lang)}
           accessibilityValue={{ text: `${Math.round(brightness)}%` }}
           minimumTrackTintColor={
             '#' + convert.hsv.hex(hue % 360, saturation, 100)
@@ -144,7 +149,7 @@ export default function AccentPalette({
             style={styles.action}
             onPress={() => onSave(hex)}
           >
-            <Text style={styles.save}>{ru ? 'Готово' : 'Done'}</Text>
+            <Text style={styles.save}>{t('done', lang)}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -152,37 +157,45 @@ export default function AccentPalette({
   );
 }
 
-const styles = StyleSheet.create({
-  palette: { paddingBottom: 8, gap: 4 },
-  field: { height: 144, overflow: 'hidden', borderRadius: 12 },
-  cursor: {
-    position: 'absolute',
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 3,
-    borderColor: '#FFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 1,
-    shadowRadius: 2,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  label: { fontSize: 15, color: '#BCBCC2' },
-  slider: { height: 44, flex: 1 },
-  preview: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#AAA',
-  },
-  actions: { flexDirection: 'row', gap: 12 },
-  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 },
-  save: { fontSize: 15, fontWeight: '600', color: '#FFF' },
-});
+function createStyles({ colors, radii, spacing, typography }) {
+  return StyleSheet.create({
+    palette: { paddingVertical: spacing.xs, gap: spacing.xxs },
+    field: { height: 144, overflow: 'hidden', borderRadius: radii.sm },
+    cursor: {
+      position: 'absolute',
+      width: 20,
+      height: 20,
+      borderRadius: radii.full,
+      borderWidth: 3,
+      borderColor: colors.textPrimary,
+      shadowColor: colors.background,
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.8,
+      shadowRadius: 2,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    label: { ...typography.callout, color: colors.textSecondary },
+    slider: { height: 44, flex: 1 },
+    preview: {
+      width: 30,
+      height: 30,
+      borderRadius: radii.full,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.textSecondary,
+    },
+    actions: { flexDirection: 'row', gap: spacing.xs },
+    action: {
+      minHeight: 44,
+      minWidth: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xs,
+    },
+    save: { ...typography.headline, color: colors.textPrimary },
+  });
+}

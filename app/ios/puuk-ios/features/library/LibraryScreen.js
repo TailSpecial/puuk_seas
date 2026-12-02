@@ -2,7 +2,8 @@ import { useLanguage, useTranslation } from '../../shared/localization/useLangua
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { chunkTracksIntoColumns } from '../catalog/RecentlyListenedSection';
 import { useLibraryListening } from './LibraryListeningContext';
-import { libraryColors, useLibraryAccent } from './libraryTheme';
+import { useLibraryAccent } from './libraryTheme';
+import { useTheme, useThemedStyles } from '../../shared/theme';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import CatalogTrackRow from '../catalog/CatalogTrackRow';
@@ -78,19 +79,30 @@ function libraryDate(value) {
   return Date.parse(iso) || 0;
 }
 
-function LibrarySymbol({ name, fallback, size, color = libraryColors.secondaryText }) {
+function LibrarySymbol({ name, fallback, size, color }) {
+  const { colors } = useTheme();
+  const resolvedColor = color ?? colors.textSecondary;
   return (
     <SymbolView
       name={name}
       size={size}
       weight="medium"
-      tintColor={color}
-      fallback={<Ionicons name={fallback} size={size} color={color} />}
+      tintColor={resolvedColor}
+      fallback={<Ionicons name={fallback} size={size} color={resolvedColor} />}
     />
   );
 }
 
-function LibraryCollectionCard({ title, detail, cover, symbol, fallback, accentColor, onPress }) {
+function LibraryCollectionCard({
+  title,
+  detail,
+  cover,
+  symbol,
+  fallback,
+  accentColor,
+  onPress,
+  styles,
+}) {
   return (
     <EntityPreviewMenu
       preview={{ title, subtitle: detail, symbol }}
@@ -130,6 +142,7 @@ const normalizePlaylists = (data) => {
 export default function LibraryScreen({
   navigation,
   currentTrack,
+  isPlaying = false,
   onPlayTrack,
   onPressEllipsis,
   currentUser,
@@ -137,6 +150,8 @@ export default function LibraryScreen({
 }) {
   const translate = useTranslation();
   const language = useLanguage();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const actionColor = useLibraryAccent();
   const { favorites, setFavorites, history, setHistory } = useLibraryListening();
   const { width } = useWindowDimensions();
@@ -669,7 +684,7 @@ export default function LibraryScreen({
           )}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: currentTrack ? 100 : 70 },
+            { paddingBottom: currentTrack ? 160 : 120 },
           ]}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -690,6 +705,7 @@ export default function LibraryScreen({
                     symbol="heart.fill"
                     fallback="heart"
                     accentColor={actionColor}
+                    styles={styles}
                     onPress={() => navigation.navigate('Playlist', {
                       playlistId: 'favorites',
                       playlistName: favoritesTitle,
@@ -706,6 +722,7 @@ export default function LibraryScreen({
                     symbol="arrow.down.circle"
                     fallback="arrow-down-circle-outline"
                     accentColor={actionColor}
+                    styles={styles}
                     onPress={() => navigation.navigate('Downloaded')}
                   />
                 </View>
@@ -739,23 +756,28 @@ export default function LibraryScreen({
                   >
                     {recentColumns.map((pair) => (
                       <View key={String(getTrackId(pair[0]))} style={[styles.recentList, { width: columnWidth }]}>
-                        {pair.map((track) => (
-                          <View
-                            key={String(getTrackId(track))}
-                            testID={`library-recent-track-${getTrackId(track)}`}
-                            style={[
-                              styles.groupedSurface,
-                              areTrackIdsEqual(track, currentTrack) && styles.recentTrackCurrent,
-                            ]}
-                          >
-                            <CatalogTrackRow
-                              track={track}
-                              onPress={onPlayTrack}
-                              onPressEllipsis={onPressEllipsis}
-                              style={styles.recentTrackRow}
-                            />
-                          </View>
-                        ))}
+                        {pair.map((track) => {
+                          const isCurrent = areTrackIdsEqual(track, currentTrack);
+                          return (
+                            <View
+                              key={String(getTrackId(track))}
+                              testID={`library-recent-track-${getTrackId(track)}`}
+                              style={[
+                                styles.groupedSurface,
+                                isCurrent && styles.recentTrackCurrent,
+                              ]}
+                            >
+                              <CatalogTrackRow
+                                track={track}
+                                onPress={onPlayTrack}
+                                onPressEllipsis={onPressEllipsis}
+                                isCurrent={isCurrent}
+                                isPlaying={isPlaying}
+                                style={styles.recentTrackRow}
+                              />
+                            </View>
+                          );
+                        })}
                       </View>
                     ))}
                   </ScrollView>
@@ -768,9 +790,16 @@ export default function LibraryScreen({
             </>
           }
           ListEmptyComponent={
-            <Text style={styles.emptyText}>
-              {translate(filter === 'all' ? 'libraryEmpty' : filter === 'album' ? 'libraryNoAlbums' : 'libraryNoPlaylists')}
-            </Text>
+            <View style={styles.emptyContainer}>
+              <Ionicons
+                name={filter === 'album' ? 'disc-outline' : 'musical-notes-outline'}
+                size={32}
+                color={colors.textTertiary}
+              />
+              <Text style={styles.emptyText}>
+                {translate(filter === 'all' ? 'libraryEmpty' : filter === 'album' ? 'libraryNoAlbums' : 'libraryNoPlaylists')}
+              </Text>
+            </View>
           }
         />
       )}
@@ -778,164 +807,179 @@ export default function LibraryScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: libraryColors.background,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sectionTitle: {
-    flexShrink: 1,
-    fontSize: 17,
-    fontWeight: '600',
-    color: libraryColors.text,
-  },
-  groupedSurface: {
-    backgroundColor: libraryColors.surface,
-    borderRadius: 12,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-  },
-  historySection: {
-    marginBottom: 16,
-  },
-  historyToggle: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingLeft: 8,
-  },
-  historyToggleText: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  recentColumns: {
-    gap: 8,
-  },
-  recentList: {
-    gap: 8,
-  },
-  recentTrackRow: {
-    paddingHorizontal: 12,
-  },
-  recentTrackCurrent: {
-    backgroundColor: '#272729',
-  },
-  savedTitle: {
-    marginBottom: 8,
-  },
-  filters: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  segments: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 190,
-    padding: 3,
-    gap: 2,
-  },
-  filterButton: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-    borderCurve: 'continuous',
-  },
-  filterText: {
-    color: libraryColors.secondaryText,
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  filterSelected: {
-    backgroundColor: libraryColors.selectedSurface,
-  },
-  filterSelectedText: {
-    color: libraryColors.text,
-  },
-  sortButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-    minWidth: 44,
-    maxWidth: '100%',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    marginLeft: 'auto',
-  },
-  sortText: {
-    flexShrink: 1,
-    color: libraryColors.text,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  gridRow: {
-    marginHorizontal: -6,
-    justifyContent: 'center',
-  },
-  featuredRow: {
-    flexDirection: 'row',
-  },
-  gridCell: {
-    width: '50%',
-    paddingHorizontal: 6,
-    paddingBottom: 18,
-  },
-  playlistCardCover: {
-    aspectRatio: 1,
-    borderRadius: 12,
-    borderCurve: 'continuous',
-    backgroundColor: libraryColors.surface,
-    overflow: 'hidden',
-    marginBottom: 7,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  playlistCardImage: {
-    width: '100%',
-    height: '100%',
-  },
-  playlistCardTitle: {
-    color: libraryColors.text,
-    fontSize: 15,
-    fontWeight: '600',
-    marginBottom: 2,
-    textAlign: 'center',
-  },
-  playlistCardSubtitle: {
-    color: libraryColors.secondaryText,
-    fontSize: 13,
-    textAlign: 'center',
-  },
-  emptyText: {
-    color: libraryColors.secondaryText,
-    textAlign: 'center',
-    paddingVertical: 26,
-  },
-});
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    centerContainer: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    scrollContent: {
+      paddingHorizontal: spacing.gutter,
+      paddingTop: spacing.xs,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginBottom: spacing.xs,
+    },
+    sectionTitle: {
+      flexShrink: 1,
+      ...typography.title2,
+      color: colors.textPrimary,
+    },
+    groupedSurface: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      overflow: 'hidden',
+    },
+    historySection: {
+      marginBottom: spacing.lg,
+    },
+    historyToggle: {
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingLeft: spacing.xs,
+    },
+    historyToggleText: {
+      ...typography.subhead,
+      fontWeight: '600',
+    },
+    recentColumns: {
+      gap: spacing.xs,
+    },
+    recentList: {
+      gap: spacing.xs,
+    },
+    recentTrackRow: {
+      paddingHorizontal: spacing.sm,
+    },
+    recentTrackCurrent: {
+      backgroundColor: colors.accentSoft,
+      borderColor: colors.accentGlow,
+    },
+    savedTitle: {
+      marginBottom: spacing.sm,
+    },
+    filters: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+      alignItems: 'center',
+      marginBottom: spacing.md,
+    },
+    segments: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: 190,
+      padding: spacing.xxs,
+      gap: 2,
+    },
+    filterButton: {
+      flexGrow: 1,
+      flexShrink: 1,
+      minHeight: 44,
+      minWidth: 44,
+      paddingHorizontal: spacing.xs,
+      paddingVertical: spacing.xxs,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.sm,
+      borderCurve: 'continuous',
+    },
+    filterText: {
+      ...typography.footnote,
+      color: colors.textSecondary,
+      fontWeight: '500',
+      textAlign: 'center',
+    },
+    filterSelected: {
+      backgroundColor: colors.accentSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.accentGlow,
+    },
+    filterSelectedText: {
+      color: colors.textPrimary,
+      fontWeight: '700',
+    },
+    sortButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 44,
+      minWidth: 44,
+      maxWidth: '100%',
+      gap: spacing.xxs,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xxs,
+      marginLeft: 'auto',
+    },
+    sortText: {
+      flexShrink: 1,
+      ...typography.footnote,
+      color: colors.textPrimary,
+      fontWeight: '600',
+    },
+    gridRow: {
+      marginHorizontal: -6,
+      justifyContent: 'center',
+    },
+    featuredRow: {
+      flexDirection: 'row',
+    },
+    gridCell: {
+      width: '50%',
+      paddingHorizontal: 6,
+      paddingBottom: spacing.lg,
+    },
+    playlistCardCover: {
+      aspectRatio: 1,
+      borderRadius: radii.artworkLarge,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      overflow: 'hidden',
+      marginBottom: spacing.xs,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    playlistCardImage: {
+      width: '100%',
+      height: '100%',
+    },
+    playlistCardTitle: {
+      ...typography.callout,
+      color: colors.textPrimary,
+      fontWeight: '600',
+      marginBottom: 2,
+      textAlign: 'center',
+    },
+    playlistCardSubtitle: {
+      ...typography.footnote,
+      color: colors.textSecondary,
+      textAlign: 'center',
+    },
+    emptyContainer: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xxl,
+      gap: spacing.xs,
+    },
+    emptyText: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      textAlign: 'center',
+    },
+  });

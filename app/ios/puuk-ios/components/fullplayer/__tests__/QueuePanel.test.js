@@ -1,7 +1,8 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import QueuePanel from '../QueuePanel';
+import { DEFAULT_ACCENT, GlassSurface, palette } from '../../../shared/theme';
 import { queueKey } from '../../../utils/queueIdentity';
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
@@ -159,5 +160,41 @@ describe('QueuePanel interactions', () => {
       );
     await act(async () => undo.props.onPress());
     expect(controls.undo).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders dark-tinted GlassSurface panels and controls and accents the current track', async () => {
+    await act(async () =>
+      renderer.update(
+        <QueuePanel
+          {...props}
+          isLiked={true}
+          controls={{ ...controls, undoMessage: 'Track removed' }}
+        />,
+      ),
+    );
+    const listSurface = renderer.root.findByProps({ testID: 'queue-list-surface' });
+    expect(listSurface.type).toBe(GlassSurface);
+    expect(listSurface.props.variant).toBe('panel');
+    expect(listSurface.props.tintColor).toBe(palette.scrim);
+
+    const undoNotice = renderer.root.findByProps({ testID: 'queue-undo-notice' });
+    expect(undoNotice.type).toBe(GlassSurface);
+    expect(undoNotice.props.variant).toBe('panel');
+    expect(undoNotice.props.tintColor).toBe(palette.scrim);
+
+    const controlSurfaces = renderer.root
+      .findAllByType(GlassSurface)
+      .filter((node) => node.props.variant === 'control');
+    expect(controlSurfaces).toHaveLength(4);
+
+    const currentTitle = renderer.root
+      .findAllByType(Text)
+      .find((node) => node.props.children === 'Current');
+    expect(StyleSheet.flatten(currentTitle.props.style).color).toBe(DEFAULT_ACCENT);
+
+    const sharedHeader = renderer.root.findByType('PlayerHeader');
+    expect(sharedHeader.props.leadingActions.props.children.props.color).toBe(
+      DEFAULT_ACCENT,
+    );
   });
 });

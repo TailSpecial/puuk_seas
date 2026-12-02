@@ -24,10 +24,12 @@ import {
   getSelectableArtists,
   normalizeCredits,
 } from '../shared/domain/artistCredits';
+import { useTheme, useThemedStyles } from '../shared/theme';
 
 export default function QueueItem({
   item,
   rowHeight,
+  isCurrent = false,
   onPress,
   onRemove,
   onMove,
@@ -44,6 +46,9 @@ export default function QueueItem({
   onAlbumPress,
 }) {
   const translate = useTranslation();
+  const { colors, motion } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const { damping, stiffness, mass } = motion.springSnappy;
   const translation = useSharedValue(0);
   const lift = useSharedValue(0);
   const drag = useMemo(
@@ -51,7 +56,12 @@ export default function QueueItem({
       Gesture.Pan()
         .activeOffsetY([-4, 4])
         .onStart(() => {
-          lift.value = withSpring(1, { reduceMotion: ReduceMotion.System });
+          lift.value = withSpring(1, {
+            damping,
+            stiffness,
+            mass,
+            reduceMotion: ReduceMotion.System,
+          });
           runOnJS(onDragStart)(item);
         })
         .onUpdate((event) => {
@@ -63,12 +73,30 @@ export default function QueueItem({
         })
         .onFinalize((_event, success) => {
           translation.value = withSpring(0, {
+            damping,
+            stiffness,
+            mass,
             reduceMotion: ReduceMotion.System,
           });
-          lift.value = withSpring(0, { reduceMotion: ReduceMotion.System });
+          lift.value = withSpring(0, {
+            damping,
+            stiffness,
+            mass,
+            reduceMotion: ReduceMotion.System,
+          });
           if (!success) runOnJS(onDragEnd)(item, false);
         }),
-    [item, lift, translation, onDragStart, onDragUpdate, onDragEnd],
+    [
+      item,
+      lift,
+      translation,
+      damping,
+      stiffness,
+      mass,
+      onDragStart,
+      onDragUpdate,
+      onDragEnd,
+    ],
   );
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [
@@ -76,14 +104,17 @@ export default function QueueItem({
         translateY: dragging
           ? translation.value + dragScroll.value
           : withSpring(shift, {
-              damping: 25,
-              stiffness: 260,
+              damping,
+              stiffness,
+              mass,
               reduceMotion: ReduceMotion.System,
             }),
       },
       { scale: 1 + lift.value * 0.025 },
     ],
-    backgroundColor: `rgba(255,255,255,${lift.value * 0.12})`,
+  }));
+  const liftOverlayStyle = useAnimatedStyle(() => ({
+    opacity: lift.value,
   }));
   const openMenu = () => {
     const artists = getSelectableArtists({
@@ -120,6 +151,7 @@ export default function QueueItem({
         options: [translate('cancel'), ...actions.map((action) => action.title)],
         cancelButtonIndex: 0,
         destructiveButtonIndex: actions.length,
+        userInterfaceStyle: 'dark',
       },
       (selected) => {
         if (selected > 0) actions[selected - 1]?.action();
@@ -130,33 +162,64 @@ export default function QueueItem({
     <Animated.View
       style={[
         styles.row,
+        isCurrent && styles.rowCurrent,
         { height: rowHeight, zIndex: dragging ? 100 : 0 },
         animatedStyle,
       ]}
     >
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, styles.dragHighlight, liftOverlayStyle]}
+      />
       <ReanimatedSwipeable
         enabled={!dragging}
         overshootRight={false}
         rightThreshold={55}
         onSwipeableWillOpen={onRemove}
-        renderRightActions={() => <View style={styles.swipeSpace} />}
+        renderRightActions={() => (
+          <View style={styles.swipeSpace}>
+            <Ionicons name="trash-outline" size={20} color={colors.danger} />
+          </View>
+        )}
       >
-        <View style={[styles.content, { height: rowHeight }]}>
+        <View
+          style={[
+            styles.content,
+            dragging && styles.contentDragging,
+            { height: rowHeight },
+          ]}
+        >
           <TouchableOpacity
             style={styles.track}
             onPress={onPress}
             onLongPress={openMenu}
             accessibilityRole="button"
+            accessibilityState={{ selected: isCurrent }}
             accessibilityLabel={translate('playItemBy', { title: musicLabel(item.title, translate), artist: musicLabel(item.artist, translate) })}
           >
             <CoverImage source={item.coverArt} style={styles.cover} />
             <View style={styles.info}>
-              <Text numberOfLines={1} style={styles.title}>
-                {musicLabel(item.title, translate)}
-              </Text>
+              <View style={styles.titleRow}>
+                {isCurrent && (
+                  <Ionicons
+                    name="musical-notes"
+                    size={14}
+                    color={colors.accent}
+                    style={styles.currentIcon}
+                  />
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={[styles.title, isCurrent && styles.titleCurrent]}
+                >
+                  {musicLabel(item.title, translate)}
+                </Text>
+              </View>
               <Text numberOfLines={1} style={styles.artist}>
                 {musicLabel(item.artist, translate)}
-                {item.queueOrigin === 'manual' ? translate('addedByYou') : ''}
+                {item.queueOrigin === 'manual' ? (
+                  <Text style={styles.manualTag}>{translate('addedByYou')}</Text>
+                ) : null}
               </Text>
             </View>
           </TouchableOpacity>
@@ -171,8 +234,8 @@ export default function QueueItem({
               >
                 <Ionicons
                   name="reorder-three-outline"
-                  size={27}
-                  color="rgba(255,255,255,0.48)"
+                  size={26}
+                  color={colors.textSecondary}
                 />
               </TouchableOpacity>
             </Animated.View>
@@ -183,25 +246,74 @@ export default function QueueItem({
   );
 }
 
-const styles = StyleSheet.create({
-  row: { borderRadius: 12 },
-  content: { flexDirection: 'row', alignItems: 'center' },
-  track: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0 },
-  cover: {
-    width: 48,
-    height: 48,
-    borderRadius: 7,
-    marginRight: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  info: { flex: 1, minWidth: 0 },
-  title: { color: 'white', fontSize: 17, fontWeight: '500' },
-  artist: { color: 'rgba(255,255,255,0.6)', fontSize: 14, marginTop: 3 },
-  handle: {
-    width: 44,
-    height: 48,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
-  },
-  swipeSpace: { width: 72 },
-});
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    row: {
+      borderRadius: radii.md,
+      overflow: 'hidden',
+    },
+    rowCurrent: {
+      backgroundColor: colors.accentSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.accentGlow,
+    },
+    dragHighlight: {
+      backgroundColor: colors.glassBorder,
+      borderRadius: radii.md,
+    },
+    content: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: spacing.xs,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    contentDragging: {
+      borderBottomColor: 'transparent',
+    },
+    track: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0 },
+    cover: {
+      width: 48,
+      height: 48,
+      borderRadius: radii.artwork,
+      marginRight: spacing.sm,
+      backgroundColor: colors.hairline,
+    },
+    info: { flex: 1, minWidth: 0 },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    currentIcon: {
+      marginRight: spacing.xxs,
+    },
+    title: {
+      ...typography.body,
+      fontWeight: '500',
+      color: colors.textPrimary,
+      flexShrink: 1,
+    },
+    titleCurrent: {
+      color: colors.accent,
+      fontWeight: '600',
+    },
+    artist: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    manualTag: {
+      color: colors.accent,
+    },
+    handle: {
+      minWidth: 44,
+      height: 48,
+      justifyContent: 'center',
+      alignItems: 'flex-end',
+    },
+    swipeSpace: {
+      width: 72,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });

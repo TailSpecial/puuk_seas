@@ -1,5 +1,16 @@
 // Jest setup for React Native & Expo in Puuk iOS
 
+// Liquid Glass is unavailable in Jest: GlassSurface falls back to frosted/solid.
+jest.mock('expo-glass-effect', () => {
+  const { View } = require('react-native');
+  return {
+    GlassView: View,
+    GlassContainer: View,
+    isLiquidGlassAvailable: jest.fn(() => false),
+    isGlassEffectAPIAvailable: jest.fn(() => true),
+  };
+});
+
 // Ensure asset module ID 1 exists in AssetRegistry for mocked assets in tests
 try {
   const {

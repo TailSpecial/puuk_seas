@@ -1,12 +1,40 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
-import React from 'react';
-import { StyleSheet, ActivityIndicator } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   LinearTransition,
   FadeIn,
   FadeOut,
   Easing,
 } from 'react-native-reanimated';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
+
+function useReduceMotion() {
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let acceptInitial = true;
+    const subscription = AccessibilityInfo.addEventListener?.(
+      'reduceMotionChanged',
+      (value) => {
+        acceptInitial = false;
+        setReduceMotion(Boolean(value));
+      },
+    );
+    AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((value) => {
+        if (acceptInitial && value) setReduceMotion(true);
+      })
+      .catch(() => {});
+    return () => {
+      acceptInitial = false;
+      subscription?.remove?.();
+    };
+  }, []);
+
+  return reduceMotion;
+}
 
 export default function TrackLoadingBadge({
   isLoading = false,
@@ -14,6 +42,9 @@ export default function TrackLoadingBadge({
   networkStatus = 'good',
 }) {
   const translate = useTranslation();
+  const { colors, radii } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const reduceMotion = useReduceMotion();
   const isSlow = Boolean(isBufferingSlow || networkStatus === 'slow');
   // Background preloading and network quality do not mean the current track is loading.
   const isVisible = Boolean(isLoading || isBufferingSlow);
@@ -24,62 +55,86 @@ export default function TrackLoadingBadge({
 
   return (
     <Animated.View
-      layout={LinearTransition.duration(200).easing(Easing.bezier(0.25, 1, 0.5, 1))}
+      layout={
+        reduceMotion
+          ? undefined
+          : LinearTransition.duration(200).easing(Easing.bezier(0.25, 1, 0.5, 1))
+      }
       entering={FadeIn.duration(200)}
       exiting={FadeOut.duration(150)}
-      style={[
-        styles.badgeBase,
-        isSlow ? styles.badgeSlow : styles.badgeNormal,
-      ]}
       pointerEvents="none"
       accessibilityRole="progressbar"
-      accessibilityLabel={isSlow ? translate('bufferingSlow') : translate('loadingTrack')}
+      accessibilityLabel={
+        isSlow ? translate('bufferingSlow') : translate('loadingTrack')
+      }
     >
-      <ActivityIndicator
-        size="small"
-        color={isSlow ? '#ffd60a' : 'rgba(255, 255, 255, 0.85)'}
-        style={styles.spinner}
-      />
-      {isSlow && (
-        <Animated.Text
-          entering={FadeIn.duration(200)}
-          exiting={FadeOut.duration(150)}
-          style={styles.textSlow}
-          numberOfLines={1}
-        >{translate('slowConnection')}</Animated.Text>
-      )}
+      <GlassSurface
+        variant="control"
+        radius={radii.full}
+        tintColor={isSlow ? colors.warning : colors.scrim}
+        style={[
+          styles.badgeBase,
+          isSlow ? styles.badgeSlow : styles.badgeNormal,
+        ]}
+        testID="track-loading-badge-surface"
+      >
+        <ActivityIndicator
+          size="small"
+          color={isSlow ? colors.warning : colors.textPrimary}
+          style={styles.spinner}
+        />
+        {isSlow && (
+          <>
+            <Ionicons
+              name="warning-outline"
+              size={13}
+              color={colors.warning}
+              style={styles.warningIcon}
+            />
+            <Animated.Text
+              entering={FadeIn.duration(200)}
+              exiting={FadeOut.duration(150)}
+              style={styles.textSlow}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
+            >
+              {translate('slowConnection')}
+            </Animated.Text>
+          </>
+        )}
+      </GlassSurface>
     </Animated.View>
   );
 }
 
-const styles = StyleSheet.create({
-  badgeBase: {
-    height: 32,
-    borderRadius: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  badgeNormal: {
-    width: 32,
-    paddingHorizontal: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-  },
-  badgeSlow: {
-    paddingHorizontal: 10,
-    backgroundColor: 'rgba(255, 214, 10, 0.16)',
-    borderColor: 'rgba(255, 214, 10, 0.35)',
-  },
-  spinner: {
-    transform: [{ scale: 0.75 }],
-  },
-  textSlow: {
-    color: '#ffd60a',
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-    marginLeft: 5,
-  },
-});
+const createStyles = ({ colors, spacing, typography }) =>
+  StyleSheet.create({
+    badgeBase: {
+      height: 32,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    badgeNormal: {
+      width: 32,
+      paddingHorizontal: 0,
+    },
+    badgeSlow: {
+      paddingHorizontal: spacing.sm,
+    },
+    spinner: {
+      transform: [{ scale: 0.75 }],
+    },
+    warningIcon: {
+      marginLeft: spacing.xxs,
+    },
+    textSlow: {
+      ...typography.footnote,
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '600',
+      letterSpacing: -0.2,
+      color: colors.warning,
+      marginLeft: spacing.xxs,
+    },
+  });

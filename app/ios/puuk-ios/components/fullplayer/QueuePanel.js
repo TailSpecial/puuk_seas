@@ -25,6 +25,7 @@ import ArtistSelector from '../../shared/components/ArtistSelector';
 import PlayerHeader from './PlayerHeader';
 import playerStyles, { QUEUE_COVER_SIZE, PLAYER_HEADER_CONTENT_GAP } from './playerStyles';
 import { getTrackId } from '../../shared/domain/trackAdapter';
+import { GlassGroup, GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 import { queueKey } from '../../utils/queueIdentity';
 
 const DraggedCell = createContext(null);
@@ -42,6 +43,8 @@ function QueueCell({ index, style, children, ...props }) {
 }
 
 function ModeButton({ label, icon, active, onPress, badge, disabled }) {
+  const { colors, radii } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -49,18 +52,28 @@ function ModeButton({ label, icon, active, onPress, badge, disabled }) {
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: active, disabled }}
-      style={[
-        styles.mode,
-        active && styles.modeActive,
-        disabled && { opacity: 0.4 },
-      ]}
+      style={[styles.mode, disabled && styles.modeDisabled]}
     >
-      <Ionicons
-        name={icon}
-        size={22}
-        color={active ? '#242026' : 'rgba(255,255,255,0.9)'}
-      />
-      {badge && <Text style={styles.badge}>{badge}</Text>}
+      <GlassSurface
+        variant="control"
+        interactive={!disabled}
+        radius={radii.md}
+        tintColor={active ? undefined : colors.scrim}
+        style={styles.modeSurface}
+      >
+        {active && (
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, styles.modeActiveFill]}
+          />
+        )}
+        <Ionicons
+          name={icon}
+          size={22}
+          color={active ? colors.onAccent : colors.textPrimary}
+        />
+        {badge && <Text style={styles.badge}>{badge}</Text>}
+      </GlassSurface>
     </TouchableOpacity>
   );
 }
@@ -89,6 +102,8 @@ function QueuePanel({
   controls = {},
 }) {
   const translate = useTranslation();
+  const { colors, radii, spacing } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const canClearQueue = upNextQueue.length > 0 && Boolean(controls.clear);
   const { fontScale } = useWindowDimensions();
   const rowHeight = Math.max(70, 56 * fontScale + 14);
@@ -224,7 +239,7 @@ function QueuePanel({
                     <Ionicons
                       name={isLiked ? 'heart' : 'heart-outline'}
                       size={22}
-                      color={isLiked ? '#ff2d55' : 'white'}
+                      color={isLiked ? colors.accent : colors.textPrimary}
                     />
                   </TouchableOpacity>
                 )}
@@ -244,9 +259,17 @@ function QueuePanel({
                 <View style={styles.currentCover} />
               </TouchableOpacity>
               <View style={styles.currentInfo}>
-                <Text numberOfLines={1} style={styles.currentTitle}>
-                  {currentTrack?.title}
-                </Text>
+                <View style={styles.currentTitleRow}>
+                  <Ionicons
+                    name="musical-notes"
+                    size={14}
+                    color={colors.accent}
+                    style={styles.currentIcon}
+                  />
+                  <Text numberOfLines={1} style={styles.currentTitle}>
+                    {currentTrack?.title}
+                  </Text>
+                </View>
                 <ArtistSelector
                   entity={currentTrack}
                   identity={getTrackId(currentTrack)}
@@ -262,7 +285,7 @@ function QueuePanel({
             </View>
           </Animated.View>
         </GestureDetector>
-        <View style={styles.modes}>
+        <GlassGroup spacing={spacing.sm} style={styles.modes}>
           <ModeButton
             label={
               controls.shuffleEnabled
@@ -300,127 +323,159 @@ function QueuePanel({
             accessibilityLabel={translate('clearQueue')}
             accessibilityState={{ disabled: !canClearQueue }}
             style={[
-              styles.mode,
               styles.clearQueue,
-              !canClearQueue && { opacity: 0.4 },
+              !canClearQueue && styles.modeDisabled,
             ]}
           >
-            <Svg
-              width={22}
-              height={22}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="rgba(255,255,255,0.9)"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <GlassSurface
+              variant="control"
+              interactive={canClearQueue}
+              radius={radii.md}
+              tintColor={colors.scrim}
+              style={styles.modeSurface}
             >
-              <Path d="M3 5.5h16M3 10.5h9M3 15.5h5" />
-              <Path d="m14 20-3.1-3.1a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4L16.4 20H14Z" />
-              <Path d="m13.2 13.2 5 5M16.4 20H22" />
-            </Svg>
+              <Svg
+                width={22}
+                height={22}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke={colors.textPrimary}
+                strokeWidth={1.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <Path d="M3 5.5h16M3 10.5h9M3 15.5h5" />
+                <Path d="m14 20-3.1-3.1a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4L16.4 20H14Z" />
+                <Path d="m13.2 13.2 5 5M16.4 20H22" />
+              </Svg>
+            </GlassSurface>
           </TouchableOpacity>
-        </View>
+        </GlassGroup>
         <DraggedCell.Provider value={preview?.from}>
-          <MaskedView
-            style={styles.list}
-            maskElement={
-              <LinearGradient
-                colors={['black', 'black', 'transparent']}
-                locations={[0, 0.92, 1]}
-                style={StyleSheet.absoluteFill}
-              />
-            }
+          <GlassSurface
+            variant="panel"
+            radius={radii.lg}
+            tintColor={colors.scrim}
+            style={styles.listSurface}
+            testID="queue-list-surface"
           >
-            <FlatList
-              ref={list}
-              data={upNextQueue}
-              extraData={preview}
-              keyExtractor={queueKey}
-              CellRendererComponent={QueueCell}
-              scrollEnabled={!preview}
-              removeClippedSubviews={false}
-              onLayout={(event) => {
-                viewport.current = event.nativeEvent.layout.height;
-              }}
-              onScroll={(event) => {
-                scroll.current = event.nativeEvent.contentOffset.y;
-                if (drag.current)
-                  dragScroll.value = scroll.current - drag.current.scroll;
-              }}
-              scrollEventThrottle={16}
-              getItemLayout={(_data, index) => ({
-                length: rowHeight,
-                offset: index * rowHeight,
-                index,
-              })}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.listContent}
-              ListEmptyComponent={
-                <View style={styles.empty}>
-                  <Ionicons
-                    name={
-                      controls.autoplayEnabled ? 'infinite' : 'list-outline'
-                    }
-                    size={32}
-                    color="rgba(255,255,255,0.5)"
-                  />
-                  <Text style={styles.emptyTitle}>{translate('queueEmpty')}</Text>
-                  <Text style={styles.emptyText}>
-                    {controls.repeatMode !== 'off'
-                      ? translate('queueEmptyRepeat')
-                      : controls.autoplayEnabled
-                        ? translate('queueEmptyAutoplay')
-                        : translate('queueEmptyPlayNext')}
-                  </Text>
-                </View>
+            <MaskedView
+              style={styles.list}
+              maskElement={
+                <LinearGradient
+                  colors={['black', 'black', 'transparent']}
+                  locations={[0, 0.92, 1]}
+                  style={StyleSheet.absoluteFill}
+                />
               }
-              renderItem={({ item, index }) => {
-                const from = preview?.from;
-                const to = preview?.to;
-                const shift =
-                  preview && index !== from
-                    ? from < to && index > from && index <= to
-                      ? -rowHeight
-                      : from > to && index >= to && index < from
-                        ? rowHeight
-                        : 0
-                    : 0;
-                const move = (delta) => {
-                  const target = upNextQueue[index + delta];
-                  if (target) controls.move?.(queueKey(item), queueKey(target));
-                };
-                return (
-                  <QueueItem
-                    item={item}
-                    onArtistPress={onArtistPress}
-                    onAlbumPress={onAlbumPress}
-                    rowHeight={rowHeight}
-                    dragging={preview?.from === index}
-                    dragScroll={dragScroll}
-                    shift={shift}
-                    onPress={() =>
-                      playTrack(item, { source: 'queue', queueIndex: index })
-                    }
-                    onRemove={() => controls.remove?.(queueKey(item))}
-                    onMove={move}
-                    canMoveUp={index > 0}
-                    canMoveDown={index < upNextQueue.length - 1}
-                    onPlayNext={() =>
-                      controls.move?.(queueKey(item), queueKey(upNextQueue[0]))
-                    }
-                    onDragStart={startDrag}
-                    onDragUpdate={updateDrag}
-                    onDragEnd={endDrag}
-                  />
-                );
-              }}
-            />
-          </MaskedView>
+            >
+              <FlatList
+                ref={list}
+                data={upNextQueue}
+                extraData={preview}
+                keyExtractor={queueKey}
+                CellRendererComponent={QueueCell}
+                scrollEnabled={!preview}
+                removeClippedSubviews={false}
+                onLayout={(event) => {
+                  viewport.current = event.nativeEvent.layout.height;
+                }}
+                onScroll={(event) => {
+                  scroll.current = event.nativeEvent.contentOffset.y;
+                  if (drag.current)
+                    dragScroll.value = scroll.current - drag.current.scroll;
+                }}
+                scrollEventThrottle={16}
+                getItemLayout={(_data, index) => ({
+                  length: rowHeight,
+                  offset: index * rowHeight,
+                  index,
+                })}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.listContent}
+                ListEmptyComponent={
+                  <View style={styles.empty}>
+                    <Ionicons
+                      name={
+                        controls.autoplayEnabled ? 'infinite' : 'list-outline'
+                      }
+                      size={32}
+                      color={colors.textSecondary}
+                    />
+                    <Text style={styles.emptyTitle}>{translate('queueEmpty')}</Text>
+                    <Text style={styles.emptyText}>
+                      {controls.repeatMode !== 'off'
+                        ? translate('queueEmptyRepeat')
+                        : controls.autoplayEnabled
+                          ? translate('queueEmptyAutoplay')
+                          : translate('queueEmptyPlayNext')}
+                    </Text>
+                  </View>
+                }
+                renderItem={({ item, index }) => {
+                  const from = preview?.from;
+                  const to = preview?.to;
+                  const shift =
+                    preview && index !== from
+                      ? from < to && index > from && index <= to
+                        ? -rowHeight
+                        : from > to && index >= to && index < from
+                          ? rowHeight
+                          : 0
+                      : 0;
+                  const move = (delta) => {
+                    const target = upNextQueue[index + delta];
+                    if (target) controls.move?.(queueKey(item), queueKey(target));
+                  };
+                  return (
+                    <QueueItem
+                      item={item}
+                      onArtistPress={onArtistPress}
+                      onAlbumPress={onAlbumPress}
+                      rowHeight={rowHeight}
+                      dragging={preview?.from === index}
+                      dragScroll={dragScroll}
+                      shift={shift}
+                      onPress={() =>
+                        playTrack(item, { source: 'queue', queueIndex: index })
+                      }
+                      onRemove={() => controls.remove?.(queueKey(item))}
+                      onMove={move}
+                      canMoveUp={index > 0}
+                      canMoveDown={index < upNextQueue.length - 1}
+                      onPlayNext={() =>
+                        controls.move?.(queueKey(item), queueKey(upNextQueue[0]))
+                      }
+                      onDragStart={startDrag}
+                      onDragUpdate={updateDrag}
+                      onDragEnd={endDrag}
+                    />
+                  );
+                }}
+              />
+            </MaskedView>
+          </GlassSurface>
         </DraggedCell.Provider>
         {controls.undoMessage && (
-          <View style={styles.notice} accessibilityLiveRegion="polite">
-            <Text style={styles.noticeText}>{controls.undoMessage}</Text>
+          <GlassSurface
+            variant="panel"
+            radius={radii.md}
+            tintColor={colors.scrim}
+            style={styles.notice}
+            accessibilityLiveRegion="polite"
+            testID="queue-undo-notice"
+          >
+            <View style={styles.noticeContent}>
+              <Ionicons
+                name="checkmark-circle-outline"
+                size={18}
+                color={colors.success}
+                style={styles.noticeIcon}
+              />
+              <Text style={styles.noticeText} numberOfLines={1}>
+                {controls.undoMessage}
+              </Text>
+            </View>
             <TouchableOpacity
               onPress={controls.undo}
               style={styles.undo}
@@ -428,7 +483,7 @@ function QueuePanel({
             >
               <Text style={styles.undoText}>{translate('undo')}</Text>
             </TouchableOpacity>
-          </View>
+          </GlassSurface>
         )}
       </View>
     </Animated.View>
@@ -437,67 +492,129 @@ function QueuePanel({
 
 export default React.memo(QueuePanel);
 
-const styles = StyleSheet.create({
-  container: { flex: 1, paddingBottom: 4 },
-  headerOverlay: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2 },
-  nowPlaying: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14,
-    paddingRight: 140,
-    gap: 12,
-  },
-  currentCover: {
-    width: QUEUE_COVER_SIZE,
-    height: QUEUE_COVER_SIZE,
-  },
-  currentInfo: { flex: 1, minWidth: 0 },
-  currentTitle: { ...playerStyles.titleText, fontSize: 19 },
-  currentArtist: {
-    ...playerStyles.artistText,
-    fontSize: 15,
-  },
-  like: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modes: { flexDirection: 'row', gap: 12, marginBottom: 10 },
-  mode: {
-    flex: 1,
-    height: 44,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  modeActive: { backgroundColor: 'rgba(255,255,255,0.85)' },
-  clearQueue: { flex: 0, width: 44 },
-  badge: { fontSize: 12, fontWeight: '800', color: '#242026', marginLeft: 2 },
-  list: { flex: 1 },
-  listContent: { paddingBottom: 30, flexGrow: 1 },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-    gap: 8,
-  },
-  emptyTitle: { color: 'white', fontSize: 18, fontWeight: '600' },
-  emptyText: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  noticeText: { color: 'white', fontSize: 14 },
-  undo: { minHeight: 44, justifyContent: 'center' },
-  undoText: { color: 'white', fontSize: 15, fontWeight: '600' },
-});
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    container: { flex: 1, paddingBottom: spacing.xxs },
+    headerOverlay: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2 },
+    nowPlaying: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: spacing.sm,
+      paddingRight: 140,
+      gap: spacing.sm,
+    },
+    currentCover: {
+      width: QUEUE_COVER_SIZE,
+      height: QUEUE_COVER_SIZE,
+    },
+    currentInfo: { flex: 1, minWidth: 0 },
+    currentTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    currentIcon: {
+      marginRight: spacing.xxs,
+    },
+    currentTitle: {
+      ...playerStyles.titleText,
+      fontSize: 19,
+      lineHeight: 24,
+      color: colors.accent,
+      flexShrink: 1,
+      textShadowColor: colors.scrim,
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 4,
+    },
+    currentArtist: {
+      ...playerStyles.artistText,
+      fontSize: 15,
+      lineHeight: 20,
+      color: colors.textSecondary,
+    },
+    like: {
+      width: 32,
+      height: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    modes: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
+    mode: {
+      flex: 1,
+      height: 44,
+    },
+    clearQueue: {
+      width: 44,
+      height: 44,
+    },
+    modeSurface: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexDirection: 'row',
+    },
+    modeActiveFill: {
+      backgroundColor: colors.accent,
+      borderRadius: radii.md,
+    },
+    modeDisabled: { opacity: 0.4 },
+    badge: {
+      ...typography.caption,
+      fontWeight: '800',
+      color: colors.onAccent,
+      marginLeft: 2,
+    },
+    listSurface: {
+      flex: 1,
+      paddingHorizontal: spacing.xs,
+    },
+    list: { flex: 1 },
+    listContent: { paddingTop: spacing.xxs, paddingBottom: spacing.xl, flexGrow: 1 },
+    empty: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing.md,
+      gap: spacing.xs,
+    },
+    emptyTitle: { ...typography.headline, color: colors.textPrimary },
+    emptyText: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      textAlign: 'center',
+    },
+    notice: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: spacing.xs,
+      paddingLeft: spacing.md,
+      paddingRight: spacing.xs,
+      minHeight: 44,
+    },
+    noticeContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flex: 1,
+      marginRight: spacing.xs,
+    },
+    noticeIcon: {
+      marginRight: spacing.xs,
+    },
+    noticeText: {
+      ...typography.subhead,
+      color: colors.textPrimary,
+      flexShrink: 1,
+    },
+    undo: {
+      minHeight: 44,
+      minWidth: 44,
+      paddingHorizontal: spacing.sm,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    undoText: {
+      ...typography.callout,
+      fontWeight: '600',
+      color: colors.accent,
+    },
+  });

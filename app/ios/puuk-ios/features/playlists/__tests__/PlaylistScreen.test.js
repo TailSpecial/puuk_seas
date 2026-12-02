@@ -314,4 +314,42 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
       expect(menu.props.actions.map((action) => action.id)).toEqual(['edit_track']);
     }
   });
+
+  test('кнопки Слушать и Перемешать в шапке плейлиста запускают список треков', async () => {
+    const onPlayTrackList = jest.fn();
+    const readyTracks = [
+      { id: 'pl-a', title: 'Song A', artist: 'Artist A' },
+      { id: 'pl-b', title: 'Song B', artist: 'Artist B' },
+    ];
+
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <PlaylistScreen
+          route={{
+            params: {
+              playlistId: 'pl-actions',
+              playlistName: 'Action Playlist',
+              tracks: readyTracks,
+            },
+          }}
+          navigation={mockNavigation}
+          onPlayTrackList={onPlayTrackList}
+        />,
+      );
+    });
+
+    await act(async () => {
+      renderer.root.findByProps({ testID: 'playlist-play-button' }).props.onPress();
+    });
+    expect(onPlayTrackList.mock.calls[0][0].map((t) => t.id)).toEqual(['pl-a', 'pl-b']);
+    expect(onPlayTrackList.mock.calls[0][1]).toBe(0);
+
+    await act(async () => {
+      renderer.root.findByProps({ testID: 'playlist-shuffle-button' }).props.onPress();
+    });
+    expect(onPlayTrackList).toHaveBeenCalledTimes(2);
+    expect(onPlayTrackList.mock.calls[1][0].map((t) => t.id).sort()).toEqual(['pl-a', 'pl-b']);
+    expect(onPlayTrackList.mock.calls[1][1]).toBe(0);
+  });
 });

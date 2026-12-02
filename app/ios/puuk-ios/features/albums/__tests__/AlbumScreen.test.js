@@ -340,4 +340,45 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
       expect.anything(),
     );
   });
+
+  test('кнопки Слушать и Перемешать в шапке альбома запускают воспроизведение', async () => {
+    const onPlayTrackList = jest.fn();
+    authFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        album: { id: 'alb-actions', title: 'Action Album' },
+        tracks: [
+          { id: 't-1', title: 'First', artist: 'Artist' },
+          { id: 't-2', title: 'Second', artist: 'Artist' },
+        ],
+      }),
+    });
+
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <AlbumScreen
+          route={mockRoute}
+          navigation={mockNavigation}
+          onPlayTrackList={onPlayTrackList}
+        />,
+      );
+    });
+
+    const playBtn = renderer.root.findByProps({ testID: 'album-play-button' });
+    await act(async () => {
+      playBtn.props.onPress();
+    });
+    expect(onPlayTrackList.mock.calls[0][0].map((t) => t.id)).toEqual(['t-1', 't-2']);
+    expect(onPlayTrackList.mock.calls[0][1]).toBe(0);
+
+    const shuffleBtn = renderer.root.findByProps({ testID: 'album-shuffle-button' });
+    await act(async () => {
+      shuffleBtn.props.onPress();
+    });
+    expect(onPlayTrackList).toHaveBeenCalledTimes(2);
+    expect(onPlayTrackList.mock.calls[1][0].map((t) => t.id).sort()).toEqual(['t-1', 't-2']);
+    expect(onPlayTrackList.mock.calls[1][1]).toBe(0);
+  });
 });

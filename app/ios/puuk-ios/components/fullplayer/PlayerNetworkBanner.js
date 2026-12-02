@@ -2,7 +2,10 @@ import { useTranslation } from '../../shared/localization/useLanguage';
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 import { TRACK_STATUS } from '../../utils/preloadScheduler';
+
+const ACTION_HIT_SLOP = { top: 8, bottom: 8, left: 6, right: 6 };
 
 /**
  * Компактный ненавязчивый баннер сетевого статуса и ошибок подготовки треков.
@@ -19,25 +22,34 @@ export default function PlayerNetworkBanner({
   onSkip,
 }) {
   const translate = useTranslation();
+  const { colors, radii } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   // Подготовка после нажатия «Повторить».
   if (current?.status === 'recovering') {
     return (
-      <View
-        style={[styles.bannerContainer, styles.recoveringBanner]}
+      <GlassSurface
+        variant="control"
+        radius={radii.full}
+        tintColor={colors.warning}
+        style={styles.bannerContainer}
         accessible={true}
         accessibilityRole="alert"
         accessibilityLabel={translate('loadingTrack')}
+        testID="network-banner-recovering"
       >
         <View style={styles.contentRow}>
           <Ionicons
             name="sync-outline"
             size={16}
-            color="#ffd60a"
+            color={colors.warning}
             style={styles.icon}
           />
-          <Text style={styles.recoveringText} numberOfLines={1}>{translate('loadingTrackProgress')}</Text>
+          <Text style={styles.warningText} numberOfLines={1}>
+            {translate('loadingTrackProgress')}
+          </Text>
         </View>
-      </View>
+      </GlassSurface>
     );
   }
 
@@ -47,22 +59,28 @@ export default function PlayerNetworkBanner({
   // 2. Текущий поток завис (stall)
   if (current?.status === 'stalled') {
     return (
-      <View
-        style={[styles.bannerContainer, styles.warningBanner]}
+      <GlassSurface
+        variant="control"
+        radius={radii.full}
+        tintColor={colors.warning}
+        style={styles.bannerContainer}
         accessible={true}
         accessibilityRole="alert"
         accessibilityLabel={translate('bufferingStream')}
+        testID="network-banner-stalled"
       >
         <View style={styles.contentRow}>
           <Ionicons
             name="alert-circle-outline"
             size={16}
-            color="#ff9f0a"
+            color={colors.warning}
             style={styles.icon}
           />
-          <Text style={styles.warningText} numberOfLines={1}>{translate('buffering')}</Text>
+          <Text style={styles.warningText} numberOfLines={1}>
+            {translate('buffering')}
+          </Text>
         </View>
-      </View>
+      </GlassSurface>
     );
   }
 
@@ -85,52 +103,58 @@ export default function PlayerNetworkBanner({
     const retryHandler = onRetryCurrent || onRetry;
 
     return (
-      <View
-        style={[
-          styles.bannerContainer,
-          styles.errorBanner,
-          styles.currentErrorBanner,
-        ]}
+      <GlassSurface
+        variant="control"
+        radius={radii.lg}
+        tintColor={colors.danger}
+        style={[styles.bannerContainer, styles.currentErrorBanner]}
         accessible={true}
         accessibilityRole="alert"
         accessibilityLabel={message}
+        testID="network-banner-error"
       >
         <View style={styles.contentRow}>
           <Ionicons
             name="alert-circle-outline"
             size={16}
-            color="#ff453a"
+            color={colors.danger}
             style={styles.icon}
           />
           <Text style={styles.errorText}>{message}</Text>
         </View>
-        <View style={styles.actionsRow}>
-          {isRetryable && retryHandler && (
-            <TouchableOpacity
-              style={styles.actionButton}
-              onPress={retryHandler}
-              activeOpacity={0.7}
-              accessible={true}
-              accessibilityRole="button"
-              accessibilityLabel={translate('retry')}
-            >
-              <Text style={styles.actionText}>{translate('retry')}</Text>
-            </TouchableOpacity>
-          )}
-          {onSkip && (
-            <TouchableOpacity
-              style={[styles.actionButton, styles.skipButton]}
-              onPress={onSkip}
-              activeOpacity={0.7}
-              accessible={true}
-              accessibilityRole="button"
-              accessibilityLabel={translate('skip')}
-            >
-              <Text style={[styles.actionText, styles.skipText]}>{translate('skip')}</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
+        {(isRetryable && retryHandler) || onSkip ? (
+          <View style={[styles.actionsRow, styles.currentActionsRow]}>
+            {isRetryable && retryHandler && (
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={retryHandler}
+                activeOpacity={0.7}
+                hitSlop={ACTION_HIT_SLOP}
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={translate('retry')}
+              >
+                <Text style={styles.actionText}>{translate('retry')}</Text>
+              </TouchableOpacity>
+            )}
+            {onSkip && (
+              <TouchableOpacity
+                style={[styles.actionButton, styles.skipButton]}
+                onPress={onSkip}
+                activeOpacity={0.7}
+                hitSlop={ACTION_HIT_SLOP}
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel={translate('skip')}
+              >
+                <Text style={[styles.actionText, styles.skipText]}>
+                  {translate('skip')}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : null}
+      </GlassSurface>
     );
   }
 
@@ -146,17 +170,21 @@ export default function PlayerNetworkBanner({
     const message = translate('nextTrackLoadFailed');
 
     return (
-      <View
-        style={[styles.bannerContainer, styles.errorBanner]}
+      <GlassSurface
+        variant="control"
+        radius={radii.full}
+        tintColor={colors.danger}
+        style={styles.bannerContainer}
         accessible={true}
         accessibilityRole="alert"
         accessibilityLabel={message}
+        testID="network-banner-next-error"
       >
         <View style={styles.contentRow}>
           <Ionicons
             name="alert-circle-outline"
             size={16}
-            color="#ff453a"
+            color={colors.danger}
             style={styles.icon}
           />
           <Text style={styles.errorText} numberOfLines={1}>
@@ -169,6 +197,7 @@ export default function PlayerNetworkBanner({
               style={styles.actionButton}
               onPress={nextRetryHandler}
               activeOpacity={0.7}
+              hitSlop={ACTION_HIT_SLOP}
               accessible={true}
               accessibilityRole="button"
               accessibilityLabel={translate('retry')}
@@ -181,100 +210,91 @@ export default function PlayerNetworkBanner({
               style={[styles.actionButton, styles.skipButton]}
               onPress={onSkip}
               activeOpacity={0.7}
+              hitSlop={ACTION_HIT_SLOP}
               accessible={true}
               accessibilityRole="button"
               accessibilityLabel={translate('skip')}
             >
-              <Text style={[styles.actionText, styles.skipText]}>{translate('skip')}</Text>
+              <Text style={[styles.actionText, styles.skipText]}>
+                {translate('skip')}
+              </Text>
             </TouchableOpacity>
           )}
         </View>
-      </View>
+      </GlassSurface>
     );
   }
 
   return null;
 }
 
-const styles = StyleSheet.create({
-  bannerContainer: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    marginVertical: 6,
-    maxWidth: '92%',
-    backdropFilter: 'blur(20px)',
-  },
-  currentErrorBanner: {
-    flexDirection: 'column',
-    gap: 6,
-  },
-  contentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 1,
-  },
-  icon: {
-    marginRight: 7,
-  },
-  errorBanner: {
-    backgroundColor: 'rgba(255, 69, 58, 0.18)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 69, 58, 0.4)',
-  },
-  errorText: {
-    color: '#ff857d',
-    fontSize: 12,
-    fontWeight: '500',
-    flexShrink: 1,
-  },
-  recoveringBanner: {
-    backgroundColor: 'rgba(255, 159, 10, 0.18)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 159, 10, 0.4)',
-  },
-  recoveringText: {
-    color: '#ffd60a',
-    fontSize: 12,
-    fontWeight: '500',
-    flexShrink: 1,
-  },
-  warningBanner: {
-    backgroundColor: 'rgba(255, 159, 10, 0.18)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 159, 10, 0.4)',
-  },
-  warningText: {
-    color: '#ffd60a',
-    fontSize: 12,
-    fontWeight: '500',
-    flexShrink: 1,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginLeft: 10,
-  },
-  actionButton: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    borderRadius: 10,
-    marginLeft: 6,
-  },
-  actionText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  skipButton: {
-    backgroundColor: 'rgba(255, 69, 58, 0.25)',
-  },
-  skipText: {
-    color: '#ff9f97',
-  },
-});
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    bannerContainer: {
+      alignSelf: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      marginVertical: spacing.xxs,
+      maxWidth: '92%',
+    },
+    currentErrorBanner: {
+      flexDirection: 'column',
+      gap: spacing.xs,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+    },
+    contentRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexShrink: 1,
+    },
+    icon: {
+      marginRight: spacing.xs,
+    },
+    errorText: {
+      ...typography.footnote,
+      fontWeight: '600',
+      color: colors.textPrimary,
+      flexShrink: 1,
+    },
+    warningText: {
+      ...typography.footnote,
+      fontWeight: '600',
+      color: colors.warning,
+      flexShrink: 1,
+    },
+    actionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginLeft: spacing.sm,
+      gap: spacing.xs,
+    },
+    currentActionsRow: {
+      marginLeft: 0,
+    },
+    actionButton: {
+      minHeight: 32,
+      paddingHorizontal: spacing.sm,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: colors.surfacePressed,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.glassBorder,
+      borderRadius: radii.full,
+    },
+    actionText: {
+      ...typography.footnote,
+      fontWeight: '600',
+      color: colors.textPrimary,
+    },
+    skipButton: {
+      backgroundColor: colors.surface,
+      borderColor: colors.danger,
+    },
+    skipText: {
+      color: colors.danger,
+    },
+  });

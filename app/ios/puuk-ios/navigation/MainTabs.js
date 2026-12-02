@@ -1,24 +1,39 @@
 import { useTranslation } from '../shared/localization/useLanguage';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { View, StyleSheet, DeviceEventEmitter, Platform } from 'react-native';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useContext,
+  useMemo,
+} from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  DeviceEventEmitter,
+} from 'react-native';
 import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
 import {
   createBottomTabNavigator,
-  BottomTabBar,
+  BottomTabBarHeightCallbackContext,
 } from '@react-navigation/bottom-tabs';
-import {
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  useReducedMotion,
   withSpring,
   withTiming,
   runOnJS,
   Easing,
+  ReduceMotion,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
@@ -27,8 +42,252 @@ import HomeScreen from '../features/catalog/HomeScreen';
 import SearchScreen from '../features/search/SearchScreen';
 import LibraryScreen from '../features/library/LibraryScreen';
 import { getSettings, addSettingsListener } from '../shared/storage/settings';
+import { GlassSurface, useTheme, useThemedStyles } from '../shared/theme';
 
 const Tab = createBottomTabNavigator();
+const DOCK_HEIGHT = 58;
+const TAB_ICON_SIZE = 22;
+
+const useSafeReducedMotion =
+  typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
+
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    headerBase: {
+      zIndex: 10,
+    },
+    headerHome: {
+      backgroundColor: 'transparent',
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+    },
+    headerSolid: {
+      backgroundColor: colors.background,
+      position: 'relative',
+    },
+    dockOuter: {
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      paddingHorizontal: spacing.lg,
+    },
+    dockGestureTarget: {
+      width: '100%',
+    },
+    dockCapsule: {
+      width: '100%',
+      height: DOCK_HEIGHT,
+      padding: spacing.xxs,
+    },
+    tabsTrack: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      position: 'relative',
+    },
+    activePill: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.full,
+      backgroundColor: colors.accentSoft,
+    },
+    tabButton: {
+      flex: 1,
+      height: '100%',
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+      borderRadius: radii.full,
+    },
+    tabLabel: {
+      ...typography.caption,
+      textTransform: 'none',
+      letterSpacing: 0.1,
+      fontWeight: '500',
+    },
+    tabLabelActive: {
+      fontWeight: '600',
+    },
+  });
+
+export function FloatingTabBar({
+  state,
+  descriptors,
+  navigation,
+  tabBarSwipeGesture,
+  isPlayerVisible,
+  bottomPadding,
+}) {
+  const { colors, motion } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const reducedMotion = useSafeReducedMotion();
+  const onHeightChange = useContext(BottomTabBarHeightCallbackContext);
+
+  const tabCount = Math.max(1, state.routes.length);
+  const activeIndexShared = useSharedValue(state.index);
+  const trackWidthShared = useSharedValue(0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      activeIndexShared.value = state.index;
+      return;
+    }
+    activeIndexShared.value = withSpring(state.index, {
+      ...motion.spring,
+      reduceMotion: ReduceMotion?.System ?? 'system',
+    });
+  }, [state.index, reducedMotion, motion.spring, activeIndexShared]);
+
+  const handleOuterLayout = useCallback(
+    (event) => {
+      const measuredHeight = event?.nativeEvent?.layout?.height;
+      if (typeof measuredHeight === 'number' && measuredHeight > 0) {
+        onHeightChange?.(measuredHeight);
+      }
+    },
+    [onHeightChange],
+  );
+
+  const handleTrackLayout = useCallback(
+    (event) => {
+      const measuredWidth = event?.nativeEvent?.layout?.width;
+      if (typeof measuredWidth === 'number' && measuredWidth > 0) {
+        trackWidthShared.value = measuredWidth;
+      }
+    },
+    [trackWidthShared],
+  );
+
+  const pillAnimatedStyle = useAnimatedStyle(() => {
+    if (trackWidthShared.value <= 0) {
+      return {
+        width: `${100 / tabCount}%`,
+        left: `${(activeIndexShared.value * 100) / tabCount}%`,
+        transform: [{ translateX: 0 }],
+      };
+    }
+    const slotWidth = trackWidthShared.value / tabCount;
+    return {
+      width: slotWidth,
+      left: 0,
+      transform: [{ translateX: activeIndexShared.value * slotWidth }],
+    };
+  }, [tabCount]);
+
+  const dockSurface = (
+    <View collapsable={false} style={styles.dockGestureTarget}>
+      <GlassSurface
+        variant="chrome"
+        interactive
+        style={styles.dockCapsule}
+        testID="floating-dock-surface"
+      >
+        <View
+          accessibilityRole="tablist"
+          style={styles.tabsTrack}
+          onLayout={handleTrackLayout}
+        >
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.activePill, pillAnimatedStyle]}
+            testID="floating-dock-active-pill"
+          />
+          {state.routes.map((route, index) => {
+            const focused = index === state.index;
+            const { options = {} } = descriptors[route.key] || {};
+            const label =
+              typeof options.tabBarLabel === 'string'
+                ? options.tabBarLabel
+                : typeof options.title === 'string'
+                  ? options.title
+                  : route.name;
+            const tintColor = focused ? colors.accent : colors.textSecondary;
+
+            const onPress = () => {
+              const event = navigation.emit({
+                type: 'tabPress',
+                target: route.key,
+                canPreventDefault: true,
+              });
+
+              if (!focused && !event?.defaultPrevented) {
+                navigation.navigate(route.name, route.params);
+              }
+            };
+
+            const onLongPress = () => {
+              navigation.emit({
+                type: 'tabLongPress',
+                target: route.key,
+              });
+            };
+
+            return (
+              <TouchableOpacity
+                key={route.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: focused }}
+                accessibilityLabel={options.tabBarAccessibilityLabel ?? label}
+                testID={
+                  options.tabBarButtonTestID ||
+                  `tab-button-${route.name.toLowerCase()}`
+                }
+                onPress={onPress}
+                onLongPress={onLongPress}
+                activeOpacity={0.75}
+                style={styles.tabButton}
+              >
+                {options.tabBarIcon?.({
+                  focused,
+                  color: tintColor,
+                  size: TAB_ICON_SIZE,
+                })}
+                <Text
+                  style={[
+                    styles.tabLabel,
+                    focused && styles.tabLabelActive,
+                    { color: tintColor },
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </GlassSurface>
+    </View>
+  );
+
+  return (
+    <View
+      style={[styles.dockOuter, { paddingBottom: bottomPadding }]}
+      pointerEvents={isPlayerVisible ? 'none' : 'box-none'}
+      onLayout={handleOuterLayout}
+      testID="floating-tab-bar"
+    >
+      {tabBarSwipeGesture ? (
+        <GestureDetector gesture={tabBarSwipeGesture}>
+          {dockSurface}
+        </GestureDetector>
+      ) : (
+        dockSurface
+      )}
+    </View>
+  );
+}
 
 const MainTabsScreen = React.memo(function MainTabsScreen({
   tracks,
@@ -55,18 +314,16 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   onRetry,
 }) {
   const translate = useTranslation();
+  const { colors, spacing, motion } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const isFocused = useIsFocused();
   const [activeTab, setActiveTab] = useState('Home');
-  const [accentColor, setAccentColor] = useState(
-    () => getSettings().accentColor || '#FFDAB9',
-  );
   const [hapticsEnabled, setHapticsEnabled] = useState(
     () => getSettings().hapticsEnabled ?? true,
   );
 
   useEffect(() => {
     const unsub = addSettingsListener((s) => {
-      if (s.accentColor) setAccentColor(s.accentColor);
       if (typeof s.hapticsEnabled === 'boolean')
         setHapticsEnabled(s.hapticsEnabled);
     });
@@ -86,11 +343,17 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
     [activeTab, hapticsEnabled],
   );
 
+  const handleCreatePlaylist = useCallback(() => {
+    DeviceEventEmitter.emit('PUUK_CREATE_PLAYLIST');
+  }, []);
+
   const renderHome = useCallback(
     (tabProps) => (
       <HomeScreen
         {...tabProps}
-        isVisible={isFocused && !isModalOpen && !isPlayerVisible && activeTab === 'Home'}
+        isVisible={
+          isFocused && !isModalOpen && !isPlayerVisible && activeTab === 'Home'
+        }
         tracks={tracks}
         isPlaying={isPlaying}
         currentTrack={currentTrack}
@@ -100,7 +363,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         onPressEllipsis={setTrackToManage}
         currentUser={currentUser}
         onOpenAuthModal={onOpenAuthModal}
-        accentColor={accentColor}
+        accentColor={colors.accent}
         onLoadMoreTracks={onLoadMoreTracks}
         hasMoreTracks={hasMoreTracks}
         isLoadingMoreTracks={isLoadingMoreTracks}
@@ -121,7 +384,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       setTrackToManage,
       currentUser,
       onOpenAuthModal,
-      accentColor,
+      colors.accent,
       onLoadMoreTracks,
       hasMoreTracks,
       isLoadingMoreTracks,
@@ -177,8 +440,13 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   );
 
   const insets = useSafeAreaInsets();
+  const dockBottomPadding = currentTrack
+    ? spacing.sm
+    : Math.max(insets?.bottom || 0, spacing.md);
+  const dockTotalHeight = DOCK_HEIGHT + dockBottomPadding;
 
   const tabBarSwipeGesture = useMemo(() => {
+    const expandSpring = motion.spring;
     return Gesture.Pan()
       .activeOffsetY([-8, 8])
       .onUpdate((event) => {
@@ -203,11 +471,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         if (event.translationY < -35 || event.velocityY < -200) {
           if (dismissDragY) dismissDragY.value = 0;
           if (expandProgress) {
-            expandProgress.value = withSpring(1, {
-              damping: 28,
-              stiffness: 220,
-              mass: 0.8,
-            });
+            expandProgress.value = withSpring(1, expandSpring);
           }
           if (onExpand) {
             runOnJS(onExpand)();
@@ -255,88 +519,57 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
     dismissProgress,
     dismissDragY,
     onDismiss,
+    motion.spring,
   ]);
 
+  const renderTabBar = useCallback(
+    (tabBarProps) => (
+      <FloatingTabBar
+        {...tabBarProps}
+        tabBarSwipeGesture={tabBarSwipeGesture}
+        isPlayerVisible={isPlayerVisible}
+        bottomPadding={dockBottomPadding}
+      />
+    ),
+    [tabBarSwipeGesture, isPlayerVisible, dockBottomPadding],
+  );
+
   return (
-    <View style={{ flex: 1, backgroundColor: '#000' }}>
+    <View style={styles.container}>
       <SafeAreaView
         edges={['top']}
-        style={{
-          backgroundColor: activeTab === 'Home' ? 'transparent' : '#000',
-          position: activeTab === 'Home' ? 'absolute' : 'relative',
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 10,
-        }}
+        style={[
+          styles.headerBase,
+          activeTab === 'Home' ? styles.headerHome : styles.headerSolid,
+        ]}
         pointerEvents={activeTab === 'Home' ? 'box-none' : 'auto'}
       >
         <AppHeader
           activeTab={activeTab}
           currentUser={currentUser}
           onOpenAuthModal={onOpenAuthModal}
-          onAddPlaylist={() => DeviceEventEmitter.emit('PUUK_CREATE_PLAYLIST')}
+          onAddPlaylist={handleCreatePlaylist}
           syncStatus={syncStatus}
           onRetry={onRetry}
         />
       </SafeAreaView>
       <Tab.Navigator
-        tabBar={(props) => (
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 0,
-              left: 0,
-              right: 0,
-            }}
-            pointerEvents={isPlayerVisible ? 'none' : 'auto'}
-          >
-            <GestureDetector gesture={tabBarSwipeGesture}>
-              <View>
-                <BottomTabBar {...props} />
-              </View>
-            </GestureDetector>
-          </View>
-        )}
+        tabBar={renderTabBar}
         screenOptions={{
           lazy: false,
           detachInactiveScreens: false,
           headerShown: false,
-          safeAreaInsets: { bottom: currentTrack ? 6 : insets?.bottom || 16 },
+          safeAreaInsets: {
+            bottom: currentTrack ? spacing.xs : insets?.bottom || spacing.md,
+          },
           tabBarStyle: {
-            borderTopColor: 'rgba(255, 255, 255, 0.15)',
-            borderTopWidth: StyleSheet.hairlineWidth,
+            height: dockTotalHeight,
             backgroundColor: 'transparent',
+            borderTopWidth: 0,
             elevation: 0,
           },
-          tabBarBackground: () => (
-            <View style={StyleSheet.absoluteFill}>
-              <BlurView
-                tint={
-                  Platform.OS === 'ios' ? 'systemChromeMaterialDark' : 'dark'
-                }
-                intensity={95}
-                style={StyleSheet.absoluteFill}
-              />
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  { backgroundColor: 'rgba(0, 0, 0, 0.35)' },
-                ]}
-              />
-            </View>
-          ),
-          tabBarActiveTintColor: accentColor,
-          tabBarInactiveTintColor: '#8E8E93',
-          tabBarLabelStyle: {
-            fontSize: 10,
-            fontWeight: '500',
-            letterSpacing: 0.12,
-            marginBottom: Platform.OS === 'ios' ? 0 : 3,
-          },
-          tabBarIconStyle: {
-            marginTop: 4,
-          },
+          tabBarActiveTintColor: colors.accent,
+          tabBarInactiveTintColor: colors.textSecondary,
         }}
       >
         <Tab.Screen
@@ -347,16 +580,16 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
           }}
           options={{
             tabBarLabel: translate('home'),
-            tabBarIcon: ({ focused, color }) => (
+            tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
               <SymbolView
                 name={focused ? 'house.fill' : 'house'}
-                size={24}
+                size={size}
                 tintColor={color}
                 fallback={
                   <Ionicons
                     name={focused ? 'home' : 'home-outline'}
                     color={color}
-                    size={24}
+                    size={size}
                   />
                 }
               />
@@ -373,17 +606,17 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
           }}
           options={{
             tabBarLabel: translate('search'),
-            tabBarIcon: ({ focused, color }) => (
+            tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
               <SymbolView
                 name="magnifyingglass"
-                size={24}
+                size={size}
                 weight={focused ? 'semibold' : 'regular'}
                 tintColor={color}
                 fallback={
                   <Ionicons
                     name={focused ? 'search' : 'search-outline'}
                     color={color}
-                    size={24}
+                    size={size}
                   />
                 }
               />
@@ -400,16 +633,16 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
           }}
           options={{
             tabBarLabel: translate('library'),
-            tabBarIcon: ({ focused, color }) => (
+            tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
               <SymbolView
                 name={focused ? 'square.stack.fill' : 'square.stack'}
-                size={24}
+                size={size}
                 tintColor={color}
                 fallback={
                   <Ionicons
                     name={focused ? 'albums' : 'albums-outline'}
                     color={color}
-                    size={24}
+                    size={size}
                   />
                 }
               />

@@ -11,13 +11,58 @@ import {
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { areTrackIdsEqual } from '../../shared/domain/trackAdapter';
+import { useTheme, useThemedStyles } from '../../shared/theme';
 import CatalogTrackRow from './CatalogTrackRow';
 import YourMixCard from './YourMixCard';
 import GenreMixesSection from './GenreMixesSection';
 import RecentlyListenedSection from './RecentlyListenedSection';
 import { useRecentlyListened } from './useRecentlyListened';
 
-const SectionHeader = ({ title }) => (
+const createStyles = ({ colors, spacing, typography }) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    headerScrim: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      zIndex: 5,
+    },
+    scrollContent: {
+      paddingTop: 0,
+      paddingBottom: 70,
+    },
+    scrollContentWithPlayer: {
+      paddingTop: 0,
+      paddingBottom: 100,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      paddingHorizontal: spacing.gutter,
+      marginTop: spacing.xs,
+      marginBottom: spacing.sm,
+    },
+    sectionTitle: {
+      ...typography.title2,
+      color: colors.textPrimary,
+    },
+    loadingMoreContainer: {
+      paddingVertical: spacing.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    bottomSpacer: {
+      height: 120,
+    },
+  });
+
+const SectionHeader = ({ title, styles }) => (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
   </View>
@@ -37,11 +82,12 @@ export default function HomeScreen({
   isLoadingMoreTracks,
   currentUser,
   navigation,
-  accentColor,
   genreMixes,
   isVisible = true,
 }) {
   const translate = useTranslation();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const flatListRef = useRef(null);
   const insets = React.useContext(SafeAreaInsetsContext);
   const topInset = insets?.top || (Platform.OS === 'ios' ? 44 : 0);
@@ -79,9 +125,11 @@ export default function HomeScreen({
         onPress={onPlayTrack}
         animationIndex={index}
         onPressEllipsis={onAddToPlaylist || onPressEllipsis}
+        isCurrent={areTrackIdsEqual(item, currentTrack)}
+        isPlaying={Boolean(isPlaying)}
       />
     ),
-    [onPlayTrack, onAddToPlaylist, onPressEllipsis],
+    [onPlayTrack, onAddToPlaylist, onPressEllipsis, currentTrack, isPlaying],
   );
 
   const keyExtractor = useCallback(
@@ -104,11 +152,10 @@ export default function HomeScreen({
         currentUser={currentUser}
         navigation={navigation}
         onPlayTrackList={onPlayTrackList}
-        accentColor={accentColor}
         sections={genreMixes}
       />
     ),
-    [currentUser, navigation, onPlayTrackList, accentColor, genreMixes],
+    [currentUser, navigation, onPlayTrackList, genreMixes],
   );
 
   const ListHeader = useMemo(
@@ -124,7 +171,7 @@ export default function HomeScreen({
           onPlayTrack={onPlayTrack}
           onPressEllipsis={handleEllipsisTrack}
         />
-        {hasTracks && <SectionHeader title={translate('tracks')} />}
+        {hasTracks && <SectionHeader title={translate('tracks')} styles={styles} />}
       </>
     ),
     [
@@ -137,6 +184,8 @@ export default function HomeScreen({
       onPlayTrack,
       handleEllipsisTrack,
       hasTracks,
+      translate,
+      styles,
     ],
   );
 
@@ -145,13 +194,13 @@ export default function HomeScreen({
       <>
         {isLoadingMoreTracks && (
           <View style={styles.loadingMoreContainer}>
-            <ActivityIndicator size="small" color="#FFDAB9" />
+            <ActivityIndicator size="small" color={colors.accent} />
           </View>
         )}
-        <View style={{ height: 120 }} />
+        <View style={styles.bottomSpacer} />
       </>
     ),
-    [isLoadingMoreTracks],
+    [isLoadingMoreTracks, colors.accent, styles],
   );
 
   return (
@@ -194,46 +243,3 @@ export default function HomeScreen({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000000',
-  },
-  headerScrim: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 5,
-  },
-  scrollContent: {
-    paddingTop: 0,
-    paddingBottom: 70,
-  },
-  scrollContentWithPlayer: {
-    paddingTop: 0,
-    paddingBottom: 100,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    paddingHorizontal: 20,
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#ffffff',
-    letterSpacing: -0.3,
-  },
-  libraryList: {
-    paddingHorizontal: 20,
-  },
-  loadingMoreContainer: {
-    paddingVertical: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});

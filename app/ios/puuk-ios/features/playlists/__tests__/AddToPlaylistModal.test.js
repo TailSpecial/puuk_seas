@@ -1,8 +1,22 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Alert, TouchableOpacity } from 'react-native';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Alert,
+  Animated,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
 import AddToPlaylistModal from '../AddToPlaylistModal';
 import { authFetch } from '../../../shared/api/api';
+import {
+  DEFAULT_ACCENT,
+  GlassSurface,
+  palette,
+  radii,
+  typography,
+} from '../../../shared/theme';
 
 jest.mock('../../../shared/api/api', () => ({
   authFetch: jest.fn(),
@@ -193,5 +207,103 @@ describe('AddToPlaylistModal - Stage 8 Slice 5 payload & validation', () => {
     );
     expect(Alert.alert).toHaveBeenCalledWith('Error', 'Invalid track.');
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('renders GlassSurface sheet with grabber, 44pt+ items, theme tokens, and fade-only Reduce Motion', async () => {
+    let resolvePlaylists;
+    authFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolvePlaylists = resolve;
+      }),
+    );
+    const springSpy = jest.spyOn(Animated, 'spring');
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+
+    const onClose = jest.fn();
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <AddToPlaylistModal
+          visible={true}
+          track={{ id: 1, title: 'Song' }}
+          onClose={onClose}
+        />,
+      );
+    });
+
+    const sheet = renderer.root.findByProps({ testID: 'add-to-playlist-sheet' });
+    expect(sheet.type).toBe(GlassSurface);
+    expect(sheet.props.variant).toBe('panel');
+    expect(sheet.props.radius).toBe(radii.xl);
+    expect(renderer.root.findByProps({ testID: 'sheet-grabber' })).toBeTruthy();
+
+    const spinner = renderer.root.findByType(ActivityIndicator);
+    expect(spinner.props.color).toBe(DEFAULT_ACCENT);
+
+    const closeBtn = renderer.root
+      .findAllByType(TouchableOpacity)
+      .find((node) => node.props.accessibilityLabel === 'Close');
+    expect(closeBtn).toBeTruthy();
+    expect(StyleSheet.flatten(closeBtn.props.style)).toMatchObject({
+      minWidth: 44,
+      minHeight: 44,
+    });
+
+    await act(async () => {
+      resolvePlaylists({
+        ok: true,
+        status: 200,
+        json: async () => samplePlaylists,
+      });
+    });
+
+    const playlistLabel = renderer.root.findByProps({
+      children: 'Driving Vibes',
+    });
+    expect(StyleSheet.flatten(playlistLabel.props.style)).toMatchObject({
+      fontSize: typography.body.fontSize,
+      color: palette.textPrimary,
+    });
+
+    let row = playlistLabel.parent;
+    while (row && row.type !== TouchableOpacity) {
+      row = row.parent;
+    }
+    expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    expect(StyleSheet.flatten(row.props.style).borderBottomColor).toBe(
+      palette.hairline,
+    );
+
+    springSpy.mockClear();
+    await act(async () => {
+      renderer.update(
+        <AddToPlaylistModal
+          visible={false}
+          track={{ id: 1, title: 'Song' }}
+          onClose={onClose}
+        />,
+      );
+    });
+    authFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => samplePlaylists,
+    });
+    await act(async () => {
+      renderer.update(
+        <AddToPlaylistModal
+          visible={true}
+          track={{ id: 1, title: 'Song' }}
+          onClose={onClose}
+        />,
+      );
+    });
+    expect(springSpy).not.toHaveBeenCalled();
+
+    springSpy.mockRestore();
+    AccessibilityInfo.isReduceMotionEnabled.mockRestore();
+    await act(async () => renderer.unmount());
   });
 });

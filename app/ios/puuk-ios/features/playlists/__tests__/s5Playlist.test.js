@@ -106,7 +106,7 @@ test('favorites check only listed track IDs and use the same result for the coun
     expect(button('Pending downloaded').props.disabled).toBe(true);
     const rowCovers = CoverImage.mock.calls
       .map(([props]) => props)
-      .filter(({ style }) => style.width === 40)
+      .filter(({ style }) => style.width === 48)
       .map(({ source }) => source);
     expect(rowCovers.sort()).toEqual(['pending-cover', 'ready-cover']);
   } finally {

@@ -1,16 +1,23 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { getSettings, addSettingsListener } from '../storage/settings';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
   interpolate,
   Easing,
+  useReducedMotion,
+  ReduceMotion,
 } from 'react-native-reanimated';
+import { GlassGroup, GlassSurface, useTheme, useThemedStyles } from '../theme';
 import { useTranslation } from '../localization/useLanguage';
 import SyncHeaderIndicator from './SyncHeaderIndicator';
+
+const useSafeReducedMotion =
+  typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
+
+const CONTROL_SIZE = 44;
 
 const TABS = [
   { key: 'Home', index: 0, title: 'puuk' },
@@ -26,7 +33,49 @@ const TAB_INDEX_MAP = {
 
 const SLIDE_DISTANCE = 36;
 
-function TabTitleItem({ title, index, activeIndex }) {
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    headerContainer: {
+      minHeight: 64,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.xs,
+      gap: spacing.sm,
+      backgroundColor: 'transparent',
+    },
+    titleArea: {
+      flex: 1,
+      minHeight: 48,
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    headerTitle: {
+      ...typography.largeTitle,
+      color: colors.textPrimary,
+    },
+    rightContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    controlButton: {
+      width: CONTROL_SIZE,
+      height: CONTROL_SIZE,
+      borderRadius: radii.full,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    controlGlass: {
+      width: CONTROL_SIZE,
+      height: CONTROL_SIZE,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+  });
+
+function TabTitleItem({ title, index, activeIndex, styles }) {
   const animatedStyle = useAnimatedStyle(() => {
     const diff = activeIndex.value - index;
     const translateX = -diff * SLIDE_DISTANCE;
@@ -43,7 +92,13 @@ function TabTitleItem({ title, index, activeIndex }) {
 
   return (
     <Animated.View style={animatedStyle} pointerEvents="none">
-      <Text style={styles.headerTitle} numberOfLines={1}>
+      <Text
+        style={styles.headerTitle}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        maxFontSizeMultiplier={1.3}
+      >
         {title}
       </Text>
     </Animated.View>
@@ -61,26 +116,24 @@ export default function AppHeader({
   onRetry,
 }) {
   const translate = useTranslation();
-  const [accentColor, setAccentColor] = useState(
-    () => getSettings().accentColor || '#FFDAB9',
-  );
-
-  useEffect(() => {
-    const unsub = addSettingsListener((s) => {
-      if (s.accentColor) setAccentColor(s.accentColor);
-    });
-    return unsub;
-  }, []);
+  const { colors, spacing } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const reducedMotion = useSafeReducedMotion();
 
   const targetIndex = TAB_INDEX_MAP[activeTab] ?? 0;
   const activeIndex = useSharedValue(targetIndex);
 
   useEffect(() => {
+    if (reducedMotion) {
+      activeIndex.value = targetIndex;
+      return;
+    }
     activeIndex.value = withTiming(targetIndex, {
       duration: 190,
       easing: Easing.out(Easing.cubic),
+      reduceMotion: ReduceMotion?.System ?? 'system',
     });
-  }, [targetIndex]);
+  }, [targetIndex, reducedMotion, activeIndex]);
 
   // Плавное появление кнопки создания плейлиста только на вкладке Медиатека (индекс 2)
   const isLibraryTab = activeTab === 'Library';
@@ -99,7 +152,13 @@ export default function AppHeader({
     <View style={styles.headerContainer}>
       <View style={styles.titleArea}>
         {title ? (
-          <Text style={styles.headerTitle} numberOfLines={1}>
+          <Text
+            style={styles.headerTitle}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+            maxFontSizeMultiplier={1.3}
+          >
             {title}
           </Text>
         ) : (
@@ -113,108 +172,73 @@ export default function AppHeader({
               }
               index={tab.index}
               activeIndex={activeIndex}
+              styles={styles}
             />
           ))
         )}
       </View>
 
-      <View style={styles.rightContainer}>
+      <GlassGroup spacing={spacing.xs} style={styles.rightContainer}>
         {onAddPlaylist && (
           <Animated.View
             style={addBtnAnimatedStyle}
             pointerEvents={isLibraryTab ? 'auto' : 'none'}
           >
             <TouchableOpacity
-              style={styles.actionButton}
+              style={styles.controlButton}
               onPress={onAddPlaylist}
               accessibilityRole="button"
               accessibilityLabel={translate('newPlaylist')}
               accessible={isLibraryTab}
               activeOpacity={0.7}
-              hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             >
-              <Ionicons name="add" size={24} color="#fff" />
+              <GlassSurface
+                variant="control"
+                interactive
+                style={styles.controlGlass}
+              >
+                <Ionicons name="add" size={24} color={colors.textPrimary} />
+              </GlassSurface>
             </TouchableOpacity>
           </Animated.View>
         )}
 
         {rightActions}
 
-        <SyncHeaderIndicator
-          accentColor={accentColor}
-          syncStatus={syncStatus}
-          onRetry={onRetry}
-        />
+        <SyncHeaderIndicator syncStatus={syncStatus} onRetry={onRetry} />
 
         {onOpenAuthModal && (
           <TouchableOpacity
-            style={styles.profileButton}
+            style={styles.controlButton}
             onPress={onOpenAuthModal}
             activeOpacity={0.7}
-            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             accessibilityRole="button"
             accessibilityLabel={translate('profile')}
           >
-            <Ionicons
-              name={
-                currentUser?.is_authenticated
-                  ? 'person-circle'
-                  : 'person-circle-outline'
-              }
-              size={26}
-              color={currentUser?.is_authenticated ? accentColor : '#8E8E93'}
-            />
+            <GlassSurface
+              variant="control"
+              interactive
+              style={styles.controlGlass}
+            >
+              <Ionicons
+                name={
+                  currentUser?.is_authenticated
+                    ? 'person-circle'
+                    : 'person-circle-outline'
+                }
+                size={26}
+                color={
+                  currentUser?.is_authenticated
+                    ? colors.accent
+                    : colors.textSecondary
+                }
+              />
+            </GlassSurface>
           </TouchableOpacity>
         )}
-      </View>
+      </GlassGroup>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  headerContainer: {
-    height: 64,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    backgroundColor: 'transparent',
-  },
-  titleArea: {
-    flex: 1,
-    height: 44,
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  headerTitle: {
-    fontSize: 34,
-    fontWeight: 'bold',
-    color: '#ffffff',
-    letterSpacing: -0.5,
-  },
-  rightContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  actionButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#161722',
-    borderWidth: 1,
-    borderColor: '#242636',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  profileButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#161722',
-    borderWidth: 1,
-    borderColor: '#242636',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-});

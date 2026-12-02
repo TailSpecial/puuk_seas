@@ -4,6 +4,7 @@ import { TextInput, TouchableOpacity, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import SearchScreen from '../SearchScreen';
 import { authFetch } from '../../../shared/api/api';
+import { DEFAULT_ACCENT } from '../../../shared/theme';
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
@@ -208,7 +209,7 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
       children: 'Playing Search Song',
     });
     expect(titleInvalid.props.style).not.toContainEqual(
-      expect.objectContaining({ color: '#FFDAB9' }),
+      expect.objectContaining({ color: DEFAULT_ACCENT }),
     );
 
     // 2. С валидным currentTrack в форме track_id, совпадающим с canonical id
@@ -240,7 +241,7 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
       children: 'Playing Search Song',
     });
     expect(titlePlaying.props.style).toContainEqual(
-      expect.objectContaining({ color: '#FFDAB9' }),
+      expect.objectContaining({ color: DEFAULT_ACCENT }),
     );
 
     // Неиграющий трек не подсвечен
@@ -248,7 +249,7 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
       children: 'Other Search Song',
     });
     expect(titleOther.props.style).not.toContainEqual(
-      expect.objectContaining({ color: '#FFDAB9' }),
+      expect.objectContaining({ color: DEFAULT_ACCENT }),
     );
   });
 
@@ -576,5 +577,46 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
     // Clear button
     const clearBtn = renderer.root.findByProps({ accessibilityLabel: 'Clear search' });
     expect(clearBtn.props.accessibilityRole).toBe('button');
+  });
+
+  test('фильтры результатов поиска переключают видимые разделы и отмечают выбранный чип галочкой', async () => {
+    authFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        artists: [{ id: 'art_1', artist_id: 'art_1', name: 'Filter Artist', track_count: 4 }],
+        albums: [{ id: 'alb_1', title: 'Filter Album', artist: 'Filter Artist' }],
+        tracks: [{ id: 'trk_1', title: 'Filter Track', artist: 'Filter Artist' }],
+      }),
+    });
+
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<SearchScreen navigation={mockNavigation} />);
+    });
+
+    const input = renderer.root.findByType(TextInput);
+    await act(async () => {
+      input.props.onChangeText('filter');
+      jest.advanceTimersByTime(400);
+    });
+
+    const allChip = renderer.root.findByProps({ testID: 'search-filter-all' });
+    expect(allChip.props.accessibilityState).toEqual({ selected: true });
+    expect(
+      allChip.findAll((n) => n.type === Ionicons && n.props.name === 'checkmark'),
+    ).toHaveLength(1);
+
+    const tracksChip = renderer.root.findByProps({ testID: 'search-filter-tracks' });
+    await act(async () => {
+      tracksChip.props.onPress();
+    });
+
+    expect(
+      renderer.root.findByProps({ testID: 'search-filter-tracks' }).props.accessibilityState,
+    ).toEqual({ selected: true });
+    expect(renderer.root.findAllByProps({ children: 'Filter Track' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findAllByProps({ testID: 'artist-card-art_1' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'album-card-alb_1' })).toHaveLength(0);
   });
 });

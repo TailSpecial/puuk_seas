@@ -1,22 +1,46 @@
 import { useTranslation } from '../localization/useLanguage';
 import React, { useState } from 'react';
 import {
-  View,
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { GlassSurface, useTheme, useThemedStyles } from '../theme';
 import { useSyncStatus, syncStateManager } from '../sync/syncState';
 import SyncStatusModal from './SyncStatusModal';
 
+const CONTROL_SIZE = 44;
+
+const createStyles = ({ colors, radii }) =>
+  StyleSheet.create({
+    container: {
+      width: CONTROL_SIZE,
+      height: CONTROL_SIZE,
+      borderRadius: radii.full,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    controlGlass: {
+      width: CONTROL_SIZE,
+      height: CONTROL_SIZE,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    controlGlassError: {
+      borderColor: colors.warning,
+    },
+  });
+
 export default function SyncHeaderIndicator({
-  accentColor = '#FFDAB9',
+  accentColor,
   syncStatus: propSyncStatus,
   onRetry: propOnRetry,
 }) {
   const translate = useTranslation();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const hookStatus = useSyncStatus();
   const status = propSyncStatus || hookStatus;
   const { isLoading, hasError, isServerUnavailable, isNetworkError, errors } =
@@ -27,6 +51,8 @@ export default function SyncHeaderIndicator({
   if (!isLoading && !hasError) {
     return null;
   }
+
+  const resolvedAccent = accentColor || colors.accent;
 
   const handlePress = () => {
     if (hasError) {
@@ -54,7 +80,7 @@ export default function SyncHeaderIndicator({
   return (
     <>
       <TouchableOpacity
-        style={[styles.container, hasError && styles.containerError]}
+        style={styles.container}
         onPress={handlePress}
         disabled={isLoading}
         activeOpacity={hasError ? 0.7 : 1}
@@ -63,20 +89,27 @@ export default function SyncHeaderIndicator({
         accessibilityLabel={accessibleLabel}
         testID="sync-header-indicator"
       >
-        {isLoading ? (
-          <ActivityIndicator
-            size="small"
-            color={accentColor || '#FFDAB9'}
-            testID="sync-indicator-spinner"
-          />
-        ) : (
-          <Ionicons
-            name="cloud-offline-outline"
-            size={18}
-            color="#E5A93C"
-            testID="sync-indicator-error-icon"
-          />
-        )}
+        <GlassSurface
+          variant="control"
+          interactive={hasError}
+          tintColor={hasError ? colors.warning : undefined}
+          style={[styles.controlGlass, hasError && styles.controlGlassError]}
+        >
+          {isLoading ? (
+            <ActivityIndicator
+              size="small"
+              color={resolvedAccent}
+              testID="sync-indicator-spinner"
+            />
+          ) : (
+            <Ionicons
+              name="cloud-offline-outline"
+              size={20}
+              color={colors.warning}
+              testID="sync-indicator-error-icon"
+            />
+          )}
+        </GlassSurface>
       </TouchableOpacity>
 
       <SyncStatusModal
@@ -86,25 +119,8 @@ export default function SyncHeaderIndicator({
         isServerUnavailable={isServerUnavailable}
         isNetworkError={isNetworkError}
         errors={errors}
-        accentColor={accentColor}
+        accentColor={resolvedAccent}
       />
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#161722',
-    borderWidth: 1,
-    borderColor: '#242636',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  containerError: {
-    borderColor: 'rgba(229, 169, 60, 0.45)',
-    backgroundColor: '#1A1820',
-  },
-});

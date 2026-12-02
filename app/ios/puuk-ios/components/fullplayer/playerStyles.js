@@ -1,4 +1,5 @@
 import { Dimensions, StyleSheet } from 'react-native';
+import { palette, radii, spacing, typography } from '../../shared/theme';
 
 const { width, height } = Dimensions.get('window');
 
@@ -252,40 +253,39 @@ const styles = StyleSheet.create({
     bottom: 0,
     height: 64,
     backgroundColor: 'transparent',
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
     zIndex: 30,
   },
 
   miniPlayerImage: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    backgroundColor: '#222222',
+    width: 40,
+    height: 40,
+    borderRadius: radii.artwork,
+    backgroundColor: palette.surfacePressed,
   },
   miniPlayerInfo: {
     flex: 1,
-    paddingLeft: 12,
-    paddingRight: 10,
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.xs,
     justifyContent: 'center',
   },
   miniPlayerTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#ffffff',
-    marginBottom: 2,
-    letterSpacing: -0.25,
+    ...typography.callout,
+    fontWeight: '600',
+    color: palette.textPrimary,
+    marginBottom: 1,
   },
   miniPlayerArtist: {
-    fontSize: 12,
-    fontWeight: '400',
-    color: 'rgba(255, 255, 255, 0.7)',
-    letterSpacing: -0.125,
+    ...typography.footnote,
+    color: palette.textSecondary,
   },
 
   miniPlayerButton: {
-    padding: 8,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heartBtn: {
     padding: 6,

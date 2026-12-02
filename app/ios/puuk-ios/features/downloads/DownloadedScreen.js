@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
@@ -16,7 +17,154 @@ import { removeOfflineCollection } from '../../offline/collections';
 import { isOfflineSessionCurrent } from '../../offline';
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 import useDownloaded from './useDownloaded';
+
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    content: {
+      paddingHorizontal: spacing.gutter,
+      paddingTop: spacing.xs,
+      paddingBottom: 140,
+    },
+    back: {
+      minHeight: 44,
+      minWidth: 44,
+      justifyContent: 'center',
+      alignItems: 'flex-start',
+      alignSelf: 'flex-start',
+      marginLeft: -spacing.xs,
+      paddingLeft: spacing.xs,
+    },
+    heading: {
+      ...typography.title1,
+      color: colors.textPrimary,
+      marginTop: spacing.xxs,
+      marginBottom: spacing.md,
+    },
+    summaryCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+      gap: spacing.xs,
+    },
+    stateCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      paddingVertical: spacing.xl,
+      paddingHorizontal: spacing.lg,
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+    },
+    stateIconCircle: {
+      width: 64,
+      height: 64,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    settingsGlass: {
+      marginTop: spacing.xs,
+      alignSelf: 'flex-start',
+    },
+    settingsButton: {
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+    },
+    card: {
+      backgroundColor: colors.surface,
+      paddingHorizontal: spacing.md,
+      borderLeftWidth: StyleSheet.hairlineWidth,
+      borderRightWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+    cardHeader: {
+      borderTopLeftRadius: radii.md,
+      borderTopRightRadius: radii.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.xs,
+      marginTop: spacing.md,
+    },
+    cardFooter: {
+      borderBottomLeftRadius: radii.md,
+      borderBottomRightRadius: radii.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      paddingBottom: spacing.sm,
+    },
+    control: {
+      minHeight: 44,
+      justifyContent: 'center',
+    },
+    track: {
+      minHeight: 56,
+      justifyContent: 'center',
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+      paddingVertical: spacing.xs,
+    },
+    sectionTitle: {
+      ...typography.title3,
+      color: colors.textPrimary,
+      flexShrink: 1,
+    },
+    title: {
+      ...typography.headline,
+      color: colors.textPrimary,
+      flexShrink: 1,
+    },
+    titlePending: {
+      color: colors.textSecondary,
+    },
+    note: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      marginVertical: 2,
+    },
+    stateNote: {
+      ...typography.subhead,
+      color: colors.textSecondary,
+      textAlign: 'center',
+    },
+    statusPending: {
+      color: colors.textTertiary,
+    },
+    statusFailed: {
+      color: colors.danger,
+    },
+    warning: {
+      ...typography.subhead,
+      color: colors.warning,
+      marginVertical: spacing.xxs,
+    },
+    action: {
+      ...typography.callout,
+      color: colors.accent,
+      fontWeight: '600',
+    },
+    removeAction: {
+      ...typography.callout,
+      color: colors.danger,
+      fontWeight: '600',
+    },
+  });
 
 export const formatBytes = (bytes, ru = false) => {
   const amount = ((bytes || 0) / 1024 ** 3).toFixed(2);
@@ -57,6 +205,8 @@ export default function DownloadedScreen({
   const [busy, setBusy] = useState(null);
   const ru = useLanguage() === 'ru';
   const translate = useTranslation();
+  const { colors } = useTheme();
+  const s = useThemedStyles(createStyles);
   const text = (en, russian) => (ru ? russian : en);
   const remove = async (item) => {
     setBusy(item.key.collectionId);
@@ -103,76 +253,107 @@ export default function DownloadedScreen({
         onPress={() => navigation.goBack()}
         style={s.back}
       >
-        <Ionicons name="chevron-back" size={24} color="#FFDAB9" />
+        <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
       </TouchableOpacity>
       <Text accessibilityRole="header" style={s.heading}>
         {text('Downloaded', 'Скачанное')}
       </Text>
       {!data ? (
-        <Text style={s.note}>
-          {text(
-            'Offline library is unavailable. Sign in to access downloads.',
-            'Офлайн-библиотека недоступна. Войдите, чтобы открыть загрузки.',
-          )}
-        </Text>
+        <View style={s.stateCard}>
+          <View style={s.stateIconCircle}>
+            <Ionicons
+              name="cloud-offline-outline"
+              size={28}
+              color={colors.textTertiary}
+            />
+          </View>
+          <Text style={s.stateNote}>
+            {text(
+              'Offline library is unavailable. Sign in to access downloads.',
+              'Офлайн-библиотека недоступна. Войдите, чтобы открыть загрузки.',
+            )}
+          </Text>
+        </View>
       ) : (
         <>
-          {data.downloadStatus === 'unsupported' && (
-            <Text style={s.warning}>{reasonText('unsupported', ru)}</Text>
-          )}
-          {data.budget && (
-            <Text style={s.note}>
-              {text('On this device', 'На устройстве')}:{' '}
-              {formatBytes(data.budget.usedBytes, ru)} /{' '}
-              {formatBytes(data.budget.limitBytes, ru)}
-            </Text>
-          )}
-          {data.budget?.overLimitBytes > 0 && (
-            <Text style={s.warning}>
-              {text(
-                'Over the limit. Remove selected downloads below or change the limit in settings.',
-                'Лимит превышен. Удалите выбранные загрузки ниже или измените лимит в настройках.',
-              )}
-            </Text>
-          )}
-          {data.wave && (
-            <Text style={s.note}>
-              {text('My Wave ready', 'Запас «Моей Волны»')}:{' '}
-              {Math.floor(data.wave.readyMinutes)} / {data.wave.targetMinutes}{' '}
-              {text('min', 'мин')}
-              {reasonText(data.wave.pauseReason, ru)
-                ? ` · ${reasonText(data.wave.pauseReason, ru)}`
-                : ''}
-            </Text>
-          )}
-          {!!reasonText(data.budget?.pauseReason, ru) && (
-            <Text style={s.warning}>
-              {reasonText(data.budget.pauseReason, ru)}
-            </Text>
-          )}
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() => navigation.navigate('OfflineSettings')}
-            style={s.control}
-          >
-            <Text style={s.action}>
-              {text('Storage settings', 'Настройки памяти')}
-            </Text>
-          </TouchableOpacity>
+          <View style={s.summaryCard}>
+            {data.downloadStatus === 'unsupported' && (
+              <Text style={s.warning}>{reasonText('unsupported', ru)}</Text>
+            )}
+            {data.budget && (
+              <Text style={s.note}>
+                {text('On this device', 'На устройстве')}:{' '}
+                {formatBytes(data.budget.usedBytes, ru)} /{' '}
+                {formatBytes(data.budget.limitBytes, ru)}
+              </Text>
+            )}
+            {data.budget?.overLimitBytes > 0 && (
+              <Text style={s.warning}>
+                {text(
+                  'Over the limit. Remove selected downloads below or change the limit in settings.',
+                  'Лимит превышен. Удалите выбранные загрузки ниже или измените лимит в настройках.',
+                )}
+              </Text>
+            )}
+            {data.wave && (
+              <Text style={s.note}>
+                {text('My Wave ready', 'Запас «Моей Волны»')}:{' '}
+                {Math.floor(data.wave.readyMinutes)} / {data.wave.targetMinutes}{' '}
+                {text('min', 'мин')}
+                {reasonText(data.wave.pauseReason, ru)
+                  ? ` · ${reasonText(data.wave.pauseReason, ru)}`
+                  : ''}
+              </Text>
+            )}
+            {!!reasonText(data.budget?.pauseReason, ru) && (
+              <Text style={s.warning}>
+                {reasonText(data.budget.pauseReason, ru)}
+              </Text>
+            )}
+            <GlassSurface
+              variant="control"
+              interactive
+              style={s.settingsGlass}
+            >
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => navigation.navigate('OfflineSettings')}
+                style={s.settingsButton}
+              >
+                <Ionicons
+                  name="options-outline"
+                  size={16}
+                  color={colors.accent}
+                />
+                <Text style={s.action}>
+                  {text('Storage settings', 'Настройки памяти')}
+                </Text>
+              </TouchableOpacity>
+            </GlassSurface>
+          </View>
           {data.collections.length === 0 && (
-            <Text style={s.note}>
-              {text(
-                'No downloads yet. Save an album or playlist to listen offline.',
-                'Пока нет загрузок. Сохраните альбом или плейлист для прослушивания без сети.',
-              )}
-            </Text>
+            <View style={s.stateCard}>
+              <View style={s.stateIconCircle}>
+                <Ionicons
+                  name="arrow-down-circle-outline"
+                  size={28}
+                  color={colors.textTertiary}
+                />
+              </View>
+              <Text style={s.stateNote}>
+                {text(
+                  'No downloads yet. Save an album or playlist to listen offline.',
+                  'Пока нет загрузок. Сохраните альбом или плейлист для прослушивания без сети.',
+                )}
+              </Text>
+            </View>
           )}
         </>
       )}
     </>
   );
   return (
-    <View style={s.container}>
+    <SafeAreaView style={s.container} edges={['top']}>
       <SectionList
         sections={sections}
         keyExtractor={(track, index) => `${track.id}:${index}`}
@@ -191,8 +372,7 @@ export default function DownloadedScreen({
                   albumTitle: title,
                 })
               : navigation.navigate('Playlist', {
-                  playlistId:
-                    isFavorites ? 'favorites' : key.collectionId,
+                  playlistId: isFavorites ? 'favorites' : key.collectionId,
                   playlistName: title,
                 });
           return (
@@ -215,7 +395,7 @@ export default function DownloadedScreen({
                   collection.tracks[0]?.coverArt,
                 )}
               >
-                <Text style={s.title}>{title}</Text>
+                <Text style={s.sectionTitle}>{title}</Text>
                 <Text style={s.note}>
                   {progress.ready} / {progress.total} {text('ready', 'готово')}
                 </Text>
@@ -242,13 +422,26 @@ export default function DownloadedScreen({
         renderItem={({ item: track, index, section }) => {
           const state =
             section.collection.progress.tracks[index]?.state || 'queued';
+          const isReady = state === 'ready';
+          const isFailed = state === 'failed';
           const status =
             reasonText(state, ru) ||
             text('Status unavailable', 'Статус недоступен');
           const contents = (
             <>
-              <Text style={s.title}>{musicLabel(track.title, translate)}</Text>
-              <Text style={s.note}>
+              <Text style={[s.title, !isReady && s.titlePending]}>
+                {musicLabel(track.title, translate)}
+              </Text>
+              <Text
+                style={[
+                  s.note,
+                  isFailed
+                    ? s.statusFailed
+                    : !isReady
+                      ? s.statusPending
+                      : null,
+                ]}
+              >
                 {track.artist ? `${musicLabel(track.artist, translate)} · ` : ''}
                 {status}
               </Text>
@@ -256,7 +449,7 @@ export default function DownloadedScreen({
           );
           return (
             <View style={s.card}>
-              {state === 'ready' ? (
+              {isReady ? (
                 <TrackRowMenu
                   track={track}
                   previewArtwork={getOfflineCoverUri(track.coverArt)}
@@ -291,7 +484,7 @@ export default function DownloadedScreen({
                 disabled={busy !== null}
                 onPress={() => remove(collection)}
               >
-                <Text style={s.action}>
+                <Text style={s.removeAction}>
                   {busy === collection.key.collectionId
                     ? text('Removing…', 'Удаление…')
                     : text('Remove from device', 'Удалить с устройства')}
@@ -301,44 +494,6 @@ export default function DownloadedScreen({
           </View>
         )}
       />
-    </View>
+    </SafeAreaView>
   );
 }
-const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000' },
-  content: { paddingHorizontal: 20, paddingTop: 55, paddingBottom: 140 },
-  back: {
-    minHeight: 44,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-    minWidth: 44,
-  },
-  heading: { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 16 },
-  card: {
-    backgroundColor: '#111115',
-    paddingHorizontal: 14,
-  },
-  cardHeader: {
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
-    paddingTop: 14,
-    marginTop: 12,
-  },
-  cardFooter: {
-    borderBottomLeftRadius: 12,
-    borderBottomRightRadius: 12,
-    paddingBottom: 14,
-  },
-  control: { minHeight: 44, justifyContent: 'center' },
-  track: {
-    minHeight: 52,
-    justifyContent: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: '#444',
-    paddingVertical: 8,
-  },
-  title: { color: '#fff', fontSize: 16, fontWeight: '600', flexShrink: 1 },
-  note: { color: '#aaa', fontSize: 14, marginVertical: 4 },
-  warning: { color: '#FFDAB9', fontSize: 14, marginVertical: 6 },
-  action: { color: '#FFDAB9', fontSize: 15, fontWeight: '600' },
-});

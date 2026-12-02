@@ -1,14 +1,14 @@
-import { useSyncExternalStore } from 'react';
 import convert from 'color-convert';
-import { getSettings, addSettingsListener } from '../../shared/storage/settings';
+import { DEFAULT_ACCENT, palette, useTheme } from '../../shared/theme';
 
 export const libraryColors = {
-  background: '#000000',
-  surface: '#1C1C1E',
-  selectedSurface: '#3A3A3C',
-  text: '#F6F6F6',
-  secondaryText: '#AEAEB2',
-  selection: '#FFDAB9',
+  background: palette.background,
+  surface: palette.surface,
+  selectedSurface: palette.surfaceRaised,
+  text: palette.textPrimary,
+  secondaryText: palette.textSecondary,
+  tertiaryText: palette.textTertiary,
+  selection: DEFAULT_ACCENT,
 };
 
 function relativeLuminance(hex) {
@@ -19,12 +19,12 @@ function relativeLuminance(hex) {
   return red * 0.2126 + green * 0.7152 + blue * 0.0722;
 }
 
-const librarySurfaceLuminance = relativeLuminance(libraryColors.surface);
-
-const readAccent = () => getSettings().accentColor || libraryColors.selection;
+const librarySurfaceLuminance = relativeLuminance(palette.surface);
 
 export function useLibraryAccent() {
-  const accent = useSyncExternalStore(addSettingsListener, readAccent);
-  const contrast = (relativeLuminance(accent) + 0.05) / (librarySurfaceLuminance + 0.05);
-  return contrast >= 4.5 ? accent : libraryColors.selection;
+  const { colors } = useTheme();
+  const accent = colors.accent;
+  const contrast =
+    (relativeLuminance(accent) + 0.05) / (librarySurfaceLuminance + 0.05);
+  return contrast >= 4.5 ? accent : DEFAULT_ACCENT;
 }

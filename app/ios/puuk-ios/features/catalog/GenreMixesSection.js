@@ -10,10 +10,11 @@ import {
   DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeInRight } from 'react-native-reanimated';
+import Animated, { FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import CoverImage from '../../shared/media/CoverImage';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 import { fetchPersonalizedRecommendations } from '../../shared/api/recommendations';
 import {
   getSettings,
@@ -32,6 +33,119 @@ export { formatMixTitle };
 
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
+function withSystemReduceMotion(animation) {
+  return typeof animation?.reduceMotion === 'function' && ReduceMotion?.System
+    ? animation.reduceMotion(ReduceMotion.System)
+    : animation;
+}
+
+const createStyles = ({ colors, radii, spacing, typography }) =>
+  StyleSheet.create({
+    container: {
+      marginBottom: spacing.xl,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-end',
+      paddingHorizontal: spacing.gutter,
+      marginBottom: spacing.sm,
+    },
+    headerTitleCol: {
+      flex: 1,
+    },
+    sectionTitle: {
+      ...typography.title2,
+      color: colors.textPrimary,
+    },
+    sectionSubtitle: {
+      ...typography.footnote,
+      fontWeight: '500',
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    scrollList: {
+      paddingHorizontal: spacing.gutter,
+      gap: spacing.sm,
+      paddingBottom: spacing.xxs,
+    },
+    card: {
+      width: 144,
+    },
+    coverWrapper: {
+      width: 144,
+      height: 144,
+      borderRadius: radii.artworkLarge,
+      backgroundColor: colors.surfaceRaised,
+      overflow: 'hidden',
+      position: 'relative',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+    coverImage: {
+      width: '100%',
+      height: '100%',
+    },
+    fallbackCover: {
+      width: '100%',
+      height: '100%',
+      backgroundColor: colors.surface,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: spacing.xs,
+    },
+    fallbackGenreText: {
+      ...typography.footnote,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      marginTop: spacing.xs,
+      textAlign: 'center',
+    },
+    countBadge: {
+      position: 'absolute',
+      top: spacing.xs,
+      left: spacing.xs,
+      paddingHorizontal: spacing.xs,
+      paddingVertical: 2,
+      borderRadius: radii.xs,
+      backgroundColor: colors.scrim,
+    },
+    countBadgeText: {
+      ...typography.caption,
+      color: colors.textPrimary,
+    },
+    playButtonTouch: {
+      position: 'absolute',
+      bottom: 0,
+      right: 0,
+      width: 44,
+      height: 44,
+      padding: spacing.xs,
+      justifyContent: 'flex-end',
+      alignItems: 'flex-end',
+    },
+    playButtonGlass: {
+      width: 34,
+      height: 34,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    playIconOffset: {
+      marginLeft: 2,
+    },
+    cardTitle: {
+      ...typography.callout,
+      fontWeight: '600',
+      color: colors.textPrimary,
+      marginTop: spacing.xs,
+    },
+    cardSubtitle: {
+      ...typography.footnote,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+  });
+
 // Memory cache across component remounts / tab switches
 let memoryCachedSections = null;
 
@@ -41,12 +155,13 @@ let memoryCachedSections = null;
 export const GenreMixCard = React.memo(function GenreMixCard({
   section,
   index,
-  accentColor,
   hapticsEnabled = true,
   onPress,
   onPlayPress,
 }) {
   const translate = useTranslation();
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const title = formatMixTitle(section, translate);
   const coverArt = section.tracks?.[0]?.coverArt;
   const trackCount = section.tracks?.length || 0;
@@ -77,7 +192,9 @@ export const GenreMixCard = React.memo(function GenreMixCard({
   return (
     <EntityPreviewMenu
       as={AnimatedTouchable}
-      entering={FadeInRight.delay(Math.min(index * 40, 300)).duration(320)}
+      entering={withSystemReduceMotion(
+        FadeInRight.delay(Math.min(index * 40, 300)).duration(300),
+      )}
       style={styles.card}
       activeOpacity={0.75}
       onPress={handleCardPress}
@@ -96,11 +213,7 @@ export const GenreMixCard = React.memo(function GenreMixCard({
           <CoverImage source={coverArt} style={styles.coverImage} />
         ) : (
           <View style={styles.fallbackCover}>
-            <Ionicons
-              name="disc-outline"
-              size={42}
-              color={accentColor || '#FFDAB9'}
-            />
+            <Ionicons name="disc-outline" size={42} color={colors.accent} />
             {Boolean(section.genre) && (
               <Text style={styles.fallbackGenreText} numberOfLines={1}>
                 {section.genre}
@@ -118,20 +231,25 @@ export const GenreMixCard = React.memo(function GenreMixCard({
 
         {/* Play button overlay */}
         <TouchableOpacity
-          style={styles.playButtonOverlay}
+          style={styles.playButtonTouch}
           activeOpacity={0.8}
           onPress={handlePlay}
           accessibilityRole="button"
           accessibilityLabel={translate('playNamed', { title })}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           testID={`genre-mix-play-${section.id || index}`}
         >
-          <Ionicons
-            name="play"
-            size={16}
-            color="#ffffff"
-            style={styles.playIconOffset}
-          />
+          <GlassSurface
+            variant="control"
+            interactive
+            style={styles.playButtonGlass}
+          >
+            <Ionicons
+              name="play"
+              size={15}
+              color={colors.textPrimary}
+              style={styles.playIconOffset}
+            />
+          </GlassSurface>
         </TouchableOpacity>
       </View>
 
@@ -149,17 +267,14 @@ export default function GenreMixesSection({
   currentUser,
   navigation,
   onPlayTrackList,
-  accentColor: propAccentColor,
   sections: propSections,
 }) {
+  const styles = useThemedStyles(createStyles);
   const [sections, setSections] = useState(() => {
     if (Array.isArray(propSections)) return propSections;
     if (Array.isArray(memoryCachedSections)) return memoryCachedSections;
     return [];
   });
-  const [accentColor, setAccentColor] = useState(
-    () => propAccentColor || getSettings().accentColor || '#FFDAB9',
-  );
   const [hapticsEnabled, setHapticsEnabled] = useState(
     () => getSettings().hapticsEnabled ?? true,
   );
@@ -167,12 +282,11 @@ export default function GenreMixesSection({
 
   useEffect(() => {
     const unsub = addSettingsListener((s) => {
-      if (s.accentColor && !propAccentColor) setAccentColor(s.accentColor);
       if (typeof s.hapticsEnabled === 'boolean')
         setHapticsEnabled(s.hapticsEnabled);
     });
     return unsub;
-  }, [propAccentColor]);
+  }, []);
 
   // Synchronize when propSections changes
   useEffect(() => {
@@ -335,7 +449,6 @@ export default function GenreMixesSection({
             key={section.id || `section-${index}`}
             section={section}
             index={index}
-            accentColor={accentColor}
             hapticsEnabled={hapticsEnabled}
             onPress={handleOpenMix}
             onPlayPress={handlePlayMix}
@@ -345,112 +458,3 @@ export default function GenreMixesSection({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    marginBottom: 24,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    paddingHorizontal: 20,
-    marginBottom: 12,
-  },
-  headerTitleCol: {
-    flex: 1,
-  },
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#ffffff',
-    letterSpacing: -0.3,
-  },
-  sectionSubtitle: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#8e8e93',
-    letterSpacing: -0.1,
-    marginTop: 2,
-  },
-  scrollList: {
-    paddingHorizontal: 20,
-    gap: 14,
-    paddingBottom: 4,
-  },
-  card: {
-    width: 140,
-  },
-  coverWrapper: {
-    width: 140,
-    height: 140,
-    borderRadius: 14,
-    backgroundColor: '#1c1c22',
-    overflow: 'hidden',
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  coverImage: {
-    width: '100%',
-    height: '100%',
-  },
-  fallbackCover: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#18181c',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 8,
-  },
-  fallbackGenreText: {
-    color: '#8e8e93',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  countBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-  },
-  countBadgeText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  playButtonOverlay: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  playIconOffset: {
-    marginLeft: 2,
-  },
-  cardTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#ffffff',
-    marginTop: 8,
-    letterSpacing: -0.2,
-  },
-  cardSubtitle: {
-    fontSize: 12,
-    fontWeight: '400',
-    color: '#8e8e93',
-    marginTop: 2,
-  },
-});

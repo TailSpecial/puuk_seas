@@ -1,7 +1,13 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
-import React from 'react';
-import { ActivityIndicator, TouchableOpacity, Dimensions } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  TouchableOpacity,
+  Dimensions,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   useAnimatedStyle,
@@ -9,10 +15,57 @@ import Animated, {
   Extrapolation,
 } from 'react-native-reanimated';
 import { GestureDetector } from 'react-native-gesture-handler';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 import MiniPlayerTrackCard from './MiniPlayerTrackCard';
 import defaultStyles from './playerStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const MINI_CAPSULE_HEIGHT = 58;
+const ACTIONS_ESTIMATED_WIDTH = 96;
+
+const createMiniPlayerStyles = ({ colors, radii, spacing }) =>
+  StyleSheet.create({
+    capsuleWrap: {
+      width: '100%',
+    },
+    capsule: {
+      width: '100%',
+      height: MINI_CAPSULE_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingRight: spacing.xs,
+    },
+    trackViewport: {
+      flex: 1,
+      height: 44,
+      overflow: 'hidden',
+    },
+    trackMediaLayer: {
+      flex: 1,
+      height: 44,
+    },
+    actionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: 'transparent',
+      zIndex: 10,
+    },
+    progressTrack: {
+      position: 'absolute',
+      left: spacing.lg,
+      right: spacing.lg,
+      bottom: 0,
+      height: 2,
+      backgroundColor: colors.hairline,
+      borderRadius: radii.full,
+      overflow: 'hidden',
+    },
+    progressFill: {
+      height: '100%',
+      backgroundColor: colors.accent,
+      borderRadius: radii.full,
+    },
+  });
 
 const MiniPlayerBar = ({
   styles: propStyles,
@@ -23,7 +76,7 @@ const MiniPlayerBar = ({
   isPlayerVisible,
   handleExpand,
   togglePlayPause,
-  fetchNextTrack,
+  fetchNextTrack: _fetchNextTrack,
   nextTrack,
   previousTrack,
   trackSwipeX,
@@ -34,17 +87,52 @@ const MiniPlayerBar = ({
   expandProgress,
   onToggleLike,
   isLiked,
+  progress,
+  currentTime,
+  duration,
 }) => {
   const translate = useTranslation();
+  const { colors, spacing, preferences } = useTheme();
+  const themedStyles = useThemedStyles(createMiniPlayerStyles);
   const styles = propStyles || defaultStyles;
-  const title = musicLabel(displayTitle || currentTrack?.title, translate) || 'Puuk';
-  const artist = musicLabel(currentTrack?.artist, translate) || translate('selectTrack');
+  const title =
+    musicLabel(displayTitle || currentTrack?.title, translate) || 'Puuk';
+  const artist =
+    musicLabel(currentTrack?.artist, translate) || translate('selectTrack');
   const trackIsLiked =
     isLiked !== undefined ? isLiked : !!currentTrack?.is_liked;
 
-  // От левого края экрана (0px) до блока кнопок справа (~100px)
-  const trackWidth = SCREEN_WIDTH - 100;
-  const slideDistance = trackWidth + 24;
+  const rawCoverColor = currentTrack?.cover_color;
+  const coverTint =
+    preferences.miniPlayerCoverTint &&
+    typeof rawCoverColor === 'string' &&
+    rawCoverColor.trim().length > 0
+      ? rawCoverColor.trim()
+      : undefined;
+
+  const progressRatio =
+    typeof progress === 'number' && Number.isFinite(progress)
+      ? Math.min(1, Math.max(0, progress))
+      : typeof currentTime === 'number' &&
+          typeof duration === 'number' &&
+          duration > 0
+        ? Math.min(1, Math.max(0, currentTime / duration))
+        : null;
+
+  // Matches App.js horizontal swipe travel distance so incoming cards land at x = 0.
+  const slideDistance = SCREEN_WIDTH - 100 + 24;
+  const defaultViewportWidth = Math.max(
+    120,
+    SCREEN_WIDTH - spacing.lg * 2 - ACTIONS_ESTIMATED_WIDTH - spacing.xs,
+  );
+  const [viewportWidth, setViewportWidth] = useState(defaultViewportWidth);
+
+  const handleViewportLayout = useCallback((event) => {
+    const measured = event?.nativeEvent?.layout?.width;
+    if (typeof measured === 'number' && measured > 0) {
+      setViewportWidth((prev) => (prev === measured ? prev : measured));
+    }
+  }, []);
 
   // Моментальное скрытие при старте разворачивания, чтобы не было кроссфейда с FullPlayerModal
   const trackMediaVisibilityStyle = useAnimatedStyle(() => {
@@ -53,6 +141,17 @@ const MiniPlayerBar = ({
     return {
       opacity: isExpandedOrExpanding ? 0 : 1,
     };
+  });
+
+  const capsuleAnimatedStyle = useAnimatedStyle(() => {
+    if (!expandProgress) return {};
+    const opacity = interpolate(
+      expandProgress.value,
+      [0, 0.2],
+      [1, 0],
+      Extrapolation.CLAMP,
+    );
+    return { opacity };
   });
 
   const currentTrackAnimatedStyle = useAnimatedStyle(() => {
@@ -104,7 +203,6 @@ const MiniPlayerBar = ({
     <Animated.View
       style={[
         styles.miniPlayerContainer,
-        { paddingLeft: 0 },
         bottomBarHeight
           ? { height: bottomBarHeight, paddingBottom: insets?.bottom || 0 }
           : null,
@@ -112,90 +210,125 @@ const MiniPlayerBar = ({
       ]}
       pointerEvents={isPlayerVisible ? 'none' : 'auto'}
     >
-      <TouchableOpacity
-        style={{ flex: 1, height: 44, overflow: 'hidden' }}
-        onPress={handleExpand}
-        activeOpacity={0.85}
-      >
-        <Animated.View
-          style={[{ flex: 1, height: 44 }, trackMediaVisibilityStyle]}
+      <Animated.View style={[themedStyles.capsuleWrap, capsuleAnimatedStyle]}>
+        <GlassSurface
+          variant="chrome"
+          interactive
+          tintColor={coverTint}
+          style={themedStyles.capsule}
+          testID="mini-player-surface"
         >
-          {/* Подготовленный предыдущий трек слева */}
-          <MiniPlayerTrackCard
-            track={previousTrack}
-            title={previousTrack?.title}
-            artist={previousTrack?.artist}
-            width={trackWidth}
-            style={prevTrackAnimatedStyle}
-            styles={styles}
-          />
+          <TouchableOpacity
+            style={themedStyles.trackViewport}
+            onPress={handleExpand}
+            onLayout={handleViewportLayout}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`${title}, ${artist}`}
+            accessibilityHint={translate('expandControls')}
+          >
+            <Animated.View
+              style={[themedStyles.trackMediaLayer, trackMediaVisibilityStyle]}
+            >
+              {/* Подготовленный предыдущий трек слева */}
+              <MiniPlayerTrackCard
+                track={previousTrack}
+                title={previousTrack?.title}
+                artist={previousTrack?.artist}
+                width={viewportWidth}
+                style={prevTrackAnimatedStyle}
+                styles={styles}
+              />
 
-          {/* Текущий трек по центру */}
-          <MiniPlayerTrackCard
-            track={currentTrack}
-            title={title}
-            artist={artist}
-            width={trackWidth}
-            style={currentTrackAnimatedStyle}
-            styles={styles}
-          />
+              {/* Текущий трек по центру */}
+              <MiniPlayerTrackCard
+                track={currentTrack}
+                title={title}
+                artist={artist}
+                width={viewportWidth}
+                style={currentTrackAnimatedStyle}
+                styles={styles}
+              />
 
-          {/* Подготовленный следующий трек справа */}
-          <MiniPlayerTrackCard
-            track={nextTrack}
-            title={nextTrack?.title}
-            artist={nextTrack?.artist}
-            width={trackWidth}
-            style={nextTrackAnimatedStyle}
-            styles={styles}
-          />
-        </Animated.View>
-      </TouchableOpacity>
+              {/* Подготовленный следующий трек справа */}
+              <MiniPlayerTrackCard
+                track={nextTrack}
+                title={nextTrack?.title}
+                artist={nextTrack?.artist}
+                width={viewportWidth}
+                style={nextTrackAnimatedStyle}
+                styles={styles}
+              />
+            </Animated.View>
+          </TouchableOpacity>
 
-      <Animated.View
-        style={[
-          {
-            flexDirection: 'row',
-            alignItems: 'center',
-            backgroundColor: 'transparent',
-            zIndex: 10,
-          },
-          miniButtonsAnimatedStyle,
-        ]}
-      >
-        <TouchableOpacity
-          testID="mini-like-button"
-          style={styles.miniPlayerButton}
-          onPress={(e) => {
-            e.stopPropagation();
-            onToggleLike && onToggleLike();
-          }}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          activeOpacity={0.7}
-        >
-          <Ionicons
-            name={trackIsLiked ? 'heart' : 'heart-outline'}
-            size={24}
-            color={trackIsLiked ? '#ff2d55' : '#ffffff'}
-          />
-        </TouchableOpacity>
-        <TouchableOpacity
-          testID="mini-play-button"
-          accessibilityRole="button"
-          accessibilityLabel={translate(isPlaying || isStartingPlayback ? 'pause' : 'playAction')}
-          accessibilityState={{ busy: !!isStartingPlayback }}
-          style={styles.miniPlayerButton}
-          onPress={(e) => {
-            e.stopPropagation();
-            togglePlayPause();
-          }}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          activeOpacity={0.7}
-        >
-          {isStartingPlayback
-            ? <ActivityIndicator size="small" color="#ffffff" />
-            : <Ionicons name={isPlaying ? 'pause' : 'play'} size={26} color="#ffffff" />}
-        </TouchableOpacity>
+          <Animated.View
+            style={[themedStyles.actionsRow, miniButtonsAnimatedStyle]}
+          >
+            <TouchableOpacity
+              testID="mini-like-button"
+              accessibilityRole="button"
+              accessibilityLabel={translate(
+                trackIsLiked ? 'removeFromFavorites' : 'addToFavorites',
+              )}
+              accessibilityState={{ selected: trackIsLiked }}
+              style={styles.miniPlayerButton}
+              onPress={(e) => {
+                e.stopPropagation();
+                onToggleLike && onToggleLike();
+              }}
+              hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name={trackIsLiked ? 'heart' : 'heart-outline'}
+                size={22}
+                color={trackIsLiked ? colors.accent : colors.textSecondary}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="mini-play-button"
+              accessibilityRole="button"
+              accessibilityLabel={translate(
+                isPlaying || isStartingPlayback ? 'pause' : 'playAction',
+              )}
+              accessibilityState={{ busy: !!isStartingPlayback }}
+              style={styles.miniPlayerButton}
+              onPress={(e) => {
+                e.stopPropagation();
+                togglePlayPause();
+              }}
+              hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
+              activeOpacity={0.7}
+            >
+              {isStartingPlayback ? (
+                <ActivityIndicator size="small" color={colors.textPrimary} />
+              ) : (
+                <Ionicons
+                  name={isPlaying ? 'pause' : 'play'}
+                  size={24}
+                  color={colors.textPrimary}
+                />
+              )}
+            </TouchableOpacity>
+          </Animated.View>
+
+          {progressRatio !== null && (
+            <View
+              pointerEvents="none"
+              style={themedStyles.progressTrack}
+              testID="mini-player-progress"
+            >
+              <View
+                testID="mini-player-progress-fill"
+                style={[
+                  themedStyles.progressFill,
+                  { width: `${progressRatio * 100}%` },
+                ]}
+              />
+            </View>
+          )}
+        </GlassSurface>
       </Animated.View>
     </Animated.View>
   );

@@ -1,25 +1,38 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Modal } from 'react-native';
+import { AccessibilityInfo, Modal } from 'react-native';
 import PlaybackSpeedControl from '../PlaybackSpeedControl';
+import { GlassSurface, motion, palette } from '../../../shared/theme';
 
 let mockCloseCompletion;
+let mockSpringCalls = [];
 
 jest.mock('@react-native-community/slider', () => 'SpeedSlider');
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: require('react-native').View },
-  ReduceMotion: { System: 'system' },
+  ReduceMotion: { System: 'system', Never: 'never' },
   runOnUI: (fn) => fn,
   runOnJS: (fn) => fn,
-  useSharedValue: (value) => ({ value }),
+  useSharedValue: (value) => require('react').useRef({ value }).current,
   useAnimatedStyle: (factory) => factory(),
-  withSpring: (value) => value,
+  withSpring: (value, config) => {
+    mockSpringCalls.push({ value, config });
+    return value;
+  },
   withTiming: (value, _config, callback) => {
     if (callback) mockCloseCompletion = callback;
     return value;
   },
 }));
+
+beforeEach(() => {
+  mockSpringCalls = [];
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 test('opens speed control, changes speed while dragging, resets and closes', async () => {
   const onChange = jest.fn();
@@ -175,5 +188,63 @@ test('reverb slider previews, commits, resets and closes independently of speed'
   await act(async () => byLabel('Close audio settings').props.onPress());
   expect(reverbChange).toHaveBeenLastCalledWith(100);
   expect(speedChange).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+test('renders GlassSurface control/panel with springSnappy and fades without movement under Reduce Motion', async () => {
+  let renderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <PlaybackSpeedControl rate={1} onChange={jest.fn()} />,
+    );
+  });
+  const pill = renderer.root.findByProps({ testID: 'speed-control-pill' });
+  expect(pill.type).toBe(GlassSurface);
+  expect(pill.props.variant).toBe('control');
+  expect(pill.props.tintColor).toBe(palette.scrim);
+
+  renderer.root.findByProps({ collapsable: false }).instance.measureInWindow = (
+    callback,
+  ) => callback(150, 80, 44, 44);
+  await act(async () => {
+    renderer.root
+      .findByProps({ accessibilityLabel: 'Playback speed 1×' })
+      .props.onPress();
+  });
+  const panelSurface = renderer.root.findByProps({ testID: 'speed-control-panel' });
+  expect(panelSurface.type).toBe(GlassSurface);
+  expect(panelSurface.props.variant).toBe('panel');
+  expect(panelSurface.props.tintColor).toBe(palette.scrim);
+
+  await act(async () => renderer.root.findByType(Modal).props.onShow());
+  expect(mockSpringCalls[0].config).toMatchObject(motion.springSnappy);
+  await act(async () => renderer.unmount());
+
+  mockSpringCalls = [];
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <PlaybackSpeedControl rate={1} onChange={jest.fn()} />,
+    );
+  });
+  renderer.root.findByProps({ collapsable: false }).instance.measureInWindow = (
+    callback,
+  ) => callback(150, 80, 44, 44);
+  await act(async () => {
+    renderer.root
+      .findByProps({ accessibilityLabel: 'Playback speed 1×' })
+      .props.onPress();
+  });
+  await act(async () => renderer.root.findByType(Modal).props.onShow());
+  expect(mockSpringCalls).toHaveLength(0);
+  const animatedPanel = renderer.root.findByProps({
+    accessibilityViewIsModal: true,
+  });
+  expect(animatedPanel.props.style[2].transform).toEqual([
+    { translateY: 0 },
+    { scale: 1 },
+  ]);
   await act(async () => renderer.unmount());
 });

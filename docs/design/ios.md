@@ -15,6 +15,9 @@
 | Задача | Где смотреть |
 |---|---|
 | Вкладки, акцент навигации, связь с раскрытием плеера | `navigation/MainTabs.js` |
+| Палитра, акценты, типографика, отступы и текущая тема | `shared/theme/tokens.js`, `shared/theme/accent.js`, `shared/theme/ThemeProvider.js` |
+| Материал дока, мини-плеера, панелей и кнопок, группы стеклянных поверхностей | `shared/theme/GlassSurface.js` (`GlassSurface`, `GlassGroup`) |
+| Настройки внешнего вида (акцент, материал, оттенок мини-плеера) | `features/auth/AppearanceSettings.js` в `features/auth/SettingsScreen.js` |
 | Раскрытие плеера, жест закрытия, свайп обложки для смены трека, получение цвета | `components/FullPlayerModal.js` |
 | Эмбиент-фон полного плеера (дыхание, орбы, blur, кроссфейд) | `components/fullplayer/AmbientBackground.js` |
 | Элементы управления и press feedback | `components/fullplayer/PlayerControls.js` |
