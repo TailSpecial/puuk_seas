@@ -9,6 +9,26 @@ from services.library_service import scan_library as scan_library_impl
 router = APIRouter(prefix="/api/library", tags=["library"])
 
 
+@router.get("/search/tracks")
+def search_collection_tracks(
+    request: Request,
+    q: str,
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    current_user: dict = Depends(get_current_user),
+):
+    if not q.strip():
+        return {"tracks": [], "next_offset": None}
+    user_id = current_user["id"]
+    records = db.search_collection_tracks(user_id, q.strip(), limit + 1, offset)
+    fav_ids = db.get_favorite_track_ids(user_id)
+    base_url = get_base_url(request)
+    return {
+        "tracks": [serialize_track(r, base_url, fav_ids, include_lyrics=False) for r in records[:limit]],
+        "next_offset": offset + limit if len(records) > limit else None,
+    }
+
+
 @router.post("/scan")
 def scan_library(current_user: dict = Depends(get_current_admin_user)):
     """Сканирует MUSIC_DIR, извлекает теги и заполняет базу SQLite. Только для администраторов."""
