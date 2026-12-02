@@ -348,6 +348,31 @@ class AlbumApiTest(unittest.TestCase):
         self.assertTrue(album["coverArt"])
         self.assertEqual(album["cover_id"], "cat_dto_1")
 
+    def test_saved_albums_include_date_and_keep_legacy_saves(self):
+        from contextlib import closing
+        from services.telegram_import_service import save_result
+
+        older = db.resolve_album("Legacy saved album", album_artist="Tester")
+        newer = db.resolve_album("New saved album", album_artist="Tester")
+        self._make_track("legacy_saved_album", older, "alb_edit_1.mp3")
+        self._make_track("new_saved_album", newer, "alb_edit_2.mp3")
+        user_id = db.get_user_by_username("alb_user")["id"]
+        with closing(db.get_connection()) as conn, conn:
+            conn.execute(
+                "INSERT INTO user_saved_albums(user_id,album_id) VALUES (?,?)",
+                (user_id, older),
+            )
+        save_result(user_id, "album", newer)
+
+        response = self.client.get("/api/albums/saved", headers=self.user_headers)
+        self.assertEqual(response.status_code, 200)
+        saved = {item["id"]: item for item in response.json()}
+        self.assertIsNone(saved[older]["saved_at"])
+        self.assertIsNotNone(saved[newer]["saved_at"])
+        self.assertTrue(saved[newer]["is_saved"])
+        admin_saved = self.client.get("/api/albums/saved", headers=self.admin_headers).json()
+        self.assertNotIn(newer, {item["id"] for item in admin_saved})
+
     def test_detail_envelope_and_404(self):
         aid = db.resolve_album("Detail Album", album_artist="Detail Artist")
         self._make_track("det_1", aid, "alb_edit_2.mp3")

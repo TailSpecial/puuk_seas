@@ -38,7 +38,7 @@ def cancel_playlist(owner_id, playlist_id):
 def save_result(owner_id, kind, result_id):
     if kind == 'album':
         with closing(get_connection()) as conn, conn:
-            conn.execute('INSERT OR IGNORE INTO user_saved_albums(user_id,album_id) VALUES (?,?)',
+            conn.execute('INSERT OR IGNORE INTO user_saved_albums(user_id,album_id,saved_at) VALUES (?,?,CURRENT_TIMESTAMP)',
                          (owner_id, int(result_id)))
     elif kind == 'track':
         db.add_favorite(owner_id, result_id, provenance='import')
@@ -64,6 +64,14 @@ def saved_album_ids(owner_id):
     with closing(get_connection()) as conn:
         return {row[0] for row in conn.execute('SELECT album_id FROM user_saved_albums WHERE user_id=?',
                                              (owner_id,))}
+
+
+def saved_album_dates(owner_id):
+    with closing(get_connection()) as conn:
+        return dict(conn.execute(
+            'SELECT album_id, saved_at FROM user_saved_albums WHERE user_id=?',
+            (owner_id,),
+        ))
 
 
 def album_cover(album_id):

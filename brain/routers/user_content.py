@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator
@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import db
 from auth import get_current_user
+from repositories.interactions import get_history_plays
 
 router = APIRouter()
 
@@ -132,6 +133,26 @@ def get_history(request: Request, limit: int = 50, current_user: dict = Depends(
     raw_history = db.get_user_history(current_user["id"], limit=limit)
     fav_ids = db.get_favorite_track_ids(current_user["id"])
     return [serialize_track(r, base_url, fav_ids, include_lyrics=False) for r in raw_history]
+
+
+@router.get("/history/plays", summary="Все прослушивания от новых к старым")
+def history_plays(request: Request, limit: int = Query(50, ge=1, le=100),
+                  before_time: datetime | None = None, before_id: int | None = Query(None, gt=0),
+                  current_user: dict = Depends(get_current_user)):
+    if (before_time is None) != (before_id is None):
+        raise HTTPException(422, detail="A history cursor requires both before_time and before_id")
+    user_id = current_user["id"]
+    rows = get_history_plays(user_id, limit + 1, before_time.isoformat() if before_time else None, before_id)
+    base_url = get_base_url(request)
+    favorites = db.get_favorite_track_ids(user_id)
+    items = [
+        {**serialize_track(row, base_url, favorites, include_lyrics=False), "history_id": row["history_id"]}
+        for row in rows[:limit]
+    ]
+    next_cursor = None
+    if len(rows) > limit:
+        next_cursor = {"before_time": items[-1]["played_at"], "before_id": items[-1]["history_id"]}
+    return {"items": items, "next_cursor": next_cursor}
 
 # --- Дизлайки (Dislikes для алгоритма волны) ---
 

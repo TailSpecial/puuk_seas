@@ -66,9 +66,14 @@ def _require_owned_playlist(playlist_id: int, current_user: dict, action_error: 
 
 
 @router.get("")
-def get_all_playlists(current_user: dict = Depends(get_current_user)):
+def get_all_playlists(request: Request, current_user: dict = Depends(get_current_user)):
     """Возвращает плейлисты текущего пользователя и публичные плейлисты."""
-    return db.get_all_playlists(user_id=current_user["id"])
+    playlists = db.get_all_playlists(user_id=current_user["id"])
+    base_url = get_base_url(request)
+    for playlist in playlists:
+        cover_track_id = playlist.pop("cover_track_id", None)
+        playlist["coverArt"] = f"{base_url}/api/cover/{cover_track_id}" if cover_track_id else None
+    return playlists
 
 
 @router.post("")

@@ -17,7 +17,10 @@ def get_all_playlists(user_id: int = None):
         cursor.execute("""
             SELECT p.*, (
                 SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id
-            ) AS track_count
+            ) AS track_count, (
+                SELECT pt.track_id FROM playlist_tracks pt WHERE pt.playlist_id = p.id
+                ORDER BY pt.position ASC, pt.id ASC LIMIT 1
+            ) AS cover_track_id
             FROM playlists p
             WHERE p.user_id = ? OR p.is_public = 1
             ORDER BY p.created_at DESC

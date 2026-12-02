@@ -166,6 +166,28 @@ def get_user_history(user_id: int, limit: int = 50) -> list[dict]:
     conn.close()
     return history
 
+
+def get_history_plays(user_id: int, limit: int, before_time: str | None, before_id: int | None):
+    conn = get_connection()
+    try:
+        where = "uh.user_id = ?"
+        params = [user_id]
+        if before_time is not None:
+            where += " AND (julianday(uh.played_at), uh.id) < (julianday(?), ?)"
+            params.extend([before_time, before_id])
+        rows = conn.execute(f"""
+            SELECT {TRACK_SUMMARY_COLUMNS}, a.title AS album, uh.played_at, uh.id AS history_id
+            FROM user_history uh
+            JOIN tracks t ON t.id = uh.track_id
+            LEFT JOIN albums a ON a.id = t.album_id
+            WHERE {where}
+            ORDER BY julianday(uh.played_at) DESC, uh.id DESC
+            LIMIT ?
+        """, [*params, limit]).fetchall()
+        return hydrate_track_credits(rows, conn=conn)
+    finally:
+        conn.close()
+
 # --- Дизлайки (Dislikes) ---
 
 def add_dislike(user_id: int, track_id: str) -> bool:

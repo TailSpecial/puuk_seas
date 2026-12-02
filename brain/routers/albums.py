@@ -58,7 +58,14 @@ def get_all_albums(request: Request, current_user: dict = Depends(get_current_us
 
 @router.get("/saved")
 def get_saved_albums(request: Request, current_user: dict = Depends(get_current_user)):
-    return [album for album in get_all_albums(request, current_user) if album['is_saved']]
+    from services.telegram_import_service import saved_album_dates
+
+    saved = saved_album_dates(current_user["id"])
+    return [
+        {**album, "is_saved": True, "saved_at": saved[album["id"]]}
+        for album in album_service.get_albums_catalog(get_base_url(request))
+        if album["id"] in saved
+    ]
 
 
 @router.get("/{album_id}")

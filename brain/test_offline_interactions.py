@@ -113,6 +113,24 @@ def test_history_order_and_legacy_clients(subject):
     }).status_code == 422
 
 
+def test_history_pages_keep_replays_and_continue_from_tied_timestamps(subject):
+    _, client, user, other_user, track, other_track = subject
+    url = '/api/history/plays'
+    assert client.get(url).json() == {'items': [], 'next_cursor': None}
+    for owner, track_id, play in [(user, track, '1'), (other_user, track, '2'),
+                                  (user, other_track, '3'), (user, track, '4')]:
+        db.add_history(owner, track_id, playback_id=play, occurred_at='2025-01-02T03:04:05+00:00')
+    page = client.get(url, params={'limit': 2}).json()
+    assert [item['id'] for item in page['items']] == [track, other_track]
+    db.add_history(user, other_track)
+    last = client.get(url, params={'limit': 2, **page['next_cursor']}).json()
+    assert [item['id'] for item in last['items']] == [track]
+    assert last['next_cursor'] is None
+    assert page['items'][0]['history_id'] != last['items'][0]['history_id']
+    assert client.get(url, params={'before_id': 1}).status_code == 422
+    assert len(client.get('/api/history').json()) == 2
+
+
 def test_feedback_exact_retry_reschedules_after_committed_response_loss(subject, monkeypatch):
     _, client, user, _, track, _ = subject
     payload = {'track_id': track, 'event_type': 'finish', 'event_id': 'play',

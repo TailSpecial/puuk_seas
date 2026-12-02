@@ -95,7 +95,9 @@ class TestPlaylistOrder(unittest.TestCase):
         self.assertEqual(resp.json(), {"status": "success"})
         # Повторный GET: порядок сохранился
         self.assertEqual(self._track_order(), new_order)
-        self.assertEqual(self._track_order(), new_order)
+        playlists = self.client.get("/api/playlists", headers=self.headers_owner).json()
+        playlist = next(item for item in playlists if item["id"] == self.playlist_id)
+        self.assertTrue(playlist["coverArt"].endswith(f"/api/cover/{new_order[0]}"))
 
     def test_03_reorder_invalid_composition_returns_400_and_keeps_order(self):
         t1, t2, t3 = self.tracks["t1"], self.tracks["t2"], self.tracks["t3"]
