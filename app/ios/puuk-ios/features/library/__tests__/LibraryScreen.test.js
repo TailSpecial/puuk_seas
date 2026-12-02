@@ -3,9 +3,19 @@ import TestRenderer, { act } from 'react-test-renderer';
 import {
   DeviceEventEmitter,
   RefreshControl,
+  ScrollView,
   ActivityIndicator,
+  ActionSheetIOS,
+  FlatList,
+  StyleSheet,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import LibraryScreen from '../LibraryScreen';
+import LibraryTab from '../LibraryScreen';
+import { LibraryListeningProvider } from '../LibraryListeningContext';
+import ListeningHistoryScreen from '../ListeningHistoryScreen';
+import useDownloaded from '../../downloads/useDownloaded';
+import TrackRowMenu from '../../../shared/components/TrackRowMenu';
 import {
   fetchCatalogWithCache,
   setCachedCatalog,
@@ -16,6 +26,7 @@ import { MenuView } from '@react-native-menu/menu';
 
 jest.mock('@react-native-menu/menu', () => ({ MenuView: 'MenuView' }));
 jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
+jest.mock('../../downloads/useDownloaded', () => ({ __esModule: true, default: jest.fn() }));
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
@@ -60,7 +71,21 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 34 }) }));
+
+function LibraryScreen({ showHistory = false, ...props }) {
+  return (
+    <LibraryListeningProvider key={props.currentUser?.id} userId={props.currentUser?.id}>
+      <LibraryTab {...props} />
+      {showHistory && <ListeningHistoryScreen userId={props.currentUser?.id} {...props} />}
+    </LibraryListeningProvider>
+  );
+}
+
 describe('LibraryScreen', () => {
+  const recentRow = (root, id) => root.findAllByType(View)
+    .find(({ props }) => props.testID === `library-recent-track-${id}`);
+
   const mockNavigation = {
     navigate: jest.fn(),
   };
@@ -94,6 +119,107 @@ describe('LibraryScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    useDownloaded.mockReturnValue(null);
+  });
+
+  it('filters the two-column collection and sorts it by date or name', async () => {
+    authFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { id: 'pl-1', title: 'After Hours', saved_at: '2026-11-30 20:00:00' },
+        { id: 2, title: 'Blue' },
+      ],
+    });
+    fetchCatalogWithCache.mockImplementation(async (endpoint, { onData }) => {
+      onData(endpoint === '/api/playlists'
+        ? [{ ...samplePlaylists[0], created_at: '2026-12-01 20:00:00' }]
+        : []);
+    });
+    const sortSheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
+      .mockImplementation((_, onSelect) => onSelect(1));
+    try {
+      let renderer;
+      await act(async () => {
+        renderer = TestRenderer.create(
+          <LibraryScreen navigation={mockNavigation} currentUser={{ id: 1 }} />,
+        );
+      });
+      const list = () => renderer.root.findByType(FlatList).props;
+      const keys = () => list().data.map((item) => item.key);
+      const favoritesCard = () => renderer.root.findAllByType(MenuView)
+        .find(({ props }) => props.puukPreview?.title === 'Favorites');
+      expect(list().numColumns).toBe(2);
+      expect(keys()).toEqual(['playlist-pl-1', 'album-pl-1', 'album-2']);
+      expect(favoritesCard()).toBeDefined();
+
+      const buttons = () => renderer.root.findAllByType(TouchableOpacity);
+      act(() => buttons().find(({ props }) => props.accessibilityLabel === 'Sort library, By date').props.onPress());
+      expect(keys()).toEqual(['album-pl-1', 'album-2', 'playlist-pl-1']);
+
+      act(() => buttons().find(({ props }) => props.children?.props?.children === 'Albums').props.onPress());
+      expect(keys()).toEqual(['album-pl-1', 'album-2']);
+      favoritesCard().props.onPressAction({ nativeEvent: { event: 'open' } });
+      expect(mockNavigation.navigate).toHaveBeenCalledWith('Playlist', {
+        playlistId: 'favorites',
+        playlistName: 'Favorites',
+      });
+    } finally {
+      sortSheet.mockRestore();
+    }
+  });
+
+  it('opens downloads, plays a recent track, and keeps the full history accessible', async () => {
+    authFetch.mockResolvedValue({ ok: true, json: async () => [] });
+    const recent = [...sampleHistory, ...Array.from({ length: 8 }, (_, i) => ({ id: String(i + 2), title: 'Track ' + (i + 2) }))];
+    fetchCatalogWithCache.mockImplementation(async (endpoint, { onData }) => {
+      onData(endpoint === '/api/history' ? recent : []);
+    });
+    const ready = { trackId: 'offline-one', state: 'ready' };
+    const offlineCover = 'https://puuk.app/api/cover/offline-one';
+    useDownloaded.mockReturnValue({
+      collections: [
+        {
+          progress: { tracks: [{ trackId: 'pending', state: 'queued' }, ready] },
+          tracks: [{ coverArt: 'https://puuk.app/api/cover/pending' }, { coverArt: offlineCover }],
+        },
+        { progress: { tracks: [ready] } },
+      ],
+    });
+    const onPlayTrack = jest.fn();
+    const onPressEllipsis = jest.fn();
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <LibraryScreen
+          navigation={mockNavigation}
+          currentUser={{ id: 1 }}
+          onPlayTrack={onPlayTrack}
+          onPressEllipsis={onPressEllipsis}
+        />,
+      );
+    });
+    const buttons = () => renderer.root.findAllByType(TouchableOpacity);
+    const button = (label) => buttons().find(({ props }) => props.accessibilityLabel === label);
+    const rail = renderer.root.findAllByType(ScrollView).find(({ props }) => props.horizontal);
+    const pairs = rail.props.children.map((column) => column.props.children.map((row) => row.key));
+    expect(pairs).toEqual([['hist-1', '2'], ['3', '4'], ['5', '6'], ['7', '8']]);
+    expect(recentRow(renderer.root, '9')).toBeUndefined();
+    const downloadedCard = button('Downloaded, 1 track offline');
+    expect(downloadedCard.findByProps({ source: offlineCover })).toBeDefined();
+    act(() => downloadedCard.props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Downloaded');
+    const firstRecent = recentRow(renderer.root, 'hist-1');
+    const trackRow = firstRecent.findByType(TrackRowMenu);
+    expect(trackRow.props.entering).toBeUndefined();
+    act(() => trackRow.props.onPress());
+    expect(onPlayTrack).toHaveBeenCalledWith(sampleHistory[0]);
+    const menuButton = firstRecent.findAllByType(TouchableOpacity)
+      .find(({ props }) => props.hitSlop?.top === 12);
+    act(() => menuButton.props.onPress());
+    expect(onPressEllipsis).toHaveBeenCalledWith(sampleHistory[0]);
+    expect(onPlayTrack).toHaveBeenCalledTimes(1);
+    act(() => button('All history').props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('ListeningHistory');
   });
 
   it('показывает кэшированные данные мгновенно (SWR) без зависания на индикаторе загрузки', async () => {
@@ -341,8 +467,8 @@ describe('LibraryScreen', () => {
     expect(fetchCatalogWithCache).not.toHaveBeenCalled();
   });
 
-  it('переключение лайка удаляет трек из favorites и сохраняет в setCachedCatalog', async () => {
-    authFetch.mockResolvedValue({ ok: true });
+  it('показывает лайк из истории в медиатеке и обновляет кэш избранного', async () => {
+    authFetch.mockResolvedValue({ ok: true, json: async () => [] });
     fetchCatalogWithCache.mockImplementation(async (endpoint, options) => {
       if (endpoint === '/api/favorites' && options?.onData) {
         options.onData(sampleFavorites);
@@ -350,13 +476,16 @@ describe('LibraryScreen', () => {
       if (endpoint === '/api/history' && options?.onData) {
         options.onData(sampleHistory);
       }
+      if (endpoint === '/api/history/plays') {
+        options.onData({ items: [{ ...sampleHistory[0], history_id: 1 }], next_cursor: null });
+      }
       return { data: [] };
     });
 
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
-        <LibraryScreen navigation={mockNavigation} currentUser={{ id: 1 }} />,
+        <LibraryScreen showHistory navigation={mockNavigation} currentUser={{ id: 1 }} />,
       );
     });
 
@@ -364,19 +493,10 @@ describe('LibraryScreen', () => {
       renderer.root.findAll((n) => n.props.children === 'Recent Song 1').length,
     ).toBeGreaterThan(0);
 
-    // Находим кнопку лайка
-    const likeButtons = renderer.root.findAll(
-      (node) =>
-        node.props.style &&
-        node.props.style.padding === 6 &&
-        typeof node.props.onPress === 'function',
-    );
-    expect(likeButtons.length).toBeGreaterThan(0);
-
-    // Нажимаем like на треке
-    await act(async () => {
-      await likeButtons[0].props.onPress();
-    });
+    const like = (label) => renderer.root.findAllByType(TouchableOpacity)
+      .find(({ props }) => props.accessibilityLabel === label);
+    await act(async () => { await like('Add to Favorites').props.onPress(); });
+    expect(like('Remove from Favorites')).toBeDefined();
 
     expect(setCachedCatalog).toHaveBeenCalledWith(
       'favorites',
@@ -387,6 +507,35 @@ describe('LibraryScreen', () => {
       expect.stringContaining('/api/tracks/'),
       expect.objectContaining({ method: expect.stringMatching(/POST|DELETE/) }),
     );
+  });
+
+  it('loads older plays including repeats and retries the failed page without replacing the list', async () => {
+    const cursor = { before_time: '2026-01-02T00:00:00+00:00', before_id: 2 };
+    const first = { ...sampleHistory[0], history_id: 2 };
+    fetchCatalogWithCache.mockImplementation(async (endpoint, { onData }) => {
+      if (endpoint === '/api/history/plays') onData({ items: [first], next_cursor: cursor });
+    });
+    authFetch.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({
+      ok: true, json: async () => ({ items: [{ ...first, history_id: 1 }], next_cursor: null }),
+    });
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <LibraryListeningProvider userId={1}><ListeningHistoryScreen userId={1} /></LibraryListeningProvider>,
+      );
+    });
+    const list = () => renderer.root.findByType(FlatList).props;
+    await act(async () => { list().onEndReached(); });
+    expect(list().data).toEqual([first]);
+    const retry = renderer.root.findAllByType(TouchableOpacity)
+      .find(({ props }) => props.children?.props?.children === 'Retry');
+    await act(async () => { await retry.props.onPress(); });
+    expect(list().data.map(list().keyExtractor)).toEqual(['2', '1']);
+    const [url] = authFetch.mock.calls[0];
+    expect(new URL(url, 'https://puuk.app').searchParams.get('before_time')).toBe(cursor.before_time);
+    expect(authFetch.mock.calls[1][0]).toBe(url);
+    act(() => { list().onEndReached(); });
+    expect(authFetch).toHaveBeenCalledTimes(2);
   });
 
   it('событие PUUK_TRACK_DELETED удаляет трек из списков и обновляет кэш', async () => {
@@ -559,7 +708,7 @@ describe('LibraryScreen', () => {
     expect(coverImage).toBeDefined();
   });
 
-  it('треки с отсутствующим ID не считаются играющими при невалидном currentTrack, а совпадающие ID подсвечиваются', async () => {
+  it('выделяет подложку недавнего трека только при совпадении ID', async () => {
     fetchCatalogWithCache.mockImplementation(async (endpoint, options) => {
       if (endpoint === '/api/history') {
         const rawTracks = [
@@ -586,20 +735,10 @@ describe('LibraryScreen', () => {
       );
     });
 
-    // Ни один трек не должен быть подсвечен акцентным цветом активного воспроизведения
-    const playingTitleInvalid = rendererInvalid.root.findByProps({
-      children: 'Playing Song',
-    });
-    expect(playingTitleInvalid.props.style).not.toContainEqual(
-      expect.objectContaining({ color: '#FFDAB9' }),
-    );
-
-    const otherTitleInvalid = rendererInvalid.root.findByProps({
-      children: 'Other Song',
-    });
-    expect(otherTitleInvalid.props.style).not.toContainEqual(
-      expect.objectContaining({ color: '#FFDAB9' }),
-    );
+    const background = (renderer, id) =>
+      StyleSheet.flatten(recentRow(renderer.root, id).props.style).backgroundColor;
+    const baseBackground = background(rendererInvalid, 'track-playing');
+    expect(background(rendererInvalid, 'track-other')).toBe(baseBackground);
 
     // 2. С валидным currentTrack в форме track_id, совпадающим с canonical id
     let rendererPlaying;
@@ -609,23 +748,12 @@ describe('LibraryScreen', () => {
           navigation={mockNavigation}
           currentUser={{ id: 1 }}
           currentTrack={{ track_id: 'track-playing' }}
+          isPlaying
         />,
       );
     });
 
-    // Трек с совпадающим ID подсвечивается, а другой нет
-    const playingTitleValid = rendererPlaying.root.findByProps({
-      children: 'Playing Song',
-    });
-    expect(playingTitleValid.props.style).toContainEqual(
-      expect.objectContaining({ color: '#FFDAB9' }),
-    );
-
-    const otherTitleValid = rendererPlaying.root.findByProps({
-      children: 'Other Song',
-    });
-    expect(otherTitleValid.props.style).not.toContainEqual(
-      expect.objectContaining({ color: '#FFDAB9' }),
-    );
+    expect(background(rendererPlaying, 'track-playing')).not.toBe(baseBackground);
+    expect(background(rendererPlaying, 'track-other')).toBe(baseBackground);
   });
 });

@@ -1,77 +1,27 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
-import { musicLabel } from '../../shared/localization/musicLabel';
 import React, { useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   FlatList,
   Platform,
   DeviceEventEmitter,
   ActivityIndicator,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { FadeInDown } from 'react-native-reanimated';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
-import CoverImage from '../../shared/media/CoverImage';
+import CatalogTrackRow from './CatalogTrackRow';
 import YourMixCard from './YourMixCard';
 import GenreMixesSection from './GenreMixesSection';
 import RecentlyListenedSection from './RecentlyListenedSection';
 import { useRecentlyListened } from './useRecentlyListened';
-
-const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
 
 const SectionHeader = ({ title }) => (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
   </View>
 );
-
-const LibraryTrackRow = React.memo(function LibraryTrackRow({
-  track,
-  onPress,
-  index,
-  onPressEllipsis,
-}) {
-  const translate = useTranslation();
-  const handlePress = useCallback(() => {
-    if (onPress) onPress(track);
-  }, [onPress, track]);
-
-  const handleEllipsis = useCallback(() => {
-    if (onPressEllipsis) onPressEllipsis(track);
-  }, [onPressEllipsis, track]);
-
-  return (
-    <TrackRowMenu
-      track={track}
-      as={AnimatedTouchable}
-      entering={FadeInDown.delay(Math.min(index * 20, 300)).duration(350)}
-      style={styles.libraryRow}
-      activeOpacity={0.6}
-      onPress={handlePress}
-    >
-      <CoverImage source={track.coverArt} style={styles.libraryRowImage} />
-      <View style={styles.libraryRowInfo}>
-        <Text style={styles.libraryRowTitle} numberOfLines={1}>
-          {musicLabel(track.title, translate)}
-        </Text>
-        <Text style={styles.libraryRowArtist} numberOfLines={1}>
-          {musicLabel(track.artist, translate)}
-        </Text>
-      </View>
-      <TouchableOpacity
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        onPress={handleEllipsis}
-      >
-        <Ionicons name="ellipsis-horizontal" size={18} color="#555" />
-      </TouchableOpacity>
-    </TrackRowMenu>
-  );
-});
 
 export default function HomeScreen({
   tracks = [],
@@ -124,10 +74,10 @@ export default function HomeScreen({
 
   const renderItem = useCallback(
     ({ item, index }) => (
-      <LibraryTrackRow
+      <CatalogTrackRow
         track={item}
         onPress={onPlayTrack}
-        index={index}
+        animationIndex={index}
         onPressEllipsis={onAddToPlaylist || onPressEllipsis}
       />
     ),
@@ -280,33 +230,6 @@ const styles = StyleSheet.create({
   },
   libraryList: {
     paddingHorizontal: 20,
-  },
-  libraryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
-  libraryRowImage: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    backgroundColor: '#1c1c1e',
-  },
-  libraryRowInfo: {
-    flex: 1,
-    marginLeft: 14,
-    justifyContent: 'center',
-  },
-  libraryRowTitle: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#ffffff',
-    marginBottom: 3,
-  },
-  libraryRowArtist: {
-    fontSize: 14,
-    color: '#8e8e93',
   },
   loadingMoreContainer: {
     paddingVertical: 16,

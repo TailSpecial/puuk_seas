@@ -348,12 +348,19 @@ test('opening Favorites waits for the in-flight rating attempt before reading', 
   }
 });
 
+function libraryWithListeningProvider(props) {
+  const React = require('react');
+  const LibraryScreen = require('../../../features/library/LibraryScreen').default;
+  const { LibraryListeningProvider } = require('../../../features/library/LibraryListeningContext');
+  return React.createElement(LibraryListeningProvider, { userId: props.currentUser.id },
+    React.createElement(LibraryScreen, props));
+}
+
 test('Library shows the saved overlay while the in-flight rating attempt blocks Favorites GET', async () => {
   jest.useRealTimers();
   const React = require('react');
   const TestRenderer = require('react-test-renderer');
   const { act } = TestRenderer;
-  const LibraryScreen = require('../../../features/library/LibraryScreen').default;
   const index = require('../..');
   index.getOfflineSession = () => mockActive;
   index.isOfflineSessionCurrent = session => session === mockActive;
@@ -370,7 +377,7 @@ test('Library shows the saved overlay while the in-flight rating attempt blocks 
   let renderer;
   const favoritesReads = () => authFetch.mock.calls.filter(([url, options]) => url === '/api/favorites' && (options?.method || 'GET') === 'GET');
   try {
-    await act(async () => { renderer = TestRenderer.create(React.createElement(LibraryScreen, { currentUser: { id: 1 }, navigation: { navigate() {} } })); });
+    await act(async () => { renderer = TestRenderer.create(libraryWithListeningProvider({ currentUser: { id: 1 }, navigation: { navigate() {} } })); });
     expect(renderer.root.findAll(node => node.type === 'Text' && node.props.children === '2 tracks')).toHaveLength(1);
     expect(favoritesReads()).toHaveLength(0);
     await act(async () => { releasePut(); await flush(); });
@@ -397,7 +404,7 @@ test.each(['Playlist', 'Library'])('%s does not issue a Favorites read after the
   const { act } = TestRenderer;
   const Screen = screen === 'Playlist'
     ? require('../../../features/playlists/PlaylistScreen').default
-    : require('../../../features/library/LibraryScreen').default;
+    : libraryWithListeningProvider;
   const index = require('../..');
   index.getOfflineSession = () => mockActive;
   index.isOfflineSessionCurrent = session => session === mockActive;

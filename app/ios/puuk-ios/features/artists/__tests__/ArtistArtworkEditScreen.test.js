@@ -10,6 +10,9 @@ import {
 } from '../../../shared/api/artists';
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('@react-navigation/native-stack', () => ({
+  createNativeStackNavigator: () => ({ Navigator: ({ children }) => children, Screen: () => null }),
+}));
 jest.mock('../../../navigation/MainTabs', () => () => null);
 jest.mock('../../../features/albums/AlbumScreen', () => () => null);
 jest.mock('../../../features/albums/AlbumEditScreen', () => () => null);
@@ -153,54 +156,23 @@ describe('ArtistArtworkEditScreen', () => {
       ).toBeGreaterThan(0);
     });
 
-    test('доказывает production wiring через RootNavigator без передачи route.params.currentUser', async () => {
-      const renderRootNav = RootNavigator.type || RootNavigator;
-      // 1. Проверяем не-администратора через RootNavigator wiring
-      const userNavElement = renderRootNav({ currentUser: regularUser });
-      const userScreenDef = React.Children.toArray(userNavElement.props.children).find(
-        (child) => child.props?.name === 'ArtistEdit',
-      );
-      expect(userScreenDef).toBeDefined();
-
-      let rendererUser;
-      await act(async () => {
-        const screenElement = userScreenDef.props.children({
-          route: { params: { artistId: sampleArtist.id, artist: sampleArtist } },
-          navigation: mockNavigation,
+    test.each([[regularUser, true], [adminUser, false]])(
+      'RootNavigator передаёт роль аккаунта %j при открытии ArtistEdit',
+      async (user, restricted) => {
+        let navigator, renderer;
+        await act(async () => { navigator = TestRenderer.create(<RootNavigator currentUser={user} />); });
+        const screen = navigator.root.findByProps({ name: 'ArtistEdit' });
+        await act(async () => {
+          renderer = TestRenderer.create(screen.props.children({
+            route: { params: { artistId: sampleArtist.id, artist: sampleArtist } },
+            navigation: mockNavigation,
+          }));
         });
-        rendererUser = TestRenderer.create(screenElement);
-      });
-
-      expect(
-        rendererUser.root.findAllByProps({ testID: 'admin-restricted-view' }).length,
-      ).toBeGreaterThan(0);
-      expect(
-        rendererUser.root.findAllByProps({ testID: 'save-artwork-button' }),
-      ).toHaveLength(0);
-
-      // 2. Проверяем администратора через RootNavigator wiring
-      const adminNavElement = renderRootNav({ currentUser: adminUser });
-      const adminScreenDef = React.Children.toArray(adminNavElement.props.children).find(
-        (child) => child.props?.name === 'ArtistEdit',
-      );
-      expect(adminScreenDef).toBeDefined();
-
-      let rendererAdmin;
-      await act(async () => {
-        const screenElement = adminScreenDef.props.children({
-          route: { params: { artistId: sampleArtist.id, artist: sampleArtist } },
-          navigation: mockNavigation,
-        });
-        rendererAdmin = TestRenderer.create(screenElement);
-      });
-
-      expect(
-        rendererAdmin.root.findAllByProps({ testID: 'admin-restricted-view' }),
-      ).toHaveLength(0);
-      expect(
-        rendererAdmin.root.findAllByProps({ testID: 'save-artwork-button' }).length,
-      ).toBeGreaterThan(0);
-    });
+        expect(renderer.root.findAllByProps({ testID: 'admin-restricted-view' }).length > 0).toBe(restricted);
+        expect(renderer.root.findAllByProps({ testID: 'save-artwork-button' }).length > 0).toBe(!restricted);
+        await act(async () => { renderer.unmount(); navigator.unmount(); });
+      },
+    );
   });
 
   describe('Artwork Display & Header Truncation', () => {

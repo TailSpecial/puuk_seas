@@ -127,6 +127,9 @@ export default function AppHeader({
             <TouchableOpacity
               style={styles.actionButton}
               onPress={onAddPlaylist}
+              accessibilityRole="button"
+              accessibilityLabel={translate('newPlaylist')}
+              accessible={isLibraryTab}
               activeOpacity={0.7}
               hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
             >

@@ -79,7 +79,9 @@ export default function ArtistSelector({
         id: artists.length === 1 ? artistActions[0].id : 'artists',
         title: translate('goToArtist'),
         image: 'go-to-artist-singing',
-        ...(artists.length > 1 ? { subactions: artistActions } : {}),
+        ...(artists.length === 1
+          ? { subtitle: artists[0].name }
+          : { subactions: artistActions }),
       },
       ...(entity?.album_id && onAlbumSelect
         ? [

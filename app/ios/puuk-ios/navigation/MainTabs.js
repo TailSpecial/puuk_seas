@@ -156,23 +156,23 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
     (tabProps) => (
       <LibraryScreen
         {...tabProps}
+        key={currentUser?.id ?? 'guest'}
+        isActive={isFocused && activeTab === 'Library'}
         isPlaying={isPlaying}
         currentTrack={currentTrack}
         onPlayTrack={playTrack}
-        onPlayTrackList={playTrackList}
         onPressEllipsis={setTrackToManage}
         currentUser={currentUser}
-        onOpenAuthModal={onOpenAuthModal}
       />
     ),
     [
+      isFocused,
+      activeTab,
       isPlaying,
       currentTrack,
       playTrack,
-      playTrackList,
       setTrackToManage,
       currentUser,
-      onOpenAuthModal,
     ],
   );
 
