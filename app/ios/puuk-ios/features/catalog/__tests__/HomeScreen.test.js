@@ -12,6 +12,7 @@ import HomeScreen from '../HomeScreen';
 import YourMixCard from '../YourMixCard';
 import { useRecentlyListened } from '../useRecentlyListened';
 import { deriveCoverPalette } from '../../../shared/color/coverPalette';
+import { requestAudioReactivity } from '../../../shared/audio/audioReactivity';
 
 jest.mock('../useRecentlyListened', () => ({
   useRecentlyListened: jest.fn(() => ({
@@ -443,5 +444,29 @@ describe('HomeScreen', () => {
       flatList.props.onEndReached();
     });
     expect(onLoadMoreTracks).toHaveBeenCalledTimes(1);
+  });
+
+  test('falls back to HomeAmbientBackground when native PuukAmbient is unavailable', () => {
+    let renderer;
+    act(() => {
+      renderer = TestRenderer.create(
+        <HomeScreen
+          tracks={mockTracks}
+          currentTrack={{ ...mockTracks[0], cover_color: '#2463EB' }}
+          isPlaying
+          isVisible
+        />,
+      );
+    });
+
+    expect(
+      renderer.root.findAllByProps({ testID: 'home-ambient-background' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      renderer.root.findAllByProps({ testID: 'native-ambient-background' }),
+    ).toHaveLength(0);
+    expect(requestAudioReactivity).toHaveBeenCalledTimes(1);
+
+    act(() => renderer.unmount());
   });
 });

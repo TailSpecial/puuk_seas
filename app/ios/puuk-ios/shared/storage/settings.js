@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = {
   language: 'en', // 'en' | 'ru'
   accentColor: DEFAULT_ACCENT,
   glassMaterial: 'liquid', // 'liquid' | 'frosted' | 'solid'
+  homeBackground: 'lava', // 'lava' | 'silk'
   miniPlayerCoverTint: false,
   audioQuality: 'high', // 'high' (320k) | 'medium' (256k) | 'low' (128k)
   hapticsEnabled: true,
@@ -27,12 +28,17 @@ export const DEFAULT_SETTINGS = {
 const normalizeLanguage = (language) => language === 'ru' ? 'ru' : DEFAULT_SETTINGS.language;
 
 const GLASS_MATERIALS = ['liquid', 'frosted', 'solid'];
+const HOME_BACKGROUNDS = ['lava', 'silk'];
 
 // Appearance values come from storage or UI; invalid ones fall back to defaults.
 const normalizeAppearanceSetting = (key, value) => {
   if (key === 'accentColor') return deriveAccent(value).accent;
   if (key === 'glassMaterial')
     return GLASS_MATERIALS.includes(value) ? value : DEFAULT_SETTINGS.glassMaterial;
+  if (key === 'homeBackground')
+    return HOME_BACKGROUNDS.includes(value)
+      ? value
+      : DEFAULT_SETTINGS.homeBackground;
   if (key === 'miniPlayerCoverTint') return value === true;
   return value;
 };
@@ -65,7 +71,12 @@ export const loadSettings = async () => {
       cachedSettings.language = normalizeLanguage(cachedSettings.language);
       for (const key of ['offlineBudgetBytes', 'waveReserveMinutes'])
         cachedSettings[key] = normalizeOfflineSetting(key, cachedSettings[key]);
-      for (const key of ['accentColor', 'glassMaterial', 'miniPlayerCoverTint'])
+      for (const key of [
+        'accentColor',
+        'glassMaterial',
+        'homeBackground',
+        'miniPlayerCoverTint',
+      ])
         cachedSettings[key] = normalizeAppearanceSetting(key, cachedSettings[key]);
     }
   } catch (e) {

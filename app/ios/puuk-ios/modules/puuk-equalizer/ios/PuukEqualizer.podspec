@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'PuukEqualizer'
   s.version = '1.0.0'
-  s.summary = 'Seven-band playback equalizer for Puuk'
+  s.summary = 'Seven-band playback equalizer and ambient Metal renderer for Puuk'
   s.homepage = 'https://puuk.fun'
   s.license = 'UNLICENSED'
   s.author = 'Puuk'
@@ -11,5 +11,5 @@ Pod::Spec.new do |s|
   s.swift_version = '5.9'
   s.source_files = '*.{swift,h,m,c}'
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'AVFoundation', 'MediaToolbox'
+  s.frameworks = 'AVFoundation', 'MediaToolbox', 'Metal', 'MetalKit'
 end

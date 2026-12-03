@@ -1,10 +1,49 @@
 #import "PUEqualizerMix.h"
+#import "AudioLevelMeter.h"
 #import "EqualizerDSP.h"
 #import "ReverbDSP.h"
 #import <MediaToolbox/MediaToolbox.h>
+#include <mach/mach_time.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+
+// Lock-free snapshot written on the real-time audio render thread and read on
+// the main/display thread. Writer is wait-free (relaxed stores + release
+// sequence increment); reader retries briefly if a write overlaps.
+typedef struct {
+  _Atomic(float) rms;
+  _Atomic(float) bassRms;
+  _Atomic(uint64_t) hostTime;
+  _Atomic(uint64_t) sequence;
+} PUAudioLevelSnapshot;
+
+static PUAudioLevelSnapshot gAudioLevels;
+
+static inline void publishAudioLevels(PUAudioLevels levels) {
+  atomic_store_explicit(&gAudioLevels.rms, levels.rms, memory_order_relaxed);
+  atomic_store_explicit(&gAudioLevels.bassRms, levels.bassRms, memory_order_relaxed);
+  atomic_store_explicit(&gAudioLevels.hostTime, mach_absolute_time(), memory_order_relaxed);
+  atomic_fetch_add_explicit(&gAudioLevels.sequence, 1, memory_order_release);
+}
+
+void PUAudioLevelsRead(float *_Nullable rms, float *_Nullable bassRms, uint64_t *_Nullable sequence) {
+  float r = 0.0f;
+  float b = 0.0f;
+  uint64_t seq = 0;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    seq = atomic_load_explicit(&gAudioLevels.sequence, memory_order_acquire);
+    r = atomic_load_explicit(&gAudioLevels.rms, memory_order_relaxed);
+    b = atomic_load_explicit(&gAudioLevels.bassRms, memory_order_relaxed);
+    if (seq == atomic_load_explicit(&gAudioLevels.sequence, memory_order_acquire)) {
+      break;
+    }
+  }
+  if (rms) *rms = r;
+  if (bassRms) *bassRms = b;
+  if (sequence) *sequence = seq;
+}
 
 // One atomic word publishes the seven gains together. The render thread owns
 // its filter histories and never calls Swift, JavaScript, or a lock.
@@ -17,8 +56,10 @@ typedef struct {
   double rate;
   UInt32 channels;
   size_t fade;
+  bool reverbSeen;
   PUEQCurve curve, previous;
   PUEQDelay *delays, *previousDelays;
+  PUAudioLevelMeter meter;
 } TapState;
 
 @implementation PUEqualizerMix {
@@ -99,7 +140,47 @@ static void prepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames,
   s->delays = calloc(s->channels, PU_EQ_BANDS * sizeof(PUEQDelay));
   s->previousDelays = calloc(s->channels, PU_EQ_BANDS * sizeof(PUEQDelay));
   s->applied = UINT64_MAX;
+  s->fade = 0;
+  s->reverbSeen = false;
   s->curve = (PUEQCurve){.flat = true, .preamp = 1};
+  s->previous = s->curve;
+  PUAudioLevelMeterInit(&s->meter, s->rate);
+}
+
+static inline void measureAudioBuffers(TapState *s, const AudioBufferList *buffers, size_t frames) {
+  if (!buffers || buffers->mNumberBuffers == 0 || frames == 0) return;
+  if (buffers->mNumberBuffers == 1) {
+    AudioBuffer b = buffers->mBuffers[0];
+    if (!b.mData || b.mNumberChannels == 0) return;
+    size_t count = MIN(frames, b.mDataByteSize / sizeof(float) / b.mNumberChannels);
+    if (count == 0) return;
+    PUAudioLevels levels = PUAudioLevelMeterProcessInterleaved(
+        &s->meter, (const float *)b.mData, b.mNumberChannels, count);
+    publishAudioLevels(levels);
+    return;
+  }
+  enum { kMaxPlanarChannels = 8 };
+  const float *ptrs[kMaxPlanarChannels];
+  size_t chCount = 0;
+  size_t count = frames;
+  for (UInt32 i = 0; i < buffers->mNumberBuffers && chCount < kMaxPlanarChannels; ++i) {
+    AudioBuffer b = buffers->mBuffers[i];
+    if (!b.mData || b.mNumberChannels == 0) return;
+    size_t bFrames = b.mDataByteSize / sizeof(float) / b.mNumberChannels;
+    if (bFrames < count) count = bFrames;
+    if (b.mNumberChannels == 1) {
+      ptrs[chCount++] = (const float *)b.mData;
+    } else {
+      if (count == 0) return;
+      PUAudioLevels levels = PUAudioLevelMeterProcessInterleaved(
+          &s->meter, (const float *)b.mData, b.mNumberChannels, count);
+      publishAudioLevels(levels);
+      return;
+    }
+  }
+  if (chCount == 0 || count == 0) return;
+  PUAudioLevels levels = PUAudioLevelMeterProcessPlanar(&s->meter, ptrs, chCount, count);
+  publishAudioLevels(levels);
 }
 
 static void process(MTAudioProcessingTapRef tap, CMItemCount requested,
@@ -108,35 +189,55 @@ static void process(MTAudioProcessingTapRef tap, CMItemCount requested,
   OSStatus status = MTAudioProcessingTapGetSourceAudio(tap, requested, buffers, outFlags, NULL, frames);
   TapState *s = MTAudioProcessingTapGetStorage(tap);
   if (status || *frames <= 0 || !s || !s->delays || !s->previousDelays) return;
+  const bool startOfStream = ((flags | *outFlags) & kMTAudioProcessingTapFlag_StartOfStream) != 0;
+  if (startOfStream) PUAudioLevelMeterReset(&s->meter);
+
   uint64_t packed = atomic_load_explicit(s->settings, memory_order_relaxed);
   if (s->applied != packed) {
     int gains[PU_EQ_BANDS];
     for (int i = 0; i < PU_EQ_BANDS; ++i) gains[i] = (int)((packed >> (5*i)) & 31) - 12;
+    PUEQCurve nextCurve = PUEQMakeCurve(gains, s->rate);
     s->previous = s->curve;
-    memcpy(s->previousDelays, s->delays, s->channels * PU_EQ_BANDS * sizeof(PUEQDelay));
-    memset(s->delays, 0, s->channels * PU_EQ_BANDS * sizeof(PUEQDelay));
-    s->curve = PUEQMakeCurve(gains, s->rate);
-    s->fade = PU_EQ_FADE;
+    s->curve = nextCurve;
+    if (s->previous.flat && s->curve.flat) {
+      s->fade = 0;
+    } else {
+      memcpy(s->previousDelays, s->delays, s->channels * PU_EQ_BANDS * sizeof(PUEQDelay));
+      memset(s->delays, 0, s->channels * PU_EQ_BANDS * sizeof(PUEQDelay));
+      s->fade = PU_EQ_FADE;
+    }
     s->applied = packed;
   }
-  UInt32 channel = 0;
+
   unsigned reverbPercent = atomic_load_explicit(s->reverbPercent, memory_order_relaxed);
-  for (UInt32 i = 0; i < buffers->mNumberBuffers; ++i) {
-    AudioBuffer b = buffers->mBuffers[i];
-    if (!b.mData || !b.mNumberChannels || channel + b.mNumberChannels > s->channels) return;
-    size_t count = MIN((size_t)*frames, b.mDataByteSize / sizeof(float) / b.mNumberChannels);
-    for (UInt32 c = 0; c < b.mNumberChannels; ++c, ++channel) {
-      PUEQProcess((float *)b.mData + c, count, b.mNumberChannels, &s->curve,
-                  s->delays + channel * PU_EQ_BANDS, &s->previous,
-                  s->previousDelays + channel * PU_EQ_BANDS, s->fade);
-      if (s->reverbs) {
-        PUReverb *reverb = s->reverbs[channel];
-        if ((flags | *outFlags) & kMTAudioProcessingTapFlag_StartOfStream) PUReverbReset(reverb);
-        PUReverbProcess(reverb, (float *)b.mData + c, count, b.mNumberChannels, reverbPercent);
+  if (reverbPercent > 0) s->reverbSeen = true;
+  const bool eqActive = !s->curve.flat || s->fade > 0;
+  const bool reverbActive = (s->reverbs != NULL) && (reverbPercent > 0 || s->reverbSeen);
+
+  if (eqActive || reverbActive) {
+    UInt32 channel = 0;
+    for (UInt32 i = 0; i < buffers->mNumberBuffers; ++i) {
+      AudioBuffer b = buffers->mBuffers[i];
+      if (!b.mData || !b.mNumberChannels || channel + b.mNumberChannels > s->channels) return;
+      size_t count = MIN((size_t)*frames, b.mDataByteSize / sizeof(float) / b.mNumberChannels);
+      for (UInt32 c = 0; c < b.mNumberChannels; ++c, ++channel) {
+        if (eqActive) {
+          PUEQProcess((float *)b.mData + c, count, b.mNumberChannels, &s->curve,
+                      s->delays + channel * PU_EQ_BANDS, &s->previous,
+                      s->previousDelays + channel * PU_EQ_BANDS, s->fade);
+        }
+        if (reverbActive) {
+          PUReverb *reverb = s->reverbs[channel];
+          if (startOfStream) PUReverbReset(reverb);
+          PUReverbProcess(reverb, (float *)b.mData + c, count, b.mNumberChannels, reverbPercent);
+        }
       }
     }
+    if (startOfStream && reverbPercent == 0) s->reverbSeen = false;
   }
   s->fade = s->fade > (size_t)*frames ? s->fade - (size_t)*frames : 0;
+
+  measureAudioBuffers(s, buffers, (size_t)*frames);
 }
 
 - (AVAudioMix *)mixForTrack:(AVAssetTrack *)track {

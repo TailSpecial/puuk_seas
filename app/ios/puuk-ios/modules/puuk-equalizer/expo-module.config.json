@@ -1,4 +1,4 @@
 {
   "platforms": ["apple"],
-  "apple": { "modules": ["PuukEqualizerModule"] }
+  "apple": { "modules": ["PuukEqualizerModule", "PuukAmbientModule"] }
 }

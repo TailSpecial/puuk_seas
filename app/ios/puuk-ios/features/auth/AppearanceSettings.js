@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -18,7 +18,13 @@ import {
   useThemedStyles,
 } from '../../shared/theme';
 import ReducedTransparencyContext from '../../shared/theme/ReducedTransparencyContext';
-import { t, updateSetting } from '../../shared/storage/settings';
+import {
+  addSettingsListener,
+  getSettings,
+  t,
+  updateSetting,
+} from '../../shared/storage/settings';
+import { deriveCoverPalette, hexToRgba } from '../../shared/color/coverPalette';
 import AccentPalette from './AccentPalette';
 
 const materials = [
@@ -26,20 +32,117 @@ const materials = [
   ['frosted', 'materialFrosted'],
   ['solid', 'materialSolid'],
 ];
+const homeBackgrounds = [
+  ['lava', 'homeBackgroundLava'],
+  ['silk', 'homeBackgroundSilk'],
+];
 // Keep the sample artwork fixed so the cover tint and interface accent can be compared.
 const artwork = ['iris', 'rose', 'amber'].map(
   (id) => ACCENT_PRESETS.find((preset) => preset.id === id).hex,
 );
 
+function BackgroundPreviewSwatch({
+  mode,
+  palette,
+  backgroundColor,
+  accentColor,
+  selected,
+  styles,
+}) {
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      testID={`home-background-preview-${mode}`}
+      style={[
+        styles.bgSwatch,
+        { backgroundColor: palette.baseTop },
+        selected && [styles.selectedBgSwatch, { borderColor: accentColor }],
+      ]}
+    >
+      {mode === 'lava' ? (
+        <>
+          <LinearGradient
+            colors={[palette.baseTop, palette.deep, backgroundColor]}
+            locations={[0, 0.55, 1]}
+            start={{ x: 0.15, y: 0 }}
+            end={{ x: 0.9, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.lavaBlobPrimary}>
+            <LinearGradient
+              colors={[
+                palette.highlight,
+                hexToRgba(palette.primary, 0.85),
+                hexToRgba(palette.deep, 0),
+              ]}
+              locations={[0, 0.52, 1]}
+              start={{ x: 0.25, y: 0.2 }}
+              end={{ x: 0.9, y: 0.9 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+          <View style={styles.lavaBlobAdjacent}>
+            <LinearGradient
+              colors={[
+                palette.adjacent,
+                hexToRgba(palette.primary, 0.65),
+                hexToRgba(palette.deep, 0),
+              ]}
+              locations={[0, 0.56, 1]}
+              start={{ x: 0.2, y: 0.2 }}
+              end={{ x: 0.9, y: 0.9 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+        </>
+      ) : (
+        <LinearGradient
+          colors={[
+            palette.baseTop,
+            palette.adjacent,
+            palette.highlight,
+            palette.primary,
+            palette.deep,
+          ]}
+          locations={[0, 0.28, 0.52, 0.76, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
+    </View>
+  );
+}
+
 export default function AppearanceSettings({ lang, onDrag }) {
-  const { colors, preferences, liquidGlassAvailable } = useTheme();
+  const { colors, preferences, liquidGlassAvailable, reduceMotion } = useTheme();
   const reduced = useContext(ReducedTransparencyContext);
   const styles = useThemedStyles(createStyles);
   const { width, fontScale } = useWindowDimensions();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draft, setDraft] = useState(null);
+  const [homeBackground, setHomeBackground] = useState(
+    () => getSettings().homeBackground ?? 'lava',
+  );
+  useEffect(() => {
+    const unsub = addSettingsListener((next) => {
+      const nextBg =
+        next?.homeBackground ??
+        (next?.key === 'homeBackground' ? next.value : null);
+      if (nextBg === 'lava' || nextBg === 'silk') setHomeBackground(nextBg);
+    });
+    setHomeBackground(getSettings().homeBackground ?? 'lava');
+    return unsub;
+  }, []);
   const custom = !ACCENT_PRESETS.some(({ hex }) => hex === colors.accent);
   const preview = draft ? deriveAccent(draft) : colors;
+  const bgPalette = useMemo(
+    () => deriveCoverPalette(preview.accent),
+    [preview.accent],
+  );
+  const stacked = fontScale > 1.35 || width < 330;
   const closePalette = () => {
     setPaletteOpen(false);
     setDraft(null);
@@ -132,12 +235,7 @@ export default function AppearanceSettings({ lang, onDrag }) {
 
         <View style={styles.divider} />
         <Text style={styles.label}>{t('glassMaterial', lang)}</Text>
-        <View
-          style={[
-            styles.segments,
-            (fontScale > 1.35 || width < 330) && styles.stacked,
-          ]}
-        >
+        <View style={[styles.segments, stacked && styles.stacked]}>
           {materials.map(([id, labelKey]) => {
             const selected = preferences.glassMaterial === id;
             return (
@@ -173,6 +271,58 @@ export default function AppearanceSettings({ lang, onDrag }) {
         )}
         {reduced && (
           <Text style={styles.note}>{t('reducedUsesSolid', lang)}</Text>
+        )}
+
+        <View style={styles.divider} />
+        <Text style={styles.label}>{t('homeBackground', lang)}</Text>
+        <View
+          style={[
+            styles.segments,
+            styles.bgSegments,
+            stacked && styles.stacked,
+          ]}
+        >
+          {homeBackgrounds.map(([id, labelKey]) => {
+            const selected = homeBackground === id;
+            return (
+              <TouchableOpacity
+                key={id}
+                accessibilityRole="radio"
+                accessibilityLabel={t(labelKey, lang)}
+                accessibilityState={{ selected }}
+                activeOpacity={0.8}
+                onPress={() => updateSetting('homeBackground', id)}
+                style={[
+                  styles.segment,
+                  styles.bgSegment,
+                  stacked && styles.bgSegmentStacked,
+                  selected && styles.selectedSegment,
+                ]}
+              >
+                <BackgroundPreviewSwatch
+                  mode={id}
+                  palette={bgPalette}
+                  backgroundColor={colors.background}
+                  accentColor={preview.accent}
+                  selected={selected}
+                  styles={styles}
+                />
+                <Text
+                  style={[
+                    styles.segmentLabel,
+                    stacked && styles.stackedLabel,
+                    selected && styles.selectedLabel,
+                  ]}
+                >
+                  {t(labelKey, lang)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        <Text style={styles.note}>{t('homeBackgroundHint', lang)}</Text>
+        {Boolean(reduceMotion) && (
+          <Text style={styles.note}>{t('homeBackgroundStill', lang)}</Text>
         )}
 
         <View style={styles.divider} />
@@ -305,6 +455,46 @@ function createStyles({ colors, radii, spacing, typography }) {
       textAlign: 'center',
     },
     selectedLabel: { color: colors.textPrimary, fontWeight: '600' },
+    bgSegments: { gap: spacing.xxs },
+    bgSegment: {
+      paddingVertical: spacing.xs,
+      gap: spacing.xxs,
+    },
+    bgSegmentStacked: {
+      flex: 0,
+      flexDirection: 'row',
+      justifyContent: 'flex-start',
+      paddingHorizontal: spacing.sm,
+      gap: spacing.sm,
+    },
+    stackedLabel: { textAlign: 'left', flexShrink: 1 },
+    bgSwatch: {
+      width: 60,
+      height: 40,
+      borderRadius: radii.sm,
+      overflow: 'hidden',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.glassBorder,
+    },
+    selectedBgSwatch: { borderWidth: 1.5 },
+    lavaBlobPrimary: {
+      position: 'absolute',
+      width: 38,
+      height: 38,
+      borderRadius: radii.full,
+      top: -7,
+      left: -4,
+      overflow: 'hidden',
+    },
+    lavaBlobAdjacent: {
+      position: 'absolute',
+      width: 34,
+      height: 34,
+      borderRadius: radii.full,
+      bottom: -8,
+      right: -3,
+      overflow: 'hidden',
+    },
     note: {
       ...typography.footnote,
       color: colors.textSecondary,

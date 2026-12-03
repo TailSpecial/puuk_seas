@@ -1,13 +1,19 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, Text, TouchableOpacity } from 'react-native';
+import {
+  AccessibilityInfo,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+} from 'react-native';
 import { BlurView } from 'expo-blur';
 import {
   ACCENT_PRESETS,
   GlassSurface,
   ThemeProvider,
 } from '../../../shared/theme';
-import { getSettings, t } from '../../../shared/storage/settings';
+import * as settings from '../../../shared/storage/settings';
+import { getSettings, t, updateSetting } from '../../../shared/storage/settings';
 import AppearanceSettings from '../AppearanceSettings';
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Icon' }));
@@ -79,6 +85,88 @@ test('updates the live preview, radio selections and Russian material hints', as
     );
   } finally {
     if (tree) await act(async () => tree.unmount());
+    jest.restoreAllMocks();
+  }
+});
+
+test('renders Home background options, updates setting on Silk selection, and shows Reduce Motion note', async () => {
+  await updateSetting('homeBackground', 'lava');
+  const updateSpy = jest.spyOn(settings, 'updateSetting');
+  let notifyReduceMotion;
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled')
+    .mockResolvedValue(false);
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  jest
+    .spyOn(AccessibilityInfo, 'addEventListener')
+    .mockImplementation((event, callback) => {
+      if (event === 'reduceMotionChanged') notifyReduceMotion = callback;
+      return { remove: jest.fn() };
+    });
+
+  let tree;
+  try {
+    await act(async () => {
+      tree = TestRenderer.create(
+        <ThemeProvider>
+          <AppearanceSettings lang="en" />
+        </ThemeProvider>,
+      );
+    });
+
+    const radio = (label) =>
+      tree.root
+        .findAllByType(TouchableOpacity)
+        .find(
+          ({ props }) =>
+            props.accessibilityRole === 'radio' &&
+            props.accessibilityLabel === label,
+        );
+    const hasText = (key) =>
+      tree.root
+        .findAllByType(Text)
+        .some(({ props }) => props.children === t(key, 'en'));
+
+    expect(hasText('homeBackground')).toBe(true);
+    expect(hasText('homeBackgroundHint')).toBe(true);
+    expect(hasText('homeBackgroundStill')).toBe(false);
+
+    const lavaRadio = radio('Lava');
+    const silkRadio = radio('Silk');
+    expect(lavaRadio).toBeDefined();
+    expect(silkRadio).toBeDefined();
+    expect(lavaRadio.props.accessibilityState).toEqual({ selected: true });
+    expect(silkRadio.props.accessibilityState).toEqual({ selected: false });
+
+    // Both static 60x40 (radius 10) preview swatches are rendered.
+    for (const mode of ['lava', 'silk']) {
+      const swatch = tree.root.findByProps({
+        testID: `home-background-preview-${mode}`,
+      });
+      const flat = StyleSheet.flatten(swatch.props.style);
+      expect(flat.width).toBe(60);
+      expect(flat.height).toBe(40);
+      expect(flat.borderRadius).toBe(10);
+    }
+
+    // Selecting Silk calls updateSetting('homeBackground', 'silk') and updates radio state.
+    await act(async () => silkRadio.props.onPress());
+    expect(updateSpy).toHaveBeenCalledWith('homeBackground', 'silk');
+    expect(getSettings().homeBackground).toBe('silk');
+    expect(radio('Silk').props.accessibilityState).toEqual({ selected: true });
+    expect(radio('Lava').props.accessibilityState).toEqual({ selected: false });
+
+    // Enabling Reduce Motion shows the stillness note.
+    await act(async () => notifyReduceMotion(true));
+    expect(hasText('homeBackgroundStill')).toBe(true);
+
+    await act(async () => notifyReduceMotion(false));
+    expect(hasText('homeBackgroundStill')).toBe(false);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+    await updateSetting('homeBackground', 'lava');
     jest.restoreAllMocks();
   }
 });

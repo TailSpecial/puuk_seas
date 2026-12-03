@@ -21,10 +21,16 @@ import { areTrackIdsEqual } from '../../shared/domain/trackAdapter';
 import { useTheme, useThemedStyles } from '../../shared/theme';
 import CatalogTrackRow from './CatalogTrackRow';
 import HomeAmbientBackground from './HomeAmbientBackground';
+import NativeAmbientBackground, {
+  isNativeAmbientAvailable,
+} from './NativeAmbientBackground';
 import YourMixCard from './YourMixCard';
 import GenreMixesSection from './GenreMixesSection';
 import RecentlyListenedSection from './RecentlyListenedSection';
 import { useRecentlyListened } from './useRecentlyListened';
+
+const HEADER_SCRIM_FADE_START = 260;
+const HEADER_SCRIM_FADE_END = 420;
 
 const createStyles = ({ colors, spacing, typography }) =>
   StyleSheet.create({
@@ -112,12 +118,15 @@ export default function HomeScreen({
   const handleScroll = useAnimatedScrollHandler((event) => {
     scrollY.value = event.contentOffset.y;
   });
+  // The background keeps flowing under the list while scrolling; it rests
+  // only when Home is not focused or playback is paused.
+  const useNativeAmbient = Boolean(isNativeAmbientAvailable);
   // At rest the your mix backdrop runs under the transparent header; the scrim
   // fades in only once list content scrolls beneath the header titles.
   const scrimAnimatedStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       scrollY.value,
-      [260, 420],
+      [HEADER_SCRIM_FADE_START, HEADER_SCRIM_FADE_END],
       [0, 1],
       Extrapolation.CLAMP,
     ),
@@ -247,11 +256,19 @@ export default function HomeScreen({
 
   return (
     <View style={styles.container} testID="home-screen">
-      <HomeAmbientBackground
-        coverColor={coverColor}
-        isVisible={isVisible}
-        isPlayingShared={isPlayingShared}
-      />
+      {useNativeAmbient ? (
+        <NativeAmbientBackground
+          coverColor={coverColor}
+          isVisible={isVisible}
+          isPlaying={isPlaying}
+        />
+      ) : (
+        <HomeAmbientBackground
+          coverColor={coverColor}
+          isVisible={isVisible}
+          isPlayingShared={isPlayingShared}
+        />
+      )}
       <Animated.FlatList
         ref={flatListRef}
         style={styles.list}
