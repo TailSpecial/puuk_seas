@@ -37,6 +37,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
 
 const AnimatedView = Animated.createAnimatedComponent(View);
 const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
@@ -280,11 +281,74 @@ const particleGroups = [1, 2, 3].map(group => PARTICLES.filter(particle => parti
 const useSafeReducedMotion =
   typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
 
-export default function YourMixCard({ onPress, isVisible = true, scrollY }) {
+const PLAY_INK = '#2A0E00';
+const EQ_BARS = [0, 1, 2];
+
+// "Playing" motion in the spirit of a live wave: a heartbeat pulse, a slow swirl
+// of the aura and an equalizer in the button. Runs entirely on the UI thread and
+// only while music plays and the card is on screen.
+function startPlaybackLoops(beat, spin, bars) {
+  'worklet';
+  beat.value = withRepeat(
+    withSequence(
+      withTiming(1, { duration: 180, easing: Easing.out(Easing.quad) }),
+      withTiming(0, { duration: 460, easing: Easing.inOut(Easing.sin) }),
+    ),
+    -1,
+    false,
+  );
+  spin.value = withRepeat(
+    withTiming(spin.value + 1, { duration: 28000, easing: Easing.linear }),
+    -1,
+    false,
+  );
+  const timings = [
+    [240, 300],
+    [330, 270],
+    [210, 360],
+  ];
+  for (let i = 0; i < bars.length; i += 1) {
+    bars[i].value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: timings[i][0], easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: timings[i][1], easing: Easing.inOut(Easing.sin) }),
+      ),
+      -1,
+      false,
+    );
+  }
+}
+
+function settlePlaybackLoops(beat, spin, bars) {
+  'worklet';
+  // Ease out of the loop instead of freezing mid-pulse.
+  cancelAnimation(spin);
+  beat.value = withTiming(0, { duration: 420, easing: Easing.out(Easing.quad) });
+  for (let i = 0; i < bars.length; i += 1) {
+    bars[i].value = withTiming(0, { duration: 260 });
+  }
+}
+
+export default function YourMixCard({
+  onPress,
+  isVisible = true,
+  scrollY,
+  isPlayingShared,
+}) {
   const translate = useTranslation();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const W = windowWidth || 390;
+  const H = windowHeight || 844;
+
+  // Playback-driven motion (see startPlaybackLoops).
+  const playProgress = useSharedValue(0);
+  const beat = useSharedValue(0);
+  const spin = useSharedValue(0);
+  const bar1 = useSharedValue(0);
+  const bar2 = useSharedValue(0);
+  const bar3 = useSharedValue(0);
+  const loopsAllowed = useSharedValue(0);
 
   const pressScale = useSharedValue(1);
 
@@ -432,9 +496,75 @@ export default function YourMixCard({ onPress, isVisible = true, scrollY }) {
   ]);
 
   const topHeaderOffset = (insets?.top || 44) + 64;
-  const cardHeight = topHeaderOffset + 215;
+  // The hero takes most of the first screen: ~58% of the height.
+  const cardHeight = Math.max(topHeaderOffset + 300, Math.round(H * 0.58));
   const apexX = W * 0.5;
   const textCenterY = topHeaderOffset + 50;
+  const contentTop = topHeaderOffset + 30;
+  const contentBottom = 24;
+  const auraSize = Math.round(W * 1.25);
+  const auraCenterY = (contentTop + cardHeight - contentBottom) / 2;
+
+  useEffect(() => {
+    loopsAllowed.value = animate ? 1 : 0;
+  }, [animate, loopsAllowed]);
+
+  // 0 = paused/offscreen, 1 = paused/on screen, 2 = playing/offscreen,
+  // 3 = playing/on screen. Toggles never re-render the heavy card.
+  useAnimatedReaction(
+    () =>
+      (isPlayingShared && isPlayingShared.value ? 2 : 0) + loopsAllowed.value,
+    (state, previous) => {
+      if (state === previous) return;
+      const playing = state >= 2;
+      playProgress.value = withTiming(playing ? 1 : 0, {
+        duration: 280,
+        easing: Easing.inOut(Easing.quad),
+      });
+      if (state === 3) startPlaybackLoops(beat, spin, [bar1, bar2, bar3]);
+      else if (previous === 3) settlePlaybackLoops(beat, spin, [bar1, bar2, bar3]);
+    },
+    [isPlayingShared],
+  );
+
+  useEffect(
+    () => () => {
+      for (const value of [beat, spin, bar1, bar2, bar3, playProgress]) {
+        cancelAnimation(value);
+      }
+    },
+    [beat, spin, bar1, bar2, bar3, playProgress],
+  );
+
+  const auraStyle = useAnimatedStyle(() => ({
+    opacity: 0.5 + 0.5 * playProgress.value,
+    transform: [{ scale: 0.96 + 0.06 * playProgress.value + 0.07 * beat.value }],
+  }));
+  const auraSpinStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spin.value * 360}deg` }],
+  }));
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: playProgress.value * (0.45 - 0.3 * beat.value),
+    transform: [{ scale: 1 + 0.1 * playProgress.value + 0.12 * beat.value }],
+  }));
+  const playIconStyle = useAnimatedStyle(() => ({
+    opacity: 1 - playProgress.value,
+    transform: [{ scale: 1 - 0.3 * playProgress.value }],
+  }));
+  const barsStyle = useAnimatedStyle(() => ({
+    opacity: playProgress.value,
+    transform: [{ scale: 0.7 + 0.3 * playProgress.value }],
+  }));
+  const bar1Style = useAnimatedStyle(() => ({
+    transform: [{ scaleY: 0.35 + 0.65 * bar1.value }],
+  }));
+  const bar2Style = useAnimatedStyle(() => ({
+    transform: [{ scaleY: 0.35 + 0.65 * bar2.value }],
+  }));
+  const bar3Style = useAnimatedStyle(() => ({
+    transform: [{ scaleY: 0.35 + 0.65 * bar3.value }],
+  }));
+  const barStyles = [bar1Style, bar2Style, bar3Style];
 
   // Call useAnimatedReaction by name: the Reanimated Babel plugin only turns
   // callbacks of known hooks into worklets. Through a wrapper they stayed plain
@@ -828,6 +958,67 @@ export default function YourMixCard({ onPress, isVisible = true, scrollY }) {
             </Svg>
           </AnimatedView>
 
+          {/* 3b. Wave aura: soft swirling glow behind the title. Static SVG,
+              rasterized once; only its transform/opacity animate. */}
+          <AnimatedView
+            pointerEvents="none"
+            style={[
+              styles.aura,
+              {
+                width: auraSize,
+                height: auraSize,
+                left: (W - auraSize) / 2,
+                top: auraCenterY - auraSize / 2,
+              },
+              auraStyle,
+            ]}
+            testID="your-mix-aura"
+          >
+            <AnimatedView style={[StyleSheet.absoluteFill, auraSpinStyle]}>
+              <View style={StyleSheet.absoluteFill} shouldRasterizeIOS>
+                <Svg width={auraSize} height={auraSize}>
+                  <Defs>
+                    <RadialGradient id="aura-core" cx="50%" cy="50%" r="50%">
+                      <Stop offset="0%" stopColor="#FFC46B" stopOpacity="0.7" />
+                      <Stop offset="45%" stopColor="#FF7A1A" stopOpacity="0.38" />
+                      <Stop offset="100%" stopColor="#FF4A0A" stopOpacity="0" />
+                    </RadialGradient>
+                    <RadialGradient id="aura-warm" cx="50%" cy="50%" r="50%">
+                      <Stop offset="0%" stopColor="#FFE3A3" stopOpacity="0.55" />
+                      <Stop offset="50%" stopColor="#FF9A3D" stopOpacity="0.28" />
+                      <Stop offset="100%" stopColor="#FF9A3D" stopOpacity="0" />
+                    </RadialGradient>
+                    <RadialGradient id="aura-ember" cx="50%" cy="50%" r="50%">
+                      <Stop offset="0%" stopColor="#FF5E3A" stopOpacity="0.5" />
+                      <Stop offset="100%" stopColor="#FF5E3A" stopOpacity="0" />
+                    </RadialGradient>
+                  </Defs>
+                  <Ellipse
+                    cx={auraSize * 0.42}
+                    cy={auraSize * 0.45}
+                    rx={auraSize * 0.34}
+                    ry={auraSize * 0.27}
+                    fill="url(#aura-core)"
+                  />
+                  <Ellipse
+                    cx={auraSize * 0.6}
+                    cy={auraSize * 0.57}
+                    rx={auraSize * 0.3}
+                    ry={auraSize * 0.24}
+                    fill="url(#aura-warm)"
+                  />
+                  <Ellipse
+                    cx={auraSize * 0.53}
+                    cy={auraSize * 0.36}
+                    rx={auraSize * 0.22}
+                    ry={auraSize * 0.3}
+                    fill="url(#aura-ember)"
+                  />
+                </Svg>
+              </View>
+            </AnimatedView>
+          </AnimatedView>
+
           {/* 4. Floating Luminous Embers & Sparks */}
           <View
             style={StyleSheet.absoluteFill}
@@ -899,11 +1090,45 @@ export default function YourMixCard({ onPress, isVisible = true, scrollY }) {
           <View
             style={[
               styles.contentContainer,
-              { paddingTop: topHeaderOffset + 30, paddingBottom: 24 },
+              { paddingTop: contentTop, paddingBottom: contentBottom },
             ]}
           >
-            <Text style={styles.titleText}>{translate('yourMix')}</Text>
-            {isStarting && <ActivityIndicator color="#fff" style={styles.loading} />}
+            <Text style={styles.titleText} maxFontSizeMultiplier={1.2}>
+              {translate('yourMix')}
+            </Text>
+            <View style={styles.playButtonWrap} testID="your-mix-play-button">
+              <AnimatedView
+                pointerEvents="none"
+                style={[styles.playHalo, haloStyle]}
+              />
+              <View style={styles.playButton}>
+                {isStarting ? (
+                  <ActivityIndicator color={PLAY_INK} />
+                ) : (
+                  <>
+                    <AnimatedView style={[styles.playIconLayer, playIconStyle]}>
+                      <Ionicons
+                        name="play"
+                        size={30}
+                        color={PLAY_INK}
+                        style={styles.playGlyph}
+                      />
+                    </AnimatedView>
+                    <AnimatedView
+                      style={[styles.playIconLayer, styles.eqRow, barsStyle]}
+                      testID="your-mix-equalizer"
+                    >
+                      {EQ_BARS.map((index) => (
+                        <AnimatedView
+                          key={index}
+                          style={[styles.eqBar, barStyles[index]]}
+                        />
+                      ))}
+                    </AnimatedView>
+                  </>
+                )}
+              </View>
+            </View>
           </View>
         </AnimatedView>
       </TouchableOpacity>
@@ -936,12 +1161,54 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 2,
   },
-  loading: { position: 'absolute', bottom: 0 },
+  aura: {
+    position: 'absolute',
+  },
+  playButtonWrap: {
+    marginTop: 22,
+    width: 72,
+    height: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playHalo: {
+    position: 'absolute',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: 'rgba(255, 196, 120, 0.55)',
+  },
+  playButton: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#FFF4E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playIconLayer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playGlyph: {
+    marginLeft: 4,
+  },
+  eqRow: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  eqBar: {
+    width: 5,
+    height: 24,
+    borderRadius: 2.5,
+    backgroundColor: PLAY_INK,
+  },
   titleText: {
-    fontSize: 36,
+    fontSize: 50,
     fontWeight: '800',
     color: '#ffffff',
-    letterSpacing: -0.8,
+    letterSpacing: -1.4,
     textAlign: 'center',
     textShadowColor: 'rgba(150, 35, 0, 0.7)',
     textShadowOffset: { width: 0, height: 2 },

@@ -6,7 +6,11 @@ import { StyleSheet } from 'react-native';
 import { cancelAnimation, withRepeat } from 'react-native-reanimated';
 
 let mockReducedMotion = false;
-let mockOffscreenReaction = null;
+let mockReactions = [];
+// Latest registered reaction whose prepare function mentions `marker`.
+const reactionFor = (marker) =>
+  [...mockReactions].reverse().find(({ prepare }) => String(prepare).includes(marker));
+const mockOffscreenReaction = (...args) => reactionFor('scrollY').react(...args);
 
 jest.mock('react-native-reanimated', () => {
   const { View, Text } = require('react-native');
@@ -25,11 +29,13 @@ jest.mock('react-native-reanimated', () => {
     withRepeat: jest.fn((anim) => anim),
     cancelAnimation: jest.fn(),
     useReducedMotion: () => mockReducedMotion,
-    useAnimatedReaction: (_prepare, react) => {
-      mockOffscreenReaction = react;
+    useAnimatedReaction: (prepare, react) => {
+      mockReactions.push({ prepare, react });
     },
     runOnJS: (fn) => fn,
     Easing: {
+      out: () => () => {},
+      linear: () => {},
       inOut: () => () => {},
       sin: () => {},
       quad: () => {},
@@ -74,7 +80,45 @@ describe('YourMixCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockReducedMotion = false;
-    mockOffscreenReaction = null;
+    mockReactions = [];
+  });
+
+  test('pulses the aura and equalizer only while music plays, then settles', () => {
+    const isPlayingShared = { value: 1 };
+    let renderer;
+    act(() => {
+      renderer = TestRenderer.create(
+        <YourMixCard isVisible isPlayingShared={isPlayingShared} />,
+      );
+    });
+    const playback = reactionFor('isPlayingShared');
+    expect(playback.prepare()).toBe(3); // playing + on screen
+    expect(withRepeat).toHaveBeenCalledTimes(11);
+
+    act(() => { playback.react(3, 1); });
+    // beat + aura swirl + 3 equalizer bars on top of the 11 ambient loops
+    expect(withRepeat).toHaveBeenCalledTimes(16);
+
+    isPlayingShared.value = 0;
+    expect(playback.prepare()).toBe(1);
+    act(() => { playback.react(1, 3); });
+    expect(withRepeat).toHaveBeenCalledTimes(16);
+    expect(cancelAnimation).toHaveBeenCalledTimes(1); // swirl stops in place
+
+    expect(renderer.root.findByProps({ testID: 'your-mix-equalizer' })).toBeTruthy();
+    expect(renderer.root.findByProps({ testID: 'your-mix-play-button' })).toBeTruthy();
+    act(() => { renderer.unmount(); });
+  });
+
+  test('takes most of the first screen', () => {
+    let renderer;
+    act(() => { renderer = TestRenderer.create(<YourMixCard isVisible />); });
+    const style = StyleSheet.flatten(
+      renderer.root.findByProps({ testID: 'your-mix-backdrop' }).props.style,
+    );
+    // jest window is 750 x 1334
+    expect(style.height).toBeGreaterThanOrEqual(1334 * 0.58 - 1);
+    act(() => { renderer.unmount(); });
   });
 
   test('keeps decorative loops off when Reduce Motion is enabled', () => {
@@ -124,7 +168,8 @@ describe('YourMixCard', () => {
     act(() => { renderer.update(<YourMixCard isVisible />); });
     expect(withRepeat).toHaveBeenCalledTimes(22);
     act(() => { renderer.unmount(); });
-    expect(cancelAnimation).toHaveBeenCalledTimes(22);
+    // 11 ambient loops + 6 playback values cancelled on unmount
+    expect(cancelAnimation).toHaveBeenCalledTimes(28);
   });
 
   test('renders "your mix" title text matching web design and sketch', () => {

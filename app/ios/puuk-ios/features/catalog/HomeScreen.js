@@ -98,6 +98,12 @@ export default function HomeScreen({
   // Scroll offset on the UI thread: stretches the your mix backdrop on
   // overscroll and pauses its loops once it leaves the viewport.
   const scrollY = useSharedValue(0);
+  // Playback state for the your mix motion, shared on the UI thread so that
+  // play/pause never re-renders the heavy card.
+  const isPlayingShared = useSharedValue(isPlaying ? 1 : 0);
+  useEffect(() => {
+    isPlayingShared.value = isPlaying ? 1 : 0;
+  }, [isPlaying, isPlayingShared]);
   const handleScroll = useAnimatedScrollHandler((event) => {
     scrollY.value = event.contentOffset.y;
   });
@@ -106,7 +112,7 @@ export default function HomeScreen({
   const scrimAnimatedStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       scrollY.value,
-      [120, 260],
+      [260, 420],
       [0, 1],
       Extrapolation.CLAMP,
     ),
@@ -169,9 +175,10 @@ export default function HomeScreen({
         onPress={onStartWave}
         isVisible={isVisible}
         scrollY={scrollY}
+        isPlayingShared={isPlayingShared}
       />
     ),
-    [onStartWave, isVisible, scrollY],
+    [onStartWave, isVisible, scrollY, isPlayingShared],
   );
 
   const genreMixesSection = useMemo(
