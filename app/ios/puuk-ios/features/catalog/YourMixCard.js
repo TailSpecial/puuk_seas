@@ -279,8 +279,6 @@ const particleGroups = [1, 2, 3].map(group => PARTICLES.filter(particle => parti
 
 const useSafeReducedMotion =
   typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
-const useSafeAnimatedReaction =
-  typeof useAnimatedReaction === 'function' ? useAnimatedReaction : () => {};
 
 export default function YourMixCard({ onPress, isVisible = true, scrollY }) {
   const translate = useTranslation();
@@ -438,7 +436,10 @@ export default function YourMixCard({ onPress, isVisible = true, scrollY }) {
   const apexX = W * 0.5;
   const textCenterY = topHeaderOffset + 50;
 
-  useSafeAnimatedReaction(
+  // Call useAnimatedReaction by name: the Reanimated Babel plugin only turns
+  // callbacks of known hooks into worklets. Through a wrapper they stayed plain
+  // JS functions and crashed the UI runtime on launch.
+  useAnimatedReaction(
     () => (scrollY ? scrollY.value > cardHeight : false),
     (away, previous) => {
       if (away !== previous) runOnJS(setScrolledAway)(away);
