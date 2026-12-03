@@ -177,7 +177,7 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
         <FullPlayerModal isPlayerVisible={true} currentTrack={null} />,
       );
     });
-    expect(renderer.root.findByType('AmbientBackground').props.currentTrack.id).toBeUndefined();
+    expect(renderer.root.findByType('AmbientBackground').props.color).toBeUndefined();
     expect(renderer.root.findByType('AppleLyricsView').props.currentTrack.id).toBeUndefined();
     await act(async () => renderer.unmount());
   });

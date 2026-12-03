@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
+import Svg, { Path } from 'react-native-svg';
 import Animated, {
   ReduceMotion,
   runOnJS,
@@ -247,6 +248,16 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
             pressed && styles.pressed,
           ]}
         >
+          <Svg width={22} height={22} viewBox="0 0 24 24" accessible={false}>
+            <Path
+              d="M2.5 13h2l2-7.5L9 19l2.5-9 2 5.5 1.75-3.5L17 14l1.4-1H21.5"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Svg>
           <Text style={styles.buttonText}>{formatRate(speed.display)}</Text>
         </Pressable>
       </View>
@@ -358,7 +369,8 @@ const styles = StyleSheet.create({
   button: {
     minWidth: 44,
     minHeight: 44,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
@@ -369,6 +381,8 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 15,
     fontWeight: '600',
+    letterSpacing: -0.45,
+    marginLeft: -3,
     fontVariant: ['tabular-nums'],
   },
   overlay: { flex: 1 },

@@ -343,7 +343,7 @@ const FullPlayerModal = ({
     return null;
   }, [nextTrack, upNextQueue, currentTrack]);
 
-  const [coverAccentColor, nextCoverColor] = usePlayerCoverColors(
+  const [coverAccentColor, nextCoverColor, coverColorPending] = usePlayerCoverColors(
     currentTrack, effectiveNextTrack, isPlayerVisible,
   );
 
@@ -1220,10 +1220,11 @@ const FullPlayerModal = ({
             duration={duration} isPlayerVisible={isPlayerVisible}
             isSlidingShared={isSlidingShared} slideProgressShared={slideProgressShared} />
           <AmbientBackground
-            currentTrack={activeTrack}
-            color={coverAccentColor}
+            currentTrack={currentTrack}
             nextTrack={effectiveNextTrack}
+            color={coverAccentColor}
             nextColor={nextCoverColor}
+            colorPending={coverColorPending}
             isPlaying={isPlaying}
             isPlayerVisible={isPlayerVisible}
             expandProgress={expandProgress}

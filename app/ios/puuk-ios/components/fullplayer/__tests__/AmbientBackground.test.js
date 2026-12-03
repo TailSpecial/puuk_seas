@@ -4,20 +4,6 @@ import { StyleSheet } from 'react-native';
 import AmbientBackground from '../AmbientBackground';
 import playerStyles from '../playerStyles';
 
-jest.mock('../../../shared/media/CoverImage', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-  return (props) => <View testID="ambient-cover-image" {...props} />;
-});
-
-jest.mock('expo-blur', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-  return {
-    BlurView: (props) => <View testID="ambient-blur-view" {...props} />,
-  };
-});
-
 jest.mock('expo-linear-gradient', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -68,280 +54,132 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../../shared/api/api', () => ({
-  authFetch: jest.fn(),
-}));
+jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
 
-describe('AmbientBackground - Apple Music Style Full Player Ambient Background', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+const { Dimensions } = require('react-native');
+const track = id => ({ id, coverArt: `/api/cover/${id}`, cover_version: 2 });
+const a = track('a');
+const b = track('b');
+const c = track('c');
+const screen = (currentTrack, nextTrack, props) => <AmbientBackground
+  currentTrack={currentTrack} nextTrack={nextTrack} color="#5599ff" nextColor="#5599ff"
+  isPlaying isPlayerVisible {...props}
+/>;
+const fades = () => mockWithTiming.mock.calls.filter(([, config]) => config.duration === 650);
+const photos = renderer => renderer.root.findAllByType('CoverImage');
 
-  const trackA = {
-    id: 101,
-    title: 'Track A',
-    artist: 'Artist A',
-    coverArt: 'https://puuk.fun/api/cover/101',
-    cover_color: '#ff5500',
-  };
+describe('distorted cover background', () => {
+  beforeEach(() => { jest.clearAllMocks(); });
 
-  const trackB = {
-    id: 102,
-    title: 'Track B',
-    artist: 'Artist B',
-    coverArt: 'https://puuk.fun/api/cover/102',
-    cover_color: '#00cc88',
-  };
-
-  const trackWithoutColor = {
-    id: 103,
-    title: 'Track C',
-    artist: 'Artist C',
-    coverArt: 'https://puuk.fun/api/cover/103',
-  };
-
-  it('renders with pointerEvents="none" and accessibility elements hidden', async () => {
+  it('uses one thumbnail per track and keeps the rotated crop over the whole player throughout the drift', async () => {
     let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground
-          currentTrack={trackA}
-          isPlaying={true}
-          isPlayerVisible={true}
-        />,
-      );
+    await act(async () => { renderer = TestRenderer.create(screen(a, b)); });
+    const covers = photos(renderer);
+    expect(covers.map(image => image.props.source)).toEqual([a.coverArt, b.coverArt]);
+    expect(covers[0].props.version).toBe(a.cover_version);
+    const outer = renderer.root.findAll(n => n.type === 'View')[0];
+    expect(outer.props).toMatchObject({
+      pointerEvents: 'none', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants',
     });
-
-    const root = renderer.root;
-    const outerViews = root.findAllByType(require('react-native').View);
-    const container = outerViews[0];
-
-    expect(container.props.pointerEvents).toBe('none');
-    expect(container.props.accessibilityElementsHidden).toBe(true);
-    expect(container.props.importantForAccessibility).toBe(
-      'no-hide-descendants',
-    );
-  });
-
-  it('renders hardware BlurView and multi-stop contrast vignette gradient', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground
-          currentTrack={trackA}
-          isPlaying={true}
-          isPlayerVisible={true}
-        />,
-      );
-    });
-
-    const root = renderer.root;
-    const blurView = root.findByProps({ testID: 'ambient-blur-view' });
-    expect(blurView).toBeDefined();
-    expect(blurView.props.tint).toBe('dark');
-
-    const gradient = root.findByProps({ testID: 'ambient-linear-gradient' });
-    expect(gradient).toBeDefined();
-    expect(gradient.props.colors.length).toBe(4);
-  });
-
-  it('fills the player behind both tracks, including the blur and vignette', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground currentTrack={trackA} nextTrack={trackB} isPlayerVisible />,
-      );
-    });
-    const fullSize = { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 };
-    expect(StyleSheet.flatten(playerStyles.container)).toMatchObject(fullSize);
-
-    const backgrounds = renderer.root.findAll(node => node.type === 'View' &&
-      ['ambient-cover-image', 'ambient-blur-view', 'ambient-linear-gradient'].includes(node.props.testID));
-    expect(backgrounds).toHaveLength(6);
-    for (const element of backgrounds) {
-      // Only the artwork itself is a scaled thumbnail. Its wrappers, the blur
-      // and the vignette must fill their parent independently of image size.
-      let node = element.props.testID === 'ambient-cover-image' ? element.parent : element;
-      while (node) {
-        if (node.type === 'View') expect(StyleSheet.flatten(node.props.style)).toMatchObject(fullSize);
-        node = node.parent;
+    const fill = { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 };
+    expect(StyleSheet.flatten(playerStyles.container)).toMatchObject(fill);
+    for (const cover of covers) {
+      let parent = cover.parent;
+      while (parent) {
+        if (parent.type === 'View') expect(StyleSheet.flatten(parent.props.style)).toMatchObject(fill);
+        parent = parent.parent;
       }
     }
-  });
-
-  it('renders dual blurred CoverImage layers with heavy blurRadius', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground
-          currentTrack={trackA}
-          isPlaying={true}
-          isPlayerVisible={true}
-        />,
-      );
-    });
-
-    const root = renderer.root;
-    // Query host View elements with testID to match exact component instances
-    const covers = root.findAll(
-      (n) => n.type === 'View' && n.props.testID === 'ambient-cover-image',
-    );
-    expect(covers.length).toBe(2);
-    expect(covers[0].props.source).toBe(trackA.coverArt);
-    for (const cover of covers) {
-      const { width, transform } = cover.props.style;
-      expect(width * require('react-native').PixelRatio.get()).toBeLessThanOrEqual(256.01);
-      expect(cover.props.blurRadius * transform[0].scale).toBeGreaterThanOrEqual(35);
+    const { width, height, scale } = Dimensions.get('window');
+    const style = covers[0].props.style;
+    expect(style.width * scale).toBeCloseTo(128);
+    expect(style.height * scale).toBeCloseTo(128);
+    expect(covers[0].props.blurRadius).toBeGreaterThan(0);
+    const { translateX, translateY, rotate, scaleX, scaleY } = Object.assign({}, ...style.transform);
+    expect(scaleX).toBeLessThan(0);
+    expect(Math.abs(scaleX)).toBeGreaterThan(scaleY);
+    const angle = parseFloat(rotate) * Math.PI / 180;
+    for (const drift of [0, 1]) {
+      for (const x of [-width / 2, width / 2]) {
+        for (const y of [-height / 2, height / 2]) {
+          const dx = x - translateX - drift * width * 0.035;
+          const dy = y - translateY + drift * height * 0.025;
+          expect(Math.abs((dx * Math.cos(angle) + dy * Math.sin(angle)) / scaleX)).toBeLessThan(style.width / 2);
+          expect(Math.abs((-dx * Math.sin(angle) + dy * Math.cos(angle)) / scaleY)).toBeLessThan(style.height / 2);
+        }
+      }
     }
+    expect(StyleSheet.flatten(renderer.root.findByProps({ testID: 'ambient-linear-gradient' }).props.style)).toMatchObject(fill);
   });
 
-  it('uses vibrant track.cover_color for soft SVG radial gradient accent pools', async () => {
+  it('promotes the prepared photo without remounting when two tracks share an accent', async () => {
     let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground
-          currentTrack={trackA}
-          isPlaying={true}
-          isPlayerVisible={true}
-        />,
-      );
-    });
-
-    const root = renderer.root;
-    const softOrbs = root.findAll(
-      (n) => n.type === 'View' && n.props.testID === 'ambient-soft-orb',
-    );
-    expect(softOrbs.length).toBe(2);
-
-    const stops = root.findAllByType(require('react-native-svg').Stop);
-    expect(stops.length).toBeGreaterThan(0);
-    expect(stops[0].props.stopColor).toBe(trackA.cover_color);
-  });
-
-  it('renders the color resolved by the player when the track has no embedded color', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(<AmbientBackground
-        currentTrack={trackWithoutColor} color="#9933ff" isPlaying isPlayerVisible
-      />);
-    });
-
-    const root = renderer.root;
-    const softOrbs = root.findAll(
-      (n) => n.type === 'View' && n.props.testID === 'ambient-soft-orb',
-    );
-    expect(softOrbs.length).toBe(2);
-
-    const stops = root.findAllByType(require('react-native-svg').Stop);
-    expect(stops[0].props.stopColor).toBe('#9933ff');
-  });
-
-  const screen = (track, nextTrack) => <AmbientBackground
-    currentTrack={track} nextTrack={nextTrack} isPlaying isPlayerVisible
-  />;
-  const images = (renderer, track) => renderer.root.findAll(
-    n => n.type === 'View' && n.props.testID === 'ambient-cover-image' && n.props.source === track.coverArt,
-  );
-  const fades = () => mockWithTiming.mock.calls.filter(([, config]) => config.duration === 650);
-
-  it('prepares the queued artwork, waits for both images and keeps its native views through promotion', async () => {
-    let renderer;
-    await act(async () => { renderer = TestRenderer.create(screen(trackA, trackB)); });
-    const prepared = images(renderer, trackB);
-    expect(prepared).toHaveLength(2);
-    await act(async () => { prepared[0].props.onLoadEnd(); });
-    await act(async () => { renderer.update(screen(trackB)); });
+    await act(async () => { renderer = TestRenderer.create(screen(a, b)); });
+    const prepared = photos(renderer)[1];
+    await act(async () => { prepared.props.onLoad(); });
     expect(fades()).toHaveLength(0);
-    const colors = renderer.root.findAllByType(require('react-native-svg').Stop).map(n => n.props.stopColor);
-    expect(colors).toContain(trackA.cover_color);
-    expect(colors).toContain(trackB.cover_color);
-    await act(async () => { prepared[1].props.onLoadEnd(); });
+    await act(async () => { renderer.update(screen(b, c)); });
     expect(fades()).toHaveLength(1);
-    expect(images(renderer, trackA)).toHaveLength(0);
-    expect(images(renderer, trackB)[0]).toBe(prepared[0]);
+    expect(photos(renderer)[0]).toBe(prepared);
+    expect(photos(renderer)[1].props.source).toBe(c.coverArt);
   });
 
-  it('finishes the visible blend and discards intermediate selections during rapid skips', async () => {
-    mockWithTiming.mockImplementation((to) => to);
+  it('waits for a cold preview and ignores late events for a skipped track', async () => {
+    let renderer;
+    await act(async () => { renderer = TestRenderer.create(screen(a)); });
+    await act(async () => { renderer.update(screen(b)); });
+    const late = photos(renderer)[1].props.onLoad;
+    await act(async () => { renderer.update(screen(c)); });
+    await act(async () => { late(); });
+    expect(fades()).toHaveLength(0);
+    await act(async () => { photos(renderer)[1].props.onLoad(); });
+    expect(fades()).toHaveLength(1);
+    expect(photos(renderer).map(photo => photo.props.source)).toEqual([c.coverArt]);
+  });
+
+  it('shows the tint on error and can reveal a recovered offline preview', async () => {
+    let renderer;
+    await act(async () => { renderer = TestRenderer.create(screen(a)); });
+    await act(async () => { renderer.update(screen(b)); });
+    const failed = photos(renderer)[1];
+    await act(async () => { failed.props.onError(); });
+    expect(fades()).toHaveLength(1);
+    expect(photos(renderer)[0]).toBe(failed);
+    await act(async () => { failed.props.onLoad(); });
+    expect(mockWithTiming).toHaveBeenCalledWith(0.68, expect.objectContaining({ duration: 300 }), undefined);
+    await act(async () => { renderer.update(screen({ id: 'no-cover' })); });
+    expect(photos(renderer)).toHaveLength(0);
+  });
+
+  it('moves on from an unresponsive source and fades in its photo if it arrives later', async () => {
+    jest.useFakeTimers();
     let renderer;
     try {
-      await act(async () => { renderer = TestRenderer.create(screen(trackA, trackB)); });
-      await act(async () => { images(renderer, trackB).forEach(n => n.props.onLoadEnd()); });
-      await act(async () => { renderer.update(screen(trackB)); });
-      const finish = fades()[0][2];
-      await act(async () => { renderer.update(screen(trackWithoutColor)); });
-      await act(async () => { renderer.update(screen(trackA)); });
-      expect(images(renderer, trackWithoutColor)).toHaveLength(0);
-      expect(images(renderer, trackB)).toHaveLength(2);
-      await act(async () => { finish(true); });
-      await act(async () => { images(renderer, trackA).forEach(n => n.props.onLoadEnd()); });
-      expect(fades()).toHaveLength(2);
-      await act(async () => { finish(true); });
-      expect(images(renderer, trackB)).toHaveLength(2);
-      await act(async () => { fades()[1][2](true); });
-      expect(images(renderer, trackA)).toHaveLength(2);
-      expect(images(renderer, trackB)).toHaveLength(0);
+      await act(async () => { renderer = TestRenderer.create(screen(a)); });
+      await act(async () => { renderer.update(screen(b)); });
+      expect(fades()).toHaveLength(0);
+      await act(async () => { jest.advanceTimersByTime(650); });
+      expect(fades()).toHaveLength(1);
+      expect(photos(renderer)[0].props.source).toBe(b.coverArt);
+      await act(async () => { photos(renderer)[0].props.onLoad(); });
+      expect(mockWithTiming).toHaveBeenCalledWith(0.68, expect.objectContaining({ duration: 300 }), undefined);
     } finally {
-      mockWithTiming.mockImplementation((to, config, cb) => { cb?.(true); return to; });
       await act(async () => { renderer?.unmount(); });
+      jest.useRealTimers();
     }
   });
 
-  it('crossfades to a track with no artwork without waiting for image events', async () => {
+  it('prepares an edited cover again and releases the standby photo when hidden', async () => {
     let renderer;
-    await act(async () => { renderer = TestRenderer.create(screen(trackA)); });
-    await act(async () => { renderer.update(screen({ id: 404 })); });
-    expect(fades()).toHaveLength(1);
-    expect(images(renderer, trackA)).toHaveLength(0);
-  });
-
-  it('cancels motion animations when isPlayerVisible is false', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground
-          currentTrack={trackA}
-          isPlaying={true}
-          isPlayerVisible={false}
-        />,
-      );
-    });
-
+    await act(async () => { renderer = TestRenderer.create(screen(a, b)); });
+    const original = photos(renderer)[0];
+    await act(async () => { renderer.update(screen({ ...a, cover_version: 3 }, b)); });
+    const revised = photos(renderer)[1];
+    expect(revised.props.version).toBe(3);
+    await act(async () => { revised.props.onLoad(); });
+    expect(photos(renderer)[0]).not.toBe(original);
+    await act(async () => { renderer.update(screen(a, b, { isPlayerVisible: false })); });
+    expect(photos(renderer)).toHaveLength(1);
     expect(mockCancelAnimation).toHaveBeenCalled();
-  });
-
-  it('runs breathing and drifting animations when isPlaying and isPlayerVisible are true', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground
-          currentTrack={trackA}
-          isPlaying={true}
-          isPlayerVisible={true}
-        />,
-      );
-    });
-
-    expect(mockWithRepeat).toHaveBeenCalled();
-  });
-
-  it('gently returns to resting scale when paused', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <AmbientBackground
-          currentTrack={trackA}
-          isPlaying={false}
-          isPlayerVisible={true}
-        />,
-      );
-    });
-
-    // Resting scale 1.2 with 1200ms easing
-    expect(mockWithTiming).toHaveBeenCalledWith(
-      1.2,
-      expect.objectContaining({ duration: 1200 }),
-      undefined,
-    );
   });
 });

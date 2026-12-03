@@ -30,6 +30,37 @@ import { queueKey } from '../../utils/queueIdentity';
 
 const DraggedCell = createContext(null);
 const REPEAT_MODE_KEYS = { off: 'repeatOff', all: 'repeatAll', one: 'repeatOne' };
+const QUEUE_ICON_PATHS = {
+  shuffle:
+    'M2 6h4.5c5 0 6 12 11 12H22m-3-3 3 3-3 3M2 18h4.5c1.4 0 2.5-.9 3.5-2.3m4-7.4C15 6.9 16.1 6 17.5 6H22m-3-3 3 3-3 3',
+  repeat:
+    'M2 11V9a3 3 0 0 1 3-3h16m-3-3 3 3-3 3M22 13v2a3 3 0 0 1-3 3H3m3-3-3 3 3 3',
+  autoplay:
+    'M14.75 9.25c1-1.15 2.05-1.75 3.5-1.75a4.5 4.5 0 0 1 0 9c-2.25 0-3.75-1.65-6.25-4.5S8 7.5 5.75 7.5a4.5 4.5 0 0 0 0 9c1.45 0 2.5-.6 3.5-1.75',
+  clear:
+    'M3 5.5h16M3 10.5h9M3 15.5h5 ' +
+    'M14 20l-3.1-3.1a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4L16.4 20H14Z ' +
+    'M13.2 13.2l5 5M16.4 20H22',
+};
+
+function QueueActionIcon({ name, active }) {
+  const size = name === 'autoplay' ? 26 : 24;
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={active ? '#242026' : 'rgba(255,255,255,0.9)'}
+      strokeWidth={name === 'clear' ? 1.8 : 2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <Path d={QUEUE_ICON_PATHS[name]} />
+    </Svg>
+  );
+}
+
 function QueueCell({ index, style, children, ...props }) {
   const draggedIndex = useContext(DraggedCell);
   return (
@@ -87,11 +118,7 @@ function ModeButton({ label, icon, active, onPress, badge, disabled }) {
         disabled && { opacity: 0.4 },
       ]}
     >
-      <Ionicons
-        name={icon}
-        size={22}
-        color={active ? '#242026' : 'rgba(255,255,255,0.9)'}
-      />
+      <QueueActionIcon name={icon} active={active} />
       {badge && <Text style={styles.badge}>{badge}</Text>}
     </TouchableOpacity>
   );
@@ -319,10 +346,16 @@ function QueuePanel({
               />
             </View>
             <View style={{ height: 11 + PLAYER_HEADER_CONTENT_GAP }} pointerEvents="none" />
-            <View style={styles.nowPlaying} onLayout={(event) => {
-              const { x, y, height } = event.nativeEvent.layout;
-              onCoverLayout?.({ x, y: y + (height - QUEUE_COVER_SIZE) / 2, width: QUEUE_COVER_SIZE, height: QUEUE_COVER_SIZE });
-            }}>
+            <View
+              style={[
+                styles.nowPlaying,
+                onPlaybackRateChange && styles.nowPlayingWithEffects,
+              ]}
+              onLayout={(event) => {
+                const { x, y, height } = event.nativeEvent.layout;
+                onCoverLayout?.({ x, y: y + (height - QUEUE_COVER_SIZE) / 2, width: QUEUE_COVER_SIZE, height: QUEUE_COVER_SIZE });
+              }}
+            >
               <TouchableOpacity
                 onPress={onCloseQueue}
                 accessibilityRole="button"
@@ -377,7 +410,7 @@ function QueuePanel({
                 ? translate('disableAutoplay')
                 : translate('enableAutoplay')
             }
-            icon="infinite"
+            icon="autoplay"
             active={controls.autoplayEnabled}
             onPress={controls.toggleAutoplay}
           />
@@ -393,20 +426,7 @@ function QueuePanel({
               !canClearQueue && { opacity: 0.4 },
             ]}
           >
-            <Svg
-              width={22}
-              height={22}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="rgba(255,255,255,0.9)"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <Path d="M3 5.5h16M3 10.5h9M3 15.5h5" />
-              <Path d="m14 20-3.1-3.1a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4L16.4 20H14Z" />
-              <Path d="m13.2 13.2 5 5M16.4 20H22" />
-            </Svg>
+            <QueueActionIcon name="clear" />
           </TouchableOpacity>
         </View>
         <DraggedCell.Provider value={preview?.from}>
@@ -459,6 +479,7 @@ const styles = StyleSheet.create({
     paddingRight: 140,
     gap: 12,
   },
+  nowPlayingWithEffects: { paddingRight: 172 },
   currentCover: {
     width: QUEUE_COVER_SIZE,
     height: QUEUE_COVER_SIZE,

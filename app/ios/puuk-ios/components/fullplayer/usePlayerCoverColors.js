@@ -36,18 +36,18 @@ export default function usePlayerCoverColors(current, next, visible) {
       const [id] = JSON.parse(key);
       authFetch(`/api/color/${encodeURIComponent(id)}`, { signal: controller.signal })
         .then(response => response?.ok ? response.json() : null)
-        .then(data => {
-          if (!controller.signal.aborted && data?.color) {
-            setColors(previous => ({ ...previous, [key]: data.color }));
-          }
-        })
-        .catch(() => {});
+        .then(data => data?.color || null)
+        .catch(() => null)
+        .then(color => {
+          if (!controller.signal.aborted) setColors(previous => ({ ...previous, [key]: color }));
+        });
     }
     setColors(previous => {
-      const retained = Object.entries(previous).filter(([key]) => wanted.has(key));
+      const retained = Object.entries(previous).filter(([key, color]) => wanted.has(key) && (visible || color));
       return retained.length === Object.keys(previous).length ? previous : Object.fromEntries(retained);
     });
   }, [currentKey, nextKey, visible, colors]);
 
-  return [current?.cover_color || colors[currentKey], next?.cover_color || colors[nextKey]];
+  const currentPending = visible && currentKey !== null && colors[currentKey] === undefined;
+  return [current?.cover_color || colors[currentKey], next?.cover_color || colors[nextKey], currentPending];
 }

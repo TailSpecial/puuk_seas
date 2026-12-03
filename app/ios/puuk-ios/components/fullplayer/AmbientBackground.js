@@ -1,587 +1,174 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
-import { StyleSheet, View, Dimensions, Platform, PixelRatio } from 'react-native';
-import { BlurView } from 'expo-blur';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Defs, RadialGradient, Stop, Rect } from 'react-native-svg';
 import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withSequence,
-  withTiming,
-  Easing,
-  cancelAnimation,
-  interpolate,
-  Extrapolation,
-  runOnJS,
-  ReduceMotion,
+  cancelAnimation, Easing, Extrapolation, interpolate, ReduceMotion, runOnJS,
+  useAnimatedStyle, useSharedValue, withRepeat, withTiming,
 } from 'react-native-reanimated';
+import convert from 'color-convert';
 import CoverImage from '../../shared/media/CoverImage';
 import { getTrackId } from '../../shared/domain/trackAdapter';
 
-const { width, height } = Dimensions.get('window');
+const easing = Easing.bezier(0.42, 0, 0.58, 1);
+const fade = { duration: 650, easing, reduceMotion: ReduceMotion.System };
+const reveal = { duration: 300, easing, reduceMotion: ReduceMotion.System };
+const vignette = ['rgba(0,0,0,0.22)', 'rgba(0,0,0,0.04)', 'rgba(0,0,0,0.55)'];
+const previewPixels = 128;
 
-// The blurred background only needs a thumbnail. Scale its view back up to
-// the original coverage while keeping native decode and blur buffers small.
-const deepSide = Math.max(width, height) * 1.3;
-const breathingSide = Math.max(width, height) * 1.15;
-const artworkScale = Platform.OS === 'ios' ? Math.max(1, deepSide * PixelRatio.get() / 256) : 1;
-
-const safeWithRepeat =
-  typeof withRepeat === 'function' ? withRepeat : (anim) => anim;
-const safeEasingInOut = Easing?.bezier
-  ? Easing.bezier(0.42, 0, 0.58, 1)
-  : undefined;
-const safeEasingOut = Easing?.bezier
-  ? Easing.bezier(0.25, 1, 0.5, 1)
-  : undefined;
-const systemReduceMotion = ReduceMotion?.System || 'system';
-
-/**
- * Checks if a hex color is valid and not a dull dark fallback.
- */
-function isVibrantColor(hex) {
-  if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return false;
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6 && clean.length !== 3) return false;
-  const num = parseInt(
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean,
-    16,
-  );
-  if (Number.isNaN(num)) return false;
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  const brightness = (r * 299 + g * 587 + b * 114) / 1000;
-  return brightness > 30;
+function useBackdrop(track, color) {
+  const id = getTrackId(track);
+  const source = track?.coverArt;
+  const version = track?.cover_version;
+  return useMemo(() => {
+    let tint = '#17171d';
+    if (typeof color === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color)) {
+      const [hue, saturation, light] = convert.hex.hsl(color);
+      tint = '#' + convert.hsl.hex(hue, saturation * 0.72, 12 + light * 0.12);
+    }
+    return { key: JSON.stringify([id, source, version]), source, version, tint };
+  }, [id, source, version, color]);
 }
 
-/**
- * Feathers an ambient colored light pool using SVG RadialGradient.
- * The opacity drops to 0 at 100%, completely eliminating any hard circular boundaries.
- */
-const SoftOrb = React.memo(({ id, size, color, opacity = 0.5 }) => {
-  if (!color || !isVibrantColor(color)) return null;
+const BackdropLayer = React.memo(function BackdropLayer({
+  backdrop, active, requested, colorPending, transition, start, finish, imageStyle, blurRadius, motionStyle,
+}) {
+  const [imageStatus, setImageStatus] = useState('loading');
+  const opacity = useSharedValue(active ? 1 : 0);
+  const tint = useSharedValue(backdrop.tint);
+  const photoOpacity = useSharedValue(0);
+  const layerStyle = useAnimatedStyle(() => ({ opacity: opacity.value, backgroundColor: tint.value }));
+  const photoStyle = useAnimatedStyle(() => ({ opacity: photoOpacity.value }));
+
+  useEffect(() => {
+    tint.value = withTiming(backdrop.tint, reveal);
+  }, [backdrop.tint, tint]);
+
+  useLayoutEffect(() => {
+    if (!requested) return;
+    if (imageStatus === 'loaded' || (!colorPending && (!backdrop.source || imageStatus === 'failed'))) {
+      start(backdrop);
+      return;
+    }
+    // A cold or unavailable preview can arrive after selection. Blend to the
+    // tint after a short wait, then reveal the photo when it actually loads.
+    const timer = setTimeout(() => start(backdrop), fade.duration);
+    return () => clearTimeout(timer);
+  }, [backdrop, colorPending, imageStatus, requested, start]);
+
+  useLayoutEffect(() => {
+    if (transition) {
+      const id = transition.id;
+      opacity.value = withTiming(1, fade, finished => {
+        if (finished) runOnJS(finish)(id);
+      });
+    } else {
+      opacity.value = active ? 1 : 0;
+    }
+    return () => cancelAnimation(opacity);
+  }, [active, transition, finish, opacity]);
+
+  const loaded = useCallback(() => {
+    photoOpacity.value = active || transition ? withTiming(0.68, reveal) : 0.68;
+    setImageStatus('loaded');
+  }, [active, transition, photoOpacity]);
 
   return (
-    <View
-      style={{ width: size, height: size }}
-      pointerEvents="none"
-      testID="ambient-soft-orb"
-    >
-      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <Defs>
-          <RadialGradient id={id} cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0%" stopColor={color} stopOpacity={opacity} />
-            <Stop offset="30%" stopColor={color} stopOpacity={opacity * 0.7} />
-            <Stop offset="65%" stopColor={color} stopOpacity={opacity * 0.25} />
-            <Stop offset="100%" stopColor={color} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Rect x="0" y="0" width={size} height={size} fill={`url(#${id})`} />
-      </Svg>
-    </View>
+    <Animated.View style={[StyleSheet.absoluteFill, layerStyle]}>
+      {backdrop.source != null && (
+        <Animated.View style={[styles.photoContainer, motionStyle, photoStyle]}>
+          <CoverImage source={backdrop.source} version={backdrop.version} defaultSource={null}
+            style={imageStyle} resizeMode="cover" blurRadius={blurRadius}
+            onLoad={loaded} onError={() => setImageStatus('failed')} />
+        </Animated.View>
+      )}
+    </Animated.View>
   );
 });
 
-// A keyed layer keeps its native images when it moves from standby to foreground.
-function useArtwork(track, color) {
-  const id = getTrackId(track);
-  const cover = track?.coverArt;
-  const version = track?.cover_version;
-  const key = JSON.stringify([String(id), cover, version]);
-  return useMemo(() => ({ key, cover, version, color }), [key, cover, version, color]);
-}
-
-const TrackVisualLayer = React.memo(
-  ({
-    artwork,
-    role,
-    onReady,
-    onFinished,
-    animatedScaleStyle,
-    animatedDriftStyle,
-    animatedOrb1Style,
-    animatedOrb2Style,
-  }) => {
-    const { cover, version, color } = artwork;
-    const layerId = React.useId().replace(/[^a-zA-Z0-9_]/g, '_');
-    const [deepLoaded, setDeepLoaded] = useState(false);
-    const [breathingLoaded, setBreathingLoaded] = useState(false);
-    const opacity = useSharedValue(role === 'base' ? 1 : 0);
-    const accentOpacity = useSharedValue(isVibrantColor(color) ? 1 : 0);
-    const accentStyle = useAnimatedStyle(() => ({ opacity: accentOpacity.value }));
-    useEffect(() => {
-      accentOpacity.value = withTiming(isVibrantColor(color) ? 1 : 0, {
-        duration: 350, easing: safeEasingInOut, reduceMotion: systemReduceMotion,
-      });
-    }, [color, accentOpacity]);
-    const layerStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
-
-    useLayoutEffect(() => {
-      if (role === 'requested' && (!cover || (deepLoaded && breathingLoaded))) {
-        onReady(artwork);
-      }
-    }, [role, artwork, cover, deepLoaded, breathingLoaded, onReady]);
-
-    const complete = useCallback(() => onFinished(artwork), [artwork, onFinished]);
-    useLayoutEffect(() => {
-      if (role !== 'fading') {
-        opacity.value = role === 'base' ? 1 : 0;
-        return;
-      }
-      opacity.value = withTiming(1, {
-        duration: 650,
-        easing: safeEasingInOut,
-        reduceMotion: systemReduceMotion,
-      }, finished => {
-        if (finished) runOnJS(complete)();
-      });
-      return () => cancelAnimation(opacity);
-    }, [role, opacity, complete]);
-
-    return (
-      <Animated.View style={[StyleSheet.absoluteFill, styles.baseDark, layerStyle]} pointerEvents="none">
-        {cover != null && (
-          <>
-            {/* Layer 1: Deep wide atmospheric background wash (scale 1.8, heavy blur 85px) */}
-            <Animated.View
-              style={[
-                styles.coverWrapper,
-                styles.coverDeepLayer,
-                animatedScaleStyle,
-              ]}
-              pointerEvents="none"
-            >
-              <CoverImage
-                source={cover}
-                version={version}
-                onLoadEnd={() => setDeepLoaded(true)}
-                style={styles.deepCoverImage}
-                resizeMode="cover"
-                blurRadius={Platform.OS === 'ios' ? 85 / artworkScale : 45}
-              />
-            </Animated.View>
-
-            {/* Layer 2: Dynamic organic breathing artwork layer (scale 1.45, blur 55px, slow drift) */}
-            <Animated.View
-              style={[
-                styles.coverWrapper,
-                styles.coverBreathingLayer,
-                animatedDriftStyle,
-              ]}
-              pointerEvents="none"
-            >
-              <CoverImage
-                source={cover}
-                version={version}
-                onLoadEnd={() => setBreathingLoaded(true)}
-                style={styles.breathingCoverImage}
-                resizeMode="cover"
-                blurRadius={Platform.OS === 'ios' ? 55 / artworkScale : 35}
-              />
-            </Animated.View>
-          </>
-        )}
-
-        {/* Layer 3: Soft feathered luminous accent pools (radial gradient, NO sharp borders) */}
-        {color && isVibrantColor(color) && (
-          <Animated.View style={[StyleSheet.absoluteFill, accentStyle]}>
-            <Animated.View
-              style={[styles.orb1Container, animatedOrb1Style]}
-              pointerEvents="none"
-            >
-              <SoftOrb
-                id={`orb1_${layerId}`}
-                size={Math.round(width * 1.15)}
-                color={color}
-                opacity={0.45}
-              />
-            </Animated.View>
-
-            <Animated.View
-              style={[styles.orb2Container, animatedOrb2Style]}
-              pointerEvents="none"
-            >
-              <SoftOrb
-                id={`orb2_${layerId}`}
-                size={Math.round(width * 1.05)}
-                color={color}
-                opacity={0.35}
-              />
-            </Animated.View>
-          </Animated.View>
-        )}
-      </Animated.View>
-    );
-  },
-);
-
-const AmbientBackground = ({
-  currentTrack,
-  color = currentTrack?.cover_color,
-  nextTrack,
-  nextColor = nextTrack?.cover_color,
-  isPlaying = false,
-  isPlayerVisible = false,
-  expandProgress,
-}) => {
-  const current = useArtwork(currentTrack, color);
-  const next = useArtwork(nextTrack, nextColor);
-  const [{ base, fading }, setLayers] = useState({ base: current, fading: null });
-
+function AmbientBackground({ currentTrack, nextTrack, color, nextColor, colorPending, isPlaying, isPlayerVisible, expandProgress }) {
+  const current = useBackdrop(currentTrack, color);
+  const next = useBackdrop(nextTrack, nextColor);
+  const [{ base, transition, serial }, setLayers] = useState({ base: current, transition: null, serial: 0 });
   useLayoutEffect(() => {
-    setLayers(layers => {
-      if (!isPlayerVisible) return { base: current, fading: null };
-      if (layers.base.key === current.key && layers.base !== current) {
-        return { ...layers, base: current };
+    setLayers(state => {
+      if (!isPlayerVisible) {
+        return state.base === current && !state.transition ? state : { ...state, base: current, transition: null };
       }
-      return layers;
+      if (state.base.key === current.key && state.base !== current && !colorPending) {
+        return { ...state, base: current };
+      }
+      return state;
     });
-  }, [current, base.key, isPlayerVisible]);
+  }, [current, base.key, colorPending, isPlayerVisible]);
 
-  const startFade = useCallback(artwork => {
-    setLayers(layers => layers.fading ? layers : { ...layers, fading: { ...artwork } });
+  const start = useCallback(backdrop => {
+    setLayers(state => {
+      if (state.transition || state.base.key === backdrop.key) return state;
+      const id = state.serial + 1;
+      return { ...state, serial: id, transition: { id, backdrop } };
+    });
+  }, []);
+  const finish = useCallback(id => {
+    setLayers(state => state.transition?.id === id
+      ? { ...state, base: state.transition.backdrop, transition: null }
+      : state);
   }, []);
 
-  // Finish an in-flight blend, then use the latest selection after rapid skips.
-  const finishFade = useCallback(artwork => {
-    setLayers(layers => layers.fading === artwork ? { base: artwork, fading: null } : layers);
-  }, []);
-  const breathScale = useSharedValue(1.2);
-  const driftTranslateX = useSharedValue(0);
-  const driftTranslateY = useSharedValue(0);
-  const orbTranslateX = useSharedValue(0);
-  const orbTranslateY = useSharedValue(0);
-  const orb2TranslateX = useSharedValue(0);
-  const orb2TranslateY = useSharedValue(0);
-
-  // Organic breathing & drifting loop tied to isPlaying & isPlayerVisible
-  useEffect(() => {
-    if (!isPlayerVisible) {
-      cancelAnimation(breathScale);
-      cancelAnimation(driftTranslateX);
-      cancelAnimation(driftTranslateY);
-      cancelAnimation(orbTranslateX);
-      cancelAnimation(orbTranslateY);
-      cancelAnimation(orb2TranslateX);
-      cancelAnimation(orb2TranslateY);
-      return;
-    }
-
-    if (isPlaying) {
-      breathScale.value = safeWithRepeat(
-        withSequence(
-          withTiming(1.35, {
-            duration: 10000,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-          withTiming(1.2, {
-            duration: 10000,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-        ),
-        -1,
-        true,
-      );
-
-      driftTranslateX.value = safeWithRepeat(
-        withSequence(
-          withTiming(20, {
-            duration: 9000,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-          withTiming(-20, {
-            duration: 9500,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-        ),
-        -1,
-        true,
-      );
-
-      driftTranslateY.value = safeWithRepeat(
-        withSequence(
-          withTiming(-16, {
-            duration: 8500,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-          withTiming(16, {
-            duration: 10500,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-        ),
-        -1,
-        true,
-      );
-
-      orbTranslateX.value = safeWithRepeat(
-        withSequence(
-          withTiming(30, {
-            duration: 8000,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-          withTiming(-30, {
-            duration: 8500,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-        ),
-        -1,
-        true,
-      );
-
-      orbTranslateY.value = safeWithRepeat(
-        withSequence(
-          withTiming(-20, {
-            duration: 7000,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-          withTiming(20, {
-            duration: 9000,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-        ),
-        -1,
-        true,
-      );
-
-      orb2TranslateX.value = safeWithRepeat(
-        withSequence(
-          withTiming(-25, {
-            duration: 8500,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-          withTiming(25, {
-            duration: 7500,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-        ),
-        -1,
-        true,
-      );
-
-      orb2TranslateY.value = safeWithRepeat(
-        withSequence(
-          withTiming(20, {
-            duration: 9500,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-          withTiming(-20, {
-            duration: 8000,
-            easing: safeEasingInOut,
-            reduceMotion: systemReduceMotion,
-          }),
-        ),
-        -1,
-        true,
-      );
-    } else {
-      // Gently return to resting position when paused
-      breathScale.value = withTiming(1.2, {
-        duration: 1200,
-        easing: safeEasingOut,
-        reduceMotion: systemReduceMotion,
-      });
-      driftTranslateX.value = withTiming(0, {
-        duration: 1200,
-        easing: safeEasingOut,
-        reduceMotion: systemReduceMotion,
-      });
-      driftTranslateY.value = withTiming(0, {
-        duration: 1200,
-        easing: safeEasingOut,
-        reduceMotion: systemReduceMotion,
-      });
-      orbTranslateX.value = withTiming(0, {
-        duration: 1200,
-        easing: safeEasingOut,
-        reduceMotion: systemReduceMotion,
-      });
-      orbTranslateY.value = withTiming(0, {
-        duration: 1200,
-        easing: safeEasingOut,
-        reduceMotion: systemReduceMotion,
-      });
-      orb2TranslateX.value = withTiming(0, {
-        duration: 1200,
-        easing: safeEasingOut,
-        reduceMotion: systemReduceMotion,
-      });
-      orb2TranslateY.value = withTiming(0, {
-        duration: 1200,
-        easing: safeEasingOut,
-        reduceMotion: systemReduceMotion,
-      });
-    }
-
-    return () => {
-      cancelAnimation(breathScale);
-      cancelAnimation(driftTranslateX);
-      cancelAnimation(driftTranslateY);
-      cancelAnimation(orbTranslateX);
-      cancelAnimation(orbTranslateY);
-      cancelAnimation(orb2TranslateX);
-      cancelAnimation(orb2TranslateY);
-    };
-  }, [isPlaying, isPlayerVisible]);
-
-  // Overall container opacity tied to expandProgress or isPlayerVisible
-  const containerAnimatedStyle = useAnimatedStyle(() => {
-    if (!expandProgress) {
-      return { opacity: isPlayerVisible ? 1 : 0 };
-    }
-    const opacity = interpolate(
-      expandProgress.value,
-      [0, 0.35],
-      [0, 1],
-      Extrapolation.CLAMP,
-    );
+  const { width, height, scale } = useWindowDimensions();
+  const imageStyle = useMemo(() => {
+    const side = previewPixels / scale;
+    const diagonal = Math.hypot(width, height);
+    // Keep decode/blur at thumbnail size. The asymmetric crop, mirror and
+    // stretch act on the resulting texture and cover the rotated viewport.
     return {
-      opacity,
+      width: side, height: side,
+      transform: [
+        { translateX: -width * 0.20 }, { translateY: height * 0.09 },
+        { rotate: '32deg' }, { scaleX: -2.65 * diagonal / side }, { scaleY: 1.55 * diagonal / side },
+      ],
     };
-  });
+  }, [width, height, scale]);
 
-  const animatedScaleStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: breathScale.value }],
+  const phase = useSharedValue(0);
+  useEffect(() => {
+    if (isPlayerVisible) {
+      phase.value = isPlaying
+        ? withRepeat(withTiming(1, { duration: 11500, easing, reduceMotion: ReduceMotion.System }),
+            -1, true, undefined, ReduceMotion.System)
+        : withTiming(0, { duration: 1200, easing, reduceMotion: ReduceMotion.System });
+    }
+    return () => cancelAnimation(phase);
+  }, [isPlaying, isPlayerVisible, phase]);
+  const motionStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: width * 0.035 * phase.value }, { translateY: -height * 0.025 * phase.value }],
   }));
-
-  const animatedDriftStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: breathScale.value * 1.05 },
-      { translateX: driftTranslateX.value },
-      { translateY: driftTranslateY.value },
-    ],
-  }));
-
-  const animatedOrb1Style = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: orbTranslateX.value },
-      { translateY: orbTranslateY.value },
-    ],
-  }));
-
-  const animatedOrb2Style = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: orb2TranslateX.value },
-      { translateY: orb2TranslateY.value },
-    ],
+  const containerStyle = useAnimatedStyle(() => ({
+    opacity: expandProgress
+      ? interpolate(expandProgress.value, [0, 0.35], [0, 1], Extrapolation.CLAMP)
+      : isPlayerVisible ? 1 : 0,
   }));
 
   const requested = current.key !== base.key;
-  const standby = nextTrack && next.key !== base.key ? next : null;
-  const overlay = isPlayerVisible && (fading || (requested ? current : standby));
-  const layers = [{ artwork: base, role: 'base' }];
-  if (overlay) {
-    const role = fading ? 'fading' : requested ? 'requested' : 'standby';
-    layers.push({ artwork: overlay, role });
-  }
-
+  const overlay = transition?.backdrop || (requested ? current : nextTrack && next);
+  const layers = [base];
+  if (isPlayerVisible && overlay && overlay.key !== base.key) layers.push(overlay);
   return (
-    <Animated.View
-      style={[
-        StyleSheet.absoluteFill,
-        styles.container,
-        containerAnimatedStyle,
-      ]}
-      pointerEvents="none"
-      accessibilityElementsHidden={true}
-      importantForAccessibility="no-hide-descendants"
-    >
-      {layers.map(({ artwork, role }) => (
-        <TrackVisualLayer
-          key={artwork.key}
-          artwork={artwork}
-          role={role}
-          onReady={startFade}
-          onFinished={finishFade}
-          animatedScaleStyle={animatedScaleStyle}
-          animatedDriftStyle={animatedDriftStyle}
-          animatedOrb1Style={animatedOrb1Style}
-          animatedOrb2Style={animatedOrb2Style}
-        />
+    <Animated.View style={[styles.container, containerStyle]} pointerEvents="none"
+      accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {layers.map((backdrop, index) => (
+        <BackdropLayer key={backdrop.key} backdrop={backdrop} active={index === 0}
+          requested={index === 1 && requested && !transition} colorPending={colorPending}
+          transition={index === 1 ? transition : null} start={start} finish={finish}
+          imageStyle={imageStyle} blurRadius={10 / scale} motionStyle={motionStyle} />
       ))}
-
-      {/* 3. Native hardware blur overlay to melt layers into frosted silk */}
-      <BlurView
-        intensity={Platform.OS === 'ios' ? 45 : 60}
-        tint="dark"
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-
-      {/* 4. Multi-stop Apple Music Contrast Vignette */}
-      <LinearGradient
-        colors={[
-          'rgba(0, 0, 0, 0.62)',
-          'rgba(0, 0, 0, 0.15)',
-          'rgba(0, 0, 0, 0.38)',
-          'rgba(0, 0, 0, 0.82)',
-        ]}
-        locations={[0, 0.32, 0.68, 1]}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
+      <LinearGradient colors={vignette} locations={[0, 0.36, 1]} style={StyleSheet.absoluteFill} />
     </Animated.View>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  container: {
-    overflow: 'hidden',
-    zIndex: 0,
-  },
-  baseDark: {
-    backgroundColor: '#050508',
-  },
-  coverWrapper: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  coverDeepLayer: {
-    opacity: 0.82,
-  },
-  coverBreathingLayer: {
-    opacity: 0.65,
-  },
-  deepCoverImage: {
-    width: deepSide / artworkScale,
-    height: deepSide / artworkScale,
-    transform: [{ scale: artworkScale }],
-  },
-  breathingCoverImage: {
-    width: breathingSide / artworkScale,
-    height: breathingSide / artworkScale,
-    transform: [{ scale: artworkScale }],
-  },
-  orb1Container: {
-    position: 'absolute',
-    top: -height * 0.1,
-    right: -width * 0.25,
-  },
-  orb2Container: {
-    position: 'absolute',
-    bottom: height * 0.08,
-    left: -width * 0.25,
-  },
+  container: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 0 },
+  photoContainer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 });
 
 export default React.memo(AmbientBackground);
