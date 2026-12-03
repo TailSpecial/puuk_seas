@@ -193,11 +193,11 @@ describe('FullPlayerModal - Album Swipe to switch next/prev track', () => {
     expect(albumView.props.accessibilityLabel).toContain('Artist One');
   });
 
-  it('defers the color request until expansion and shares its result with both consumers', async () => {
+  it('prepares current and next colors on expansion and reuses the next color on selection', async () => {
     const api = require('../../../shared/api/api');
-    const fetch = jest.spyOn(api, 'authFetch').mockResolvedValue({
-      ok: true, json: async () => ({ color: '#9933ff' }),
-    });
+    const fetch = jest.spyOn(api, 'authFetch').mockImplementation(async url => ({
+      ok: true, json: async () => ({ color: url.endsWith('track-1') ? '#9933ff' : '#22cc55' }),
+    }));
     const renderPlayer = visible => <FullPlayerModal isPlayerVisible={visible}
       currentTrack={mockCurrentTrack} nextTrack={mockNextTrack} />;
     let renderer;
@@ -206,9 +206,36 @@ describe('FullPlayerModal - Album Swipe to switch next/prev track', () => {
       expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/color/'))).toHaveLength(0);
       expect(CoverImageModule.prefetchCover).not.toHaveBeenCalled();
       await act(async () => { renderer.update(renderPlayer(true)); });
-      expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/color/'))).toHaveLength(1);
+      expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/color/'))).toHaveLength(2);
       expect(renderer.root.findByType('AmbientBackground').props.color).toBe('#9933ff');
       expect(renderer.root.findByType('PlayerControls').props.accentColor).toBe('#9933ff');
+      expect(renderer.root.findByType('AmbientBackground').props.nextColor).toBe('#22cc55');
+      await act(async () => { renderer.update(<FullPlayerModal isPlayerVisible currentTrack={mockNextTrack} />); });
+      expect(renderer.root.findByType('AmbientBackground').props.color).toBe('#22cc55');
+      expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/color/'))).toHaveLength(2);
+    } finally {
+      await act(async () => { renderer?.unmount(); });
+      fetch.mockRestore();
+    }
+  });
+
+  it('ignores a late accent from an obsolete cover version', async () => {
+    const api = require('../../../shared/api/api');
+    const pending = [];
+    const fetch = jest.spyOn(api, 'authFetch').mockImplementation(url =>
+      url.startsWith('/api/color/')
+        ? new Promise(resolve => pending.push(color => resolve({ ok: true, json: async () => ({ color }) })))
+        : Promise.resolve({ ok: false }),
+    );
+    let renderer;
+    const screen = version => <FullPlayerModal isPlayerVisible
+      currentTrack={{ ...mockCurrentTrack, cover_version: version }} />;
+    try {
+      await act(async () => { renderer = TestRenderer.create(screen(1)); });
+      await act(async () => { renderer.update(screen(2)); });
+      await act(async () => { pending[1]('#22cc55'); });
+      await act(async () => { pending[0]('#9933ff'); });
+      expect(renderer.root.findByType('AmbientBackground').props.color).toBe('#22cc55');
     } finally {
       await act(async () => { renderer?.unmount(); });
       fetch.mockRestore();

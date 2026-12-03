@@ -7,7 +7,7 @@ export const PLAYER_HEADER_CONTENT_GAP = 12;
 
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'transparent',
   },
   safeArea: {

@@ -53,6 +53,7 @@ import QueuePanel from './fullplayer/QueuePanel';
 import PlayerControls from './fullplayer/PlayerControls';
 import PlayerNetworkBanner from './fullplayer/PlayerNetworkBanner';
 import PlayerHeader from './fullplayer/PlayerHeader';
+import usePlayerCoverColors from './fullplayer/usePlayerCoverColors';
 import AmbientBackground from './fullplayer/AmbientBackground';
 import styles, { QUEUE_COVER_SIZE, PLAYER_HEADER_CONTENT_GAP } from './fullplayer/playerStyles';
 
@@ -110,24 +111,6 @@ const FullPlayerModal = ({
   onAlbumPress,
 }) => {
   const translate = useTranslation();
-  const trackId = getTrackId(currentTrack);
-  const coverVersion = currentTrack?.cover_version;
-  const [fetchedAccent, setFetchedAccent] = useState(null);
-  const coverAccentColor = currentTrack?.cover_color ||
-    (fetchedAccent?.trackId === trackId && fetchedAccent.coverVersion === coverVersion ? fetchedAccent.color : null);
-
-  useEffect(() => {
-    if (!isPlayerVisible || trackId === null || coverAccentColor) return;
-    const controller = new AbortController();
-    authFetch(`/api/color/${encodeURIComponent(String(trackId))}`, { signal: controller.signal })
-      .then(response => response?.ok ? response.json() : null)
-      .then(data => {
-        if (!controller.signal.aborted && data?.color) setFetchedAccent({ trackId, coverVersion, color: data.color });
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [isPlayerVisible, trackId, coverVersion, coverAccentColor]);
-
   const trackIsLiked =
     isLiked !== undefined ? isLiked : !!currentTrack?.is_liked;
   const insets = propInsets ||
@@ -359,6 +342,10 @@ const FullPlayerModal = ({
     }
     return null;
   }, [nextTrack, upNextQueue, currentTrack]);
+
+  const [coverAccentColor, nextCoverColor] = usePlayerCoverColors(
+    currentTrack, effectiveNextTrack, isPlayerVisible,
+  );
 
   const effectivePrevTrack = useMemo(() => {
     if (previousTrack && !areTrackIdsEqual(previousTrack, currentTrack)) {
@@ -1235,6 +1222,8 @@ const FullPlayerModal = ({
           <AmbientBackground
             currentTrack={activeTrack}
             color={coverAccentColor}
+            nextTrack={effectiveNextTrack}
+            nextColor={nextCoverColor}
             isPlaying={isPlaying}
             isPlayerVisible={isPlayerVisible}
             expandProgress={expandProgress}
@@ -1367,7 +1356,7 @@ const FullPlayerModal = ({
                           />
                           <Animated.View
                             style={[
-                              StyleSheet.absoluteFillObject,
+                              StyleSheet.absoluteFill,
                               { backgroundColor: '#000' },
                               albumArtSheenStyle,
                             ]}
