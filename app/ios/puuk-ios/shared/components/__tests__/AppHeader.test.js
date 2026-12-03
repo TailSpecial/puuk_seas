@@ -180,10 +180,11 @@ describe('AppHeader with SyncHeaderIndicator integration', () => {
     expect(authProfile.props.accessibilityRole).toBe('button');
     expect(authProfile.findByType('Ionicons').props.color).toBe('#5AC8FA');
 
-    const addBtn = renderer.root.findByProps({
-      accessibilityLabel: 'Новый плейлист',
-    });
-    expect(addBtn.props.accessibilityRole).toBe('button');
+    // Home must not mount the add button: native Liquid Glass ignores parent
+    // opacity, so a hidden-by-opacity button showed up as an empty glass circle.
+    expect(
+      renderer.root.findAllByProps({ accessibilityLabel: 'Новый плейлист' }),
+    ).toHaveLength(0);
 
     await act(async () => {
       renderer.update(

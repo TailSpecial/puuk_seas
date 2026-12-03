@@ -135,7 +135,8 @@ export function FloatingTabBar({
 
   const tabCount = Math.max(1, state.routes.length);
   const activeIndexShared = useSharedValue(state.index);
-  const trackWidthShared = useSharedValue(0);
+  const [trackWidth, setTrackWidth] = useState(0);
+  const slotWidth = trackWidth / tabCount;
 
   useEffect(() => {
     if (reducedMotion) {
@@ -162,33 +163,26 @@ export function FloatingTabBar({
     (event) => {
       const measuredWidth = event?.nativeEvent?.layout?.width;
       if (typeof measuredWidth === 'number' && measuredWidth > 0) {
-        trackWidthShared.value = measuredWidth;
+        setTrackWidth((prev) =>
+          Math.abs(prev - measuredWidth) < 0.5 ? prev : measuredWidth,
+        );
       }
     },
-    [trackWidthShared],
+    [],
   );
 
-  const pillAnimatedStyle = useAnimatedStyle(() => {
-    if (trackWidthShared.value <= 0) {
-      return {
-        width: `${100 / tabCount}%`,
-        left: `${(activeIndexShared.value * 100) / tabCount}%`,
-        transform: [{ translateX: 0 }],
-      };
-    }
-    const slotWidth = trackWidthShared.value / tabCount;
-    return {
-      width: slotWidth,
-      left: 0,
+  // Transform-only animation: width is fixed per layout, the pill just slides.
+  const pillAnimatedStyle = useAnimatedStyle(
+    () => ({
       transform: [{ translateX: activeIndexShared.value * slotWidth }],
-    };
-  }, [tabCount]);
+    }),
+    [slotWidth],
+  );
 
   const dockSurface = (
     <View collapsable={false} style={styles.dockGestureTarget}>
       <GlassSurface
         variant="chrome"
-        interactive
         style={styles.dockCapsule}
         testID="floating-dock-surface"
       >
@@ -199,7 +193,17 @@ export function FloatingTabBar({
         >
           <Animated.View
             pointerEvents="none"
-            style={[styles.activePill, pillAnimatedStyle]}
+            style={[
+              styles.activePill,
+              slotWidth > 0
+                ? { width: slotWidth }
+                : {
+                    // Before the first layout: a static slot, no animation.
+                    width: `${100 / tabCount}%`,
+                    left: `${(state.index * 100) / tabCount}%`,
+                  },
+              pillAnimatedStyle,
+            ]}
             testID="floating-dock-active-pill"
           />
           {state.routes.map((route, index) => {

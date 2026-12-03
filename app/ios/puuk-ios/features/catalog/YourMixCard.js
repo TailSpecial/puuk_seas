@@ -32,6 +32,9 @@ import Animated, {
   cancelAnimation,
   Easing,
   FadeInDown,
+  useAnimatedReaction,
+  useReducedMotion,
+  runOnJS,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 
@@ -274,7 +277,12 @@ const PARTICLES = [
 
 const particleGroups = [1, 2, 3].map(group => PARTICLES.filter(particle => particle.group === group));
 
-export default function YourMixCard({ onPress, isVisible = true }) {
+const useSafeReducedMotion =
+  typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
+const useSafeAnimatedReaction =
+  typeof useAnimatedReaction === 'function' ? useAnimatedReaction : () => {};
+
+export default function YourMixCard({ onPress, isVisible = true, scrollY }) {
   const translate = useTranslation();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
@@ -301,12 +309,17 @@ export default function YourMixCard({ onPress, isVisible = true }) {
   const swayAnim3 = useSharedValue(0);
   const pulseAnim3 = useSharedValue(0);
 
+  const reducedMotion = useSafeReducedMotion();
+  const [isScrolledAway, setScrolledAway] = useState(false);
+  // Decorative loops run only while the card is actually on screen.
+  const animate = isVisible && !isScrolledAway && !reducedMotion;
+
   useEffect(() => {
-    if (!isVisible) return;
+    if (!animate) return;
     flowProgress.value = withRepeat(
       withSequence(
         withTiming(1, { duration: 6000, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 6000, easing: Easing.sin }),
+        withTiming(0, { duration: 6000, easing: Easing.inOut(Easing.sin) }),
       ),
       -1,
       true,
@@ -315,7 +328,7 @@ export default function YourMixCard({ onPress, isVisible = true }) {
     rayPulse.value = withRepeat(
       withSequence(
         withTiming(1, { duration: 4800, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 4800, easing: Easing.sin }),
+        withTiming(0, { duration: 4800, easing: Easing.inOut(Easing.sin) }),
       ),
       -1,
       true,
@@ -406,7 +419,7 @@ export default function YourMixCard({ onPress, isVisible = true }) {
       }
     };
   }, [
-    isVisible,
+    animate,
     flowProgress,
     rayPulse,
     floatAnim1,
@@ -425,9 +438,26 @@ export default function YourMixCard({ onPress, isVisible = true }) {
   const apexX = W * 0.5;
   const textCenterY = topHeaderOffset + 50;
 
-  const animatedCardStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pressScale.value }],
-  }));
+  useSafeAnimatedReaction(
+    () => (scrollY ? scrollY.value > cardHeight : false),
+    (away, previous) => {
+      if (away !== previous) runOnJS(setScrolledAway)(away);
+    },
+    [cardHeight],
+  );
+
+  // Overscroll stretch: the backdrop grows upward so pulling the list down
+  // never reveals an empty band above the card. Bottom edge stays put.
+  const animatedCardStyle = useAnimatedStyle(() => {
+    const stretch = scrollY ? Math.max(0, -scrollY.value) : 0;
+    const stretchScale = 1 + stretch / cardHeight;
+    return {
+      transform: [
+        { translateY: -stretch / 2 },
+        { scale: pressScale.value * stretchScale },
+      ],
+    };
+  }, [cardHeight]);
 
   // Flowing luminescence gradient
   const animatedFlowStyle = useAnimatedStyle(() => {
@@ -516,6 +546,7 @@ export default function YourMixCard({ onPress, isVisible = true }) {
       >
         <AnimatedView
           style={[styles.cardInner, { height: cardHeight }, animatedCardStyle]}
+          testID="your-mix-backdrop"
         >
           {/* 1. Base Top-to-Bottom Sunset Flame Background Gradient */}
           <LinearGradient
@@ -548,6 +579,7 @@ export default function YourMixCard({ onPress, isVisible = true }) {
           <AnimatedView
             style={[StyleSheet.absoluteFill, animatedRaysStyle]}
             pointerEvents="none"
+            shouldRasterizeIOS
             testID="your-mix-god-rays"
           >
             <Svg
@@ -802,24 +834,48 @@ export default function YourMixCard({ onPress, isVisible = true }) {
             testID="your-mix-particles"
           >
             {[floatGroup1, floatGroup2, floatGroup3].map((motion, index) => (
-              <AnimatedView key={index} style={[StyleSheet.absoluteFill, motion]}>
-                {particleGroups[index].map(particle => (
-                  <View
-                    key={particle.id}
-                    style={[
-                      styles.particleDot,
-                      {
-                        left: particle.x * W - particle.size / 2,
-                        top: particle.y * cardHeight - particle.size / 2,
-                        width: particle.size,
-                        height: particle.size,
-                        borderRadius: particle.size / 2,
-                        backgroundColor: particle.color,
-                        opacity: particle.opacity,
-                      },
-                    ]}
-                  />
-                ))}
+              <AnimatedView
+                key={index}
+                style={[StyleSheet.absoluteFill, motion]}
+                shouldRasterizeIOS
+              >
+                {particleGroups[index].map(particle => {
+                  // A soft halo replaces the per-dot shadow, which iOS rendered
+                  // offscreen on every frame while the dots moved.
+                  const halo = particle.size * 3;
+                  return (
+                    <React.Fragment key={particle.id}>
+                      <View
+                        style={[
+                          styles.particleDot,
+                          {
+                            left: particle.x * W - halo / 2,
+                            top: particle.y * cardHeight - halo / 2,
+                            width: halo,
+                            height: halo,
+                            borderRadius: halo / 2,
+                            backgroundColor: '#FFAA00',
+                            opacity: particle.opacity * 0.22,
+                          },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.particleDot,
+                          {
+                            left: particle.x * W - particle.size / 2,
+                            top: particle.y * cardHeight - particle.size / 2,
+                            width: particle.size,
+                            height: particle.size,
+                            borderRadius: particle.size / 2,
+                            backgroundColor: particle.color,
+                            opacity: particle.opacity,
+                          },
+                        ]}
+                      />
+                    </React.Fragment>
+                  );
+                })}
               </AnimatedView>
             ))}
           </View>
@@ -873,10 +929,6 @@ const styles = StyleSheet.create({
   },
   particleDot: {
     position: 'absolute',
-    shadowColor: '#FFAA00',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 3,
   },
   contentContainer: {
     alignItems: 'center',

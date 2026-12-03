@@ -240,7 +240,6 @@ export const GenreMixCard = React.memo(function GenreMixCard({
         >
           <GlassSurface
             variant="control"
-            interactive
             style={styles.playButtonGlass}
           >
             <Ionicons

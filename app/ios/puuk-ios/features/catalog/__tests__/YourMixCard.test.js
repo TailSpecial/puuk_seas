@@ -2,7 +2,11 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { TouchableOpacity, Text } from 'react-native';
 import YourMixCard from '../YourMixCard';
+import { StyleSheet } from 'react-native';
 import { cancelAnimation, withRepeat } from 'react-native-reanimated';
+
+let mockReducedMotion = false;
+let mockOffscreenReaction = null;
 
 jest.mock('react-native-reanimated', () => {
   const { View, Text } = require('react-native');
@@ -20,6 +24,11 @@ jest.mock('react-native-reanimated', () => {
     withSequence: (...args) => args[0],
     withRepeat: jest.fn((anim) => anim),
     cancelAnimation: jest.fn(),
+    useReducedMotion: () => mockReducedMotion,
+    useAnimatedReaction: (_prepare, react) => {
+      mockOffscreenReaction = react;
+    },
+    runOnJS: (fn) => fn,
     Easing: {
       inOut: () => () => {},
       sin: () => {},
@@ -64,6 +73,44 @@ jest.mock('expo-linear-gradient', () => {
 describe('YourMixCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReducedMotion = false;
+    mockOffscreenReaction = null;
+  });
+
+  test('keeps decorative loops off when Reduce Motion is enabled', () => {
+    mockReducedMotion = true;
+    let renderer;
+    act(() => { renderer = TestRenderer.create(<YourMixCard isVisible />); });
+    expect(withRepeat).not.toHaveBeenCalled();
+    act(() => { renderer.unmount(); });
+  });
+
+  test('pauses loops while scrolled offscreen and resumes when back', () => {
+    let renderer;
+    act(() => {
+      renderer = TestRenderer.create(<YourMixCard isVisible scrollY={{ value: 0 }} />);
+    });
+    expect(withRepeat).toHaveBeenCalledTimes(11);
+    act(() => { mockOffscreenReaction(true, false); });
+    expect(cancelAnimation).toHaveBeenCalledTimes(11);
+    act(() => { mockOffscreenReaction(false, true); });
+    expect(withRepeat).toHaveBeenCalledTimes(22);
+    act(() => { renderer.unmount(); });
+  });
+
+  test('stretches the backdrop upward on overscroll so no gap appears above it', () => {
+    let renderer;
+    act(() => {
+      renderer = TestRenderer.create(<YourMixCard isVisible scrollY={{ value: -100 }} />);
+    });
+    const style = StyleSheet.flatten(
+      renderer.root.findByProps({ testID: 'your-mix-backdrop' }).props.style,
+    );
+    const [{ translateY }, { scale }] = style.transform;
+    // Top edge moves up by exactly the overscroll; the bottom edge stays put.
+    expect(style.height * (scale - 1)).toBeCloseTo(100);
+    expect(translateY).toBeCloseTo(-50);
+    act(() => { renderer.unmount(); });
   });
 
   test('runs animation loops only while visible and cancels them on hide and unmount', () => {

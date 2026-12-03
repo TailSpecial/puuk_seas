@@ -4,13 +4,19 @@ import {
   View,
   Text,
   StyleSheet,
-  FlatList,
   Platform,
   DeviceEventEmitter,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import Animated, {
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  interpolate,
+  Extrapolation,
+} from 'react-native-reanimated';
 import { areTrackIdsEqual } from '../../shared/domain/trackAdapter';
 import { useTheme, useThemedStyles } from '../../shared/theme';
 import CatalogTrackRow from './CatalogTrackRow';
@@ -89,6 +95,22 @@ export default function HomeScreen({
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const flatListRef = useRef(null);
+  // Scroll offset on the UI thread: stretches the your mix backdrop on
+  // overscroll and pauses its loops once it leaves the viewport.
+  const scrollY = useSharedValue(0);
+  const handleScroll = useAnimatedScrollHandler((event) => {
+    scrollY.value = event.contentOffset.y;
+  });
+  // At rest the your mix backdrop runs under the transparent header; the scrim
+  // fades in only once list content scrolls beneath the header titles.
+  const scrimAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollY.value,
+      [120, 260],
+      [0, 1],
+      Extrapolation.CLAMP,
+    ),
+  }));
   const insets = React.useContext(SafeAreaInsetsContext);
   const topInset = insets?.top || (Platform.OS === 'ios' ? 44 : 0);
   const headerScrimHeight = topInset + 84;
@@ -142,8 +164,14 @@ export default function HomeScreen({
   const hasCurrentTrack = Boolean(currentTrack);
 
   const waveCard = useMemo(
-    () => <YourMixCard onPress={onStartWave} isVisible={isVisible} />,
-    [onStartWave, isVisible],
+    () => (
+      <YourMixCard
+        onPress={onStartWave}
+        isVisible={isVisible}
+        scrollY={scrollY}
+      />
+    ),
+    [onStartWave, isVisible, scrollY],
   );
 
   const genreMixesSection = useMemo(
@@ -205,8 +233,10 @@ export default function HomeScreen({
 
   return (
     <View style={styles.container} testID="home-screen">
-      <FlatList
+      <Animated.FlatList
         ref={flatListRef}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         data={tracks}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
@@ -223,9 +253,13 @@ export default function HomeScreen({
         windowSize={5}
         removeClippedSubviews={Platform.OS !== 'android'}
       />
-      <View
+      <Animated.View
         pointerEvents="none"
-        style={[styles.headerScrim, { height: headerScrimHeight }]}
+        style={[
+          styles.headerScrim,
+          { height: headerScrimHeight },
+          scrimAnimatedStyle,
+        ]}
         testID="home-header-scrim"
       >
         <LinearGradient
@@ -239,7 +273,7 @@ export default function HomeScreen({
           locations={[0, 0.35, 0.65, 0.88, 1.0]}
           style={StyleSheet.absoluteFill}
         />
-      </View>
+      </Animated.View>
     </View>
   );
 }

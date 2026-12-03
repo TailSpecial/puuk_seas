@@ -5,6 +5,22 @@ import { BlurView } from 'expo-blur';
 import { useTheme } from './ThemeProvider';
 import { palette } from './tokens';
 
+// Liquid Glass applies tintColor at full strength, so an opaque cover color
+// turned the mini-player into a solid pill. Keep tints translucent.
+const LIQUID_TINT_ALPHA = 0.32;
+
+export function translucentTint(color, alpha = LIQUID_TINT_ALPHA) {
+  if (typeof color !== 'string') return undefined;
+  let hex = color.trim();
+  if (/^#[\da-f]{3}$/i.test(hex))
+    hex = '#' + [...hex.slice(1)].map((c) => c + c).join('');
+  if (/^#[\da-f]{6}$/i.test(hex)) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+  return color; // rgba()/named colors already carry their own alpha
+}
+
 export default function GlassSurface({
   variant = 'panel',
   interactive = false,
@@ -27,7 +43,7 @@ export default function GlassSurface({
         glassEffectStyle="regular"
         colorScheme="dark"
         isInteractive={interactive}
-        tintColor={tintColor}
+        tintColor={translucentTint(tintColor)}
       >
         {children}
       </GlassView>

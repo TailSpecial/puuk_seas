@@ -5,8 +5,9 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
-  interpolate,
   Easing,
+  ZoomIn,
+  ZoomOut,
   useReducedMotion,
   ReduceMotion,
 } from 'react-native-reanimated';
@@ -135,18 +136,17 @@ export default function AppHeader({
     });
   }, [targetIndex, reducedMotion, activeIndex]);
 
-  // Плавное появление кнопки создания плейлиста только на вкладке Медиатека (индекс 2)
+  // The add button exists only on Library. Native Liquid Glass ignores ancestor
+  // opacity, so fading a mounted button left an empty glass circle on Home.
   const isLibraryTab = activeTab === 'Library';
-  const addBtnAnimatedStyle = useAnimatedStyle(() => {
-    const diff = Math.abs(activeIndex.value - 2);
-    const opacity = Math.max(0, 1 - diff * 2.5);
-    const scale = interpolate(activeIndex.value, [1.5, 2], [0.85, 1], 'clamp');
-
-    return {
-      opacity,
-      transform: [{ scale }],
-    };
-  });
+  const addButtonEntering =
+    reducedMotion || !ZoomIn?.duration
+      ? undefined
+      : ZoomIn.duration(200).reduceMotion(ReduceMotion.System);
+  const addButtonExiting =
+    reducedMotion || !ZoomOut?.duration
+      ? undefined
+      : ZoomOut.duration(140).reduceMotion(ReduceMotion.System);
 
   return (
     <View style={styles.headerContainer}>
@@ -179,23 +179,18 @@ export default function AppHeader({
       </View>
 
       <GlassGroup spacing={spacing.xs} style={styles.rightContainer}>
-        {onAddPlaylist && (
-          <Animated.View
-            style={addBtnAnimatedStyle}
-            pointerEvents={isLibraryTab ? 'auto' : 'none'}
-          >
+        {onAddPlaylist && isLibraryTab && (
+          <Animated.View entering={addButtonEntering} exiting={addButtonExiting}>
             <TouchableOpacity
               style={styles.controlButton}
               onPress={onAddPlaylist}
               accessibilityRole="button"
               accessibilityLabel={translate('newPlaylist')}
-              accessible={isLibraryTab}
               activeOpacity={0.7}
               hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             >
               <GlassSurface
                 variant="control"
-                interactive
                 style={styles.controlGlass}
               >
                 <Ionicons name="add" size={24} color={colors.textPrimary} />
@@ -219,7 +214,6 @@ export default function AppHeader({
           >
             <GlassSurface
               variant="control"
-              interactive
               style={styles.controlGlass}
             >
               <Ionicons

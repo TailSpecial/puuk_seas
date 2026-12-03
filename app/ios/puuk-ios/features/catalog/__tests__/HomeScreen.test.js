@@ -21,16 +21,21 @@ jest.mock('../YourMixCard', () => {
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
 
 jest.mock('react-native-reanimated', () => {
-  const { View, Text } = require('react-native');
+  const { View, Text, FlatList } = require('react-native');
   return {
     __esModule: true,
     default: {
       createAnimatedComponent: (Comp) => Comp,
       View,
       Text,
+      FlatList,
     },
-    useSharedValue: (init) => ({ value: init }),
+    // Stable across renders, like the real shared value.
+    useSharedValue: (init) => require('react').useRef({ value: init }).current,
     useAnimatedStyle: (fn) => fn(),
+    useAnimatedScrollHandler: () => jest.fn(),
+    interpolate: (value, input, output) => (value <= input[0] ? output[0] : output[output.length - 1]),
+    Extrapolation: { CLAMP: 'clamp' },
     withSpring: (to) => to,
     withTiming: (to) => to,
     FadeInDown: {

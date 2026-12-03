@@ -136,7 +136,7 @@ describe('MiniPlayerBar', () => {
 
     const surface = root.findByType(GlassSurface);
     expect(surface.props.variant).toBe('chrome');
-    expect(surface.props.interactive).toBe(true);
+    expect(surface.props.interactive).toBeFalsy();
     expect(surface.props.tintColor).toBeUndefined();
 
     const covers = root.findAllByType('CoverImage');

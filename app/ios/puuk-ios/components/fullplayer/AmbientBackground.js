@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { StyleSheet, View, Dimensions, Platform } from 'react-native';
-import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, RadialGradient, Stop, Rect } from 'react-native-svg';
 import Animated, {
@@ -496,11 +495,12 @@ const AmbientBackground = ({
         />
       </Animated.View>
 
-      {/* 3. Native hardware blur overlay to melt layers into frosted silk */}
-      <BlurView
-        intensity={Platform.OS === 'ios' ? 45 : 60}
-        tint="dark"
-        style={StyleSheet.absoluteFillObject}
+      {/* 3. Dark wash that melts the layers together. The artwork layers are
+          already blurred once via blurRadius; a live BlurView here re-blurred the
+          whole screen every frame (120 Hz) under the moving layers and heated the
+          device. */}
+      <View
+        style={[StyleSheet.absoluteFillObject, styles.darkWash]}
         pointerEvents="none"
       />
 
@@ -527,6 +527,9 @@ const styles = StyleSheet.create({
   },
   baseDark: {
     backgroundColor: '#050508',
+  },
+  darkWash: {
+    backgroundColor: 'rgba(8, 8, 12, 0.32)',
   },
   coverWrapper: {
     ...StyleSheet.absoluteFillObject,

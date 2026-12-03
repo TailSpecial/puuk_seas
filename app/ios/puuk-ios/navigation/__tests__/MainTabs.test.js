@@ -269,7 +269,8 @@ describe('MainTabsScreen and FloatingTabBar', () => {
       .find((node) => node.props.testID === 'floating-dock-surface');
     expect(dockGlass).toBeTruthy();
     expect(dockGlass.props.variant).toBe('chrome');
-    expect(dockGlass.props.interactive).toBe(true);
+    // Non-interactive: interactive glass re-rendered a touch glow on every tap.
+    expect(dockGlass.props.interactive).toBeFalsy();
 
     // GestureDetector wraps the dock with tabBarSwipeGesture
     const gestureDetector = root.findByProps({

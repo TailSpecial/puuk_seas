@@ -121,7 +121,7 @@ describe('AmbientBackground - Apple Music Style Full Player Ambient Background',
     );
   });
 
-  it('renders hardware BlurView and multi-stop contrast vignette gradient', async () => {
+  it('avoids a live BlurView over moving layers and keeps the contrast vignette', async () => {
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
@@ -134,9 +134,8 @@ describe('AmbientBackground - Apple Music Style Full Player Ambient Background',
     });
 
     const root = renderer.root;
-    const blurView = root.findByProps({ testID: 'ambient-blur-view' });
-    expect(blurView).toBeDefined();
-    expect(blurView.props.tint).toBe('dark');
+    // A live blur re-rendered the full screen every frame and heated the device.
+    expect(root.findAllByProps({ testID: 'ambient-blur-view' })).toHaveLength(0);
 
     const gradient = root.findByProps({ testID: 'ambient-linear-gradient' });
     expect(gradient).toBeDefined();

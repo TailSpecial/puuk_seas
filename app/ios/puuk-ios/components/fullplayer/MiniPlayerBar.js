@@ -213,7 +213,6 @@ const MiniPlayerBar = ({
       <Animated.View style={[themedStyles.capsuleWrap, capsuleAnimatedStyle]}>
         <GlassSurface
           variant="chrome"
-          interactive
           tintColor={coverTint}
           style={themedStyles.capsule}
           testID="mini-player-surface"
