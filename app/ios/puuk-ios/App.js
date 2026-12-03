@@ -53,6 +53,7 @@ import { TrackCardContext } from './shared/components/TrackCard';
 import { TrackMenuContext } from './shared/components/TrackRowMenu';
 import { applyEqualizer } from './features/equalizer/equalizer';
 import RootNavigator from './navigation/RootNavigator';
+import { markTabTrace, startTabTrace, startTracedService } from './shared/diagnostics/tabTrace';
 import usePlayerController from './hooks/usePlayerController';
 import useTracksPagination from './features/catalog/hooks/useTracksPagination';
 import {
@@ -742,12 +743,15 @@ function AppContent() {
     }
   }, []);
 
-  useEffect(() => startLyricsSync(), []);
+  useEffect(startTabTrace, []);
+  useEffect(() => startTracedService('lyrics', startLyricsSync), []);
 
-  useEffect(() => startBackgroundDownloads({ orderJobs: createWaveJobOrder(), promoteCache: prepareCachePromotion }), []);
-  useEffect(() => startCollectionSync(), []);
-  useEffect(() => startOfflineWave(), []);
-  useEffect(() => startOfflineArtwork(), []);
+  useEffect(() => startTracedService('downloads', () => startBackgroundDownloads({
+    orderJobs: createWaveJobOrder(), promoteCache: prepareCachePromotion,
+  })), []);
+  useEffect(() => startTracedService('collections', startCollectionSync), []);
+  useEffect(() => startTracedService('wave', startOfflineWave), []);
+  useEffect(() => startTracedService('artwork', startOfflineArtwork), []);
 
   // Инициализация приложения: локальное открытие интерфейса и фоновая проверка сессии
   useEffect(() => {
@@ -755,18 +759,23 @@ function AppContent() {
 
     async function initApp() {
       try {
+        markTabTrace('settings-start');
         const s = await loadSettings();
+        markTabTrace('settings-ready');
         if (isMounted) applyEqualizer(s?.equalizer);
         if (s?.serverUrl) {
           setServerUrl(s.serverUrl, { bootstrap: true });
         }
 
-        defaultAudioCache.init().catch((err) => {
+        markTabTrace('cache-init');
+        defaultAudioCache.init().then(() => markTabTrace('cache-ready')).catch((err) => {
           console.warn('[AudioCache init warning]', err);
         });
 
         const generation = getAuthSessionGeneration();
+        markTabTrace('session-restore');
         const session = await restoreLocalSession();
+        markTabTrace('session-restored');
         if (!isMounted) return;
         const sameGeneration = generation === getAuthSessionGeneration();
         finishBackgroundDownloadRestore({ clearOrphans: !session.hasToken });

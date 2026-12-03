@@ -1,3 +1,4 @@
+import { markTabTrace } from '../../shared/diagnostics/tabTrace';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { chunkTracksIntoColumns } from '../catalog/RecentlyListenedSection';
@@ -26,6 +27,8 @@ import {
   Text,
   TextInput,
   StyleSheet,
+  Platform,
+  PlatformColor,
   TouchableOpacity,
   FlatList,
   ScrollView,
@@ -37,6 +40,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SymbolView } from 'expo-symbols';
+import { BlurView } from 'expo-blur';
 
 import CoverImage from '../../shared/media/CoverImage';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
@@ -71,6 +75,20 @@ const libraryFilters = [
   { value: 'playlist', label: 'playlists' },
 ];
 const librarySortLabels = ['librarySortByDate', 'librarySortByName'];
+const controlLabel = Platform.OS === 'ios' ? PlatformColor('label') : libraryColors.text;
+const secondaryControlLabel = Platform.OS === 'ios' ? PlatformColor('secondaryLabel') : libraryColors.secondaryText;
+
+function SavedControlSurface({ style, children }) {
+  if (Platform.OS === 'ios') {
+    return (
+      <BlurView tint="systemChromeMaterialDark" intensity={100} style={[styles.controlSurface, style]}>
+        {children}
+      </BlurView>
+    );
+  }
+  return <View style={[styles.groupedSurface, styles.controlSurface, style]}>{children}</View>;
+}
+
 function libraryDate(value) {
   if (!value) return 0;
   // SQLite's CURRENT_TIMESTAMP has no zone suffix and uses UTC.
@@ -155,6 +173,9 @@ export default function LibraryScreen({
   const searchTerm = query.trim().toLowerCase();
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  React.useLayoutEffect(() => {
+    markTabTrace(isLoading ? 'library-placeholder-commit' : 'library-content-commit');
+  }, [isLoading]);
   const listRef = useRef(null);
   const libraryAbortRef = useRef(null);
   const userGenerationRef = useRef(0);
@@ -668,7 +689,7 @@ export default function LibraryScreen({
   );
   const savedFilters = (
     <View style={styles.filters}>
-      <View style={[styles.groupedSurface, styles.segments]}>
+      <SavedControlSurface style={styles.segments}>
         {libraryFilters.map(({ value, label }) => (
           <TouchableOpacity
             key={value}
@@ -683,17 +704,19 @@ export default function LibraryScreen({
             </Text>
           </TouchableOpacity>
         ))}
-      </View>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={`${translate('librarySort')}, ${translate(librarySortLabels[sortIndex])}`}
-        activeOpacity={0.65}
-        style={[styles.groupedSurface, styles.sortButton]}
-        onPress={openSortOptions}
-      >
-        <LibrarySymbol name="arrow.up.arrow.down" fallback="swap-vertical" size={15} />
-        <Text style={styles.sortText}>{translate(librarySortLabels[sortIndex])}</Text>
-      </TouchableOpacity>
+      </SavedControlSurface>
+      <SavedControlSurface style={styles.sortSurface}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`${translate('librarySort')}, ${translate(librarySortLabels[sortIndex])}`}
+          activeOpacity={0.65}
+          style={styles.sortButton}
+          onPress={openSortOptions}
+        >
+          <LibrarySymbol name="arrow.up.arrow.down" fallback="swap-vertical" size={15} color={secondaryControlLabel} />
+          <Text style={styles.sortText}>{translate(librarySortLabels[sortIndex])}</Text>
+        </TouchableOpacity>
+      </SavedControlSurface>
     </View>
   );
 
@@ -899,6 +922,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
+  controlSurface: {
+    borderRadius: 22,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
   segments: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -917,20 +945,24 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 9,
+    borderRadius: 19,
     borderCurve: 'continuous',
   },
   filterText: {
-    color: libraryColors.secondaryText,
+    color: secondaryControlLabel,
     fontSize: 13,
     fontWeight: '600',
     textAlign: 'center',
   },
   filterSelected: {
-    backgroundColor: libraryColors.selectedSurface,
+    backgroundColor: Platform.OS === 'ios' ? PlatformColor('systemFill') : libraryColors.selectedSurface,
   },
   filterSelectedText: {
-    color: libraryColors.text,
+    color: controlLabel,
+  },
+  sortSurface: {
+    marginLeft: 'auto',
+    maxWidth: '100%',
   },
   sortButton: {
     flexDirection: 'row',
@@ -938,15 +970,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 44,
     minWidth: 44,
-    maxWidth: '100%',
     gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    marginLeft: 'auto',
   },
   sortText: {
     flexShrink: 1,
-    color: libraryColors.text,
+    color: controlLabel,
     fontSize: 13,
     fontWeight: '500',
   },

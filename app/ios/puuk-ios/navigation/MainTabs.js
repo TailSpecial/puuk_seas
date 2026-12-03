@@ -22,6 +22,7 @@ import {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
+import { experiment, tracingTabs, recordTabTouch, markTabTrace } from '../shared/diagnostics/tabTrace';
 import AppHeader, { APP_HEADER_HEIGHT } from '../shared/components/AppHeader';
 import TabContentPlaceholder from '../shared/components/TabContentPlaceholder';
 import HomeScreen from '../features/catalog/HomeScreen';
@@ -30,6 +31,15 @@ import LibraryScreen from '../features/library/LibraryScreen';
 import { getSettings, addSettingsListener } from '../shared/storage/settings';
 
 const Tab = createBottomTabNavigator();
+
+function TabCommitTrace({ tab }) {
+  React.useLayoutEffect(() => {
+    markTabTrace('route-commit', { tab });
+    const frame = requestAnimationFrame(() => markTabTrace('js-frame-after-commit', { tab }));
+    return () => cancelAnimationFrame(frame);
+  }, [tab]);
+  return null;
+}
 
 // Let the navigator paint the selected tab before starting its first heavy render.
 function useFirstTabFrame(focused) {
@@ -48,6 +58,9 @@ function HomeTab({ isCovered, ...props }) {
   const focused = useIsFocused();
   const ready = useFirstTabFrame(focused);
   const insets = useSafeAreaInsets();
+  React.useLayoutEffect(() => {
+    if (ready) markTabTrace('home-content-commit');
+  }, [ready]);
   if (!ready) {
     return <TabContentPlaceholder heroHeight={insets.top + APP_HEADER_HEIGHT + 215} covers />;
   }
@@ -104,6 +117,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   const screenListeners = useCallback(
     ({ route, navigation }) => ({
       tabPress: () => {
+        if (tracingTabs) markTabTrace('tab-press', { tab: route.name, reselect: navigation.isFocused() });
         if (hapticsEnabled) Haptics.selectionAsync().catch(() => {});
         if (route.name !== 'Search' && navigation.isFocused()) {
           DeviceEventEmitter.emit(`PUUK_SCROLL_TO_TOP_${route.name.toUpperCase()}`);
@@ -279,6 +293,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
     return (
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         {children}
+        {tracingTabs && <TabCommitTrace tab={activeTab} />}
         <SafeAreaView
           edges={['top']}
           pointerEvents={activeTab === 'Home' ? 'box-none' : 'auto'}
@@ -313,13 +328,17 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
             left: 0,
             right: 0,
           }}
+          onTouchStartCapture={tracingTabs ? event => recordTabTouch('down', event) : undefined}
+          onTouchEndCapture={tracingTabs ? event => recordTabTouch('up', event) : undefined}
           pointerEvents={isPlayerVisible ? 'none' : 'auto'}
         >
-          <GestureDetector gesture={tabBarSwipeGesture}>
-            <View>
-              <BottomTabBar {...props} />
-            </View>
-          </GestureDetector>
+          {experiment === 'no-tab-pan' ? (
+            <View><BottomTabBar {...props} /></View>
+          ) : (
+            <GestureDetector gesture={tabBarSwipeGesture}>
+              <View><BottomTabBar {...props} /></View>
+            </GestureDetector>
+          )}
         </View>
       )}
       screenOptions={{
@@ -334,13 +353,13 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         },
         tabBarBackground: () => (
           <View style={StyleSheet.absoluteFill}>
-            <BlurView
+            {experiment !== 'no-tab-blur' && <BlurView
               tint={
                 Platform.OS === 'ios' ? 'systemChromeMaterialDark' : 'dark'
               }
               intensity={95}
               style={StyleSheet.absoluteFill}
-            />
+            />}
             <View
               style={[
                 StyleSheet.absoluteFill,
@@ -388,6 +407,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       <Tab.Screen
         name="Search"
         options={{
+          lazy: experiment === 'lazy-search',
           sceneStyle: insetScene,
           tabBarLabel: translate('search'),
           tabBarIcon: ({ focused, color }) => (

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { tracingTabs } from '../../shared/diagnostics/tabTrace';
+import TabTraceSettings from './TabTraceSettings';
 import AccentPalette from './AccentPalette';
 import { View, Text, TouchableOpacity, Switch, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -217,6 +219,7 @@ export default function SettingsScreen({ navigation, currentUser }) {
         </TouchableOpacity>
       </View>
 
+      {tracingTabs && <TabTraceSettings lang={lang} />}
       <Text style={styles.versionText}>{t('version', lang)}</Text>
     </SettingsPage>
   );

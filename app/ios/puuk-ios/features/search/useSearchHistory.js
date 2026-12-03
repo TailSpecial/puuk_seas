@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { markTabTrace } from '../../shared/diagnostics/tabTrace';
 import Storage from 'expo-sqlite/kv-store';
 import { SERVER_URL } from '../../shared/api/api';
 import { getCacheKey } from '../../shared/api/apiCache';
@@ -32,6 +33,7 @@ export function SearchHistoryProvider({ userId, serverUrl, children }) {
     if (userId == null) return;
     const controller = new AbortController();
     lifecycle.current = controller;
+    markTabTrace('search-history-read');
     pending.current = Storage.getItemAsync(storageKey).then((cached) => {
       if (controller.signal.aborted) return;
       const stored = JSON.parse(cached);
@@ -39,6 +41,7 @@ export function SearchHistoryProvider({ userId, serverUrl, children }) {
         queries: Array.isArray(stored?.queries) ? stored.queries.filter((text) => typeof text === 'string') : [],
         findings: Array.isArray(stored?.findings) ? stored.findings.filter((entry) => entry?.item) : [],
       };
+      markTabTrace('search-history-restored');
       setHistory(snapshot.current);
     }).catch(() => {
       if (!controller.signal.aborted) setHistory(empty);
