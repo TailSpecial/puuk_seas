@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DeviceEventEmitter, StyleSheet, View } from 'react-native';
+import {
+  DeviceEventEmitter,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { deriveCoverPalette } from '../../shared/color/coverPalette';
 import { getSettings } from '../../shared/storage/settings';
@@ -59,6 +64,16 @@ function NativeAmbientBackground({
   isPlayingShared,
 }) {
   const shaderFailed = useShaderFailed();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  // Explicit size: on device the native view was laid out as 430x0 with only
+  // absolute insets, so it never drew. Full-bleed is always the window size.
+  const nativeStyle = useMemo(
+    () => [
+      styles.nativeView,
+      { width: windowWidth || 1, height: windowHeight || 1 },
+    ],
+    [windowWidth, windowHeight],
+  );
   const { reduceMotion: themeReduceMotion } = useTheme();
   const reduceMotion = Boolean(themeReduceMotion);
 
@@ -122,7 +137,7 @@ function NativeAmbientBackground({
       testID="native-ambient-background"
     >
       <NativeView
-        style={StyleSheet.absoluteFill}
+        style={nativeStyle}
         pointerEvents="none"
         mode={mode}
         palette={palette}
@@ -151,6 +166,11 @@ function NativeAmbientBackground({
 }
 
 const styles = StyleSheet.create({
+  nativeView: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+  },
   container: {
     overflow: 'hidden',
     backgroundColor: themePalette.background,

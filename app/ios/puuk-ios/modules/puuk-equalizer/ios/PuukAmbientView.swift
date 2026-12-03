@@ -36,7 +36,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
     AmbientDiagnostics.shared.add("views", 1)
     isOpaque = true
     isUserInteractionEnabled = false
-    clipsToBounds = true
+    clipsToBounds = false
     backgroundColor = renderer.targetPalette.baseUIColor
 
     if let device = AmbientMetalLibrary.shared.device {
@@ -196,6 +196,9 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
     diagnostics.set("appActive", isAppActive)
     diagnostics.set("window", window != nil)
     diagnostics.set("size", "\(Int(bounds.width))x\(Int(bounds.height))")
+    if !hasRenderableSize {
+      setNeedsLayout()
+    }
     updateMeteringDemand()
     reconcileDisplayState()
     diagnostics.set("paused", mtkView?.isPaused ?? true)
@@ -205,6 +208,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    setNeedsLayout()
     if window == nil {
       if !playing {
         renderer.snapIdleToRest()
@@ -215,19 +219,48 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
     reconcileDisplayState()
   }
 
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    setNeedsLayout()
+  }
+
+  // On device this view was laid out as 430x0 (Yoga gave it no height), so the
+  // renderer never drew. The background is always full-bleed: if our own frame
+  // is degenerate, render over the parent (or the window) instead.
+  private func renderRect() -> CGRect {
+    if bounds.width >= 1, bounds.height >= 1 {
+      return bounds
+    }
+    if let parent = superview, parent.bounds.width >= 1, parent.bounds.height >= 1 {
+      return convert(parent.bounds, from: parent)
+    }
+    if let window, window.bounds.width >= 1, window.bounds.height >= 1 {
+      return convert(window.bounds, from: window)
+    }
+    return bounds
+  }
+
+  private var hasRenderableSize: Bool {
+    guard let mtkView else { return false }
+    return mtkView.bounds.width >= 1 && mtkView.bounds.height >= 1
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     guard let mtkView else { return }
-    mtkView.frame = bounds
-    guard bounds.width > 0, bounds.height > 0 else {
+    let rect = renderRect()
+    mtkView.frame = rect
+    AmbientDiagnostics.shared.set("size", "\(Int(bounds.width))x\(Int(bounds.height))")
+    AmbientDiagnostics.shared.set("render", "\(Int(rect.width))x\(Int(rect.height))")
+    guard rect.width >= 1, rect.height >= 1 else {
       pauseDisplayLoop()
       return
     }
     // Render at 1x points (not 3x retina pixels); CoreAnimation upscales the soft
     // background for free, cutting fragment shader work by ~9x on @3x devices.
     let targetSize = CGSize(
-      width: max(1.0, round(bounds.width)),
-      height: max(1.0, round(bounds.height))
+      width: max(1.0, round(rect.width)),
+      height: max(1.0, round(rect.height))
     )
     if mtkView.drawableSize != targetSize {
       mtkView.drawableSize = targetSize
@@ -249,8 +282,8 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
       skip = "appInactive"
     } else if window == nil {
       skip = "noWindow"
-    } else if bounds.width <= 0 || bounds.height <= 0 {
-      skip = "zeroBounds"
+    } else if !hasRenderableSize {
+      skip = "zeroSize"
     } else if view.drawableSize.width < 1 || view.drawableSize.height < 1 {
       skip = "zeroDrawable"
     } else if !AmbientMetalLibrary.shared.isReady {
@@ -390,13 +423,22 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   private func reconcileDisplayState() {
     guard let mtkView else { return }
 
-    guard active,
-          isAppActive,
-          window != nil,
-          bounds.width > 0,
-          bounds.height > 0,
-          AmbientMetalLibrary.shared.isReady
-    else {
+    let block: String?
+    if !active {
+      block = "inactive"
+    } else if !isAppActive {
+      block = "appInactive"
+    } else if window == nil {
+      block = "noWindow"
+    } else if !hasRenderableSize {
+      block = "zeroSize"
+    } else if !AmbientMetalLibrary.shared.isReady {
+      block = "shader:" + AmbientMetalLibrary.shared.stateName
+    } else {
+      block = nil
+    }
+    AmbientDiagnostics.shared.set("block", block ?? "")
+    if block != nil {
       pauseDisplayLoop()
       return
     }

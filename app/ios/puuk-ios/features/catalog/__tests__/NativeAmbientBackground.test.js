@@ -149,7 +149,10 @@ describe('NativeAmbientBackground', () => {
       expect(nativeView().props.reactive).toBe(true);
       expect(nativeView().props.reduceMotion).toBe(false);
       expect(nativeView().props.pointerEvents).toBe('none');
-      expect(nativeView().props.style).toBe(StyleSheet.absoluteFill);
+      // Explicit window-sized frame (absolute insets alone left it 430x0 on device).
+      expect(StyleSheet.flatten(nativeView().props.style)).toEqual(
+        expect.objectContaining({ position: 'absolute', top: 0, left: 0, width: 750, height: 1334 }),
+      );
 
       // Readability vignette matches HomeAmbientBackground on top.
       const vignette = renderer.root.findByProps({

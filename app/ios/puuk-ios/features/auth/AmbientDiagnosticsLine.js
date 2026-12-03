@@ -16,12 +16,14 @@ export function formatAmbientStatus(status) {
     `видов ${status.views ?? 0}`,
   ];
   if (status.skip) parts.push(`пропуск ${status.skip}`);
+  if (status.block) parts.push(`стоп ${status.block}`);
   if (typeof status.lastDrawAgo === 'number' && status.lastDrawAgo >= 0)
     parts.push(`последний ${Math.round(status.lastDrawAgo)}с назад`);
   parts.push(
     `play ${status.playing ? 1 : 0} act ${status.active ? 1 : 0} app ${status.appActive ? 1 : 0} win ${status.window ? 1 : 0} pause ${status.paused ? 1 : 0}`,
   );
-  if (status.size) parts.push(status.size);
+  if (status.size) parts.push(`вид ${status.size}`);
+  if (status.render) parts.push(`рендер ${status.render}`);
   if (status.primary) parts.push(status.primary);
   parts.push(`звук ${Math.round(status.meterSeq ?? 0)}`);
   if (status.shaderError) parts.push(`ошибка: ${status.shaderError}`);
