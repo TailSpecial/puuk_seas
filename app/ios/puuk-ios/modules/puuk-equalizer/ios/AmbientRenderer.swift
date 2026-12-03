@@ -178,6 +178,8 @@ final class AmbientMetalLibrary {
     self.commandQueue = device?.makeCommandQueue()
     if device == nil || self.commandQueue == nil {
       self.state = .failed
+      AmbientDiagnostics.shared.set("shader", "failed")
+      AmbientDiagnostics.shared.set("shaderError", device == nil ? "no Metal device" : "no command queue")
     }
   }
 
@@ -188,6 +190,17 @@ final class AmbientMetalLibrary {
       return true
     }
     return false
+  }
+
+  var stateName: String {
+    lock.lock()
+    defer { lock.unlock() }
+    switch state {
+    case .idle: return "idle"
+    case .compiling: return "compiling"
+    case .ready: return "ready"
+    case .failed: return "failed"
+    }
   }
 
   var isFailed: Bool {
@@ -207,6 +220,7 @@ final class AmbientMetalLibrary {
     switch state {
     case .idle:
       state = .compiling
+      AmbientDiagnostics.shared.set("shader", "compiling")
       if let onReady { waiters.append(onReady) }
       shouldCompile = true
     case .compiling:
@@ -245,12 +259,14 @@ final class AmbientMetalLibrary {
       let options = MTLCompileOptions()
       let library = try device.makeLibrary(source: AmbientShaders.source, options: options)
       guard let vertexFunction = library.makeFunction(name: AmbientShaders.vertexFunctionName) else {
+        AmbientDiagnostics.shared.set("shaderError", "vertex function missing")
         finishCompilation(pipelines: nil)
         return
       }
       var compiled: [AmbientMode: MTLRenderPipelineState] = [:]
       for mode in AmbientMode.allCases {
         guard let fragmentFunction = library.makeFunction(name: mode.fragmentFunctionName) else {
+          AmbientDiagnostics.shared.set("shaderError", "missing \(mode.fragmentFunctionName)")
           continue
         }
         let descriptor = MTLRenderPipelineDescriptor()
@@ -261,6 +277,7 @@ final class AmbientMetalLibrary {
       }
       finishCompilation(pipelines: compiled.isEmpty ? nil : compiled)
     } catch {
+      AmbientDiagnostics.shared.set("shaderError", String(String(describing: error).prefix(400)))
       finishCompilation(pipelines: nil)
     }
   }
@@ -269,8 +286,10 @@ final class AmbientMetalLibrary {
     lock.lock()
     if let pipelines {
       state = .ready(pipelines)
+      AmbientDiagnostics.shared.set("shader", "ready")
     } else {
       state = .failed
+      AmbientDiagnostics.shared.set("shader", "failed")
     }
     let callbacks = waiters
     waiters.removeAll()

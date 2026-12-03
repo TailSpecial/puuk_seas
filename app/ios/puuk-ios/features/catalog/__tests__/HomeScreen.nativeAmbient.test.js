@@ -152,6 +152,12 @@ describe('HomeScreen (native PuukAmbient path)', () => {
       adjacent: expectedPalette.adjacent,
       base: expectedPalette.baseTop,
     });
+    // Colours also go as plain string props (robust native conversion).
+    expect(nativeView().props.primaryColor).toBe(expectedPalette.primary);
+    expect(nativeView().props.highlightColor).toBe(expectedPalette.highlight);
+    expect(nativeView().props.deepColor).toBe(expectedPalette.deep);
+    expect(nativeView().props.adjacentColor).toBe(expectedPalette.adjacent);
+    expect(nativeView().props.baseColor).toBe(expectedPalette.baseTop);
     expect(requestAudioReactivity).not.toHaveBeenCalled();
 
     // Toggling play/pause updates NativeAmbientBackground without re-rendering YourMixCard.

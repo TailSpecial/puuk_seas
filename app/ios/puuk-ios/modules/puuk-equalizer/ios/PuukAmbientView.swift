@@ -17,6 +17,8 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   private var isHoldingMeteringDemand = false
   private var hasRenderedCurrentFrame = false
   private var needsStaticRedraw = true
+  private var hasEverDrawn = false
+  private var commitScheduled = false
 
   private var effectiveReduceMotion: Bool {
     reduceMotion || UIAccessibility.isReduceMotionEnabled
@@ -31,6 +33,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   required init(appContext: AppContext? = nil) {
     isAppActive = UIApplication.shared.applicationState == .active
     super.init(appContext: appContext)
+    AmbientDiagnostics.shared.add("views", 1)
     isOpaque = true
     isUserInteractionEnabled = false
     clipsToBounds = true
@@ -100,6 +103,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    AmbientDiagnostics.shared.add("views", -1)
     if isHoldingMeteringDemand {
       isHoldingMeteringDemand = false
       AudioMeteringDemand.shared.release()
@@ -109,6 +113,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   // MARK: - Props
 
   func setMode(_ raw: String) {
+    defer { scheduleCommit() }
     let next = AmbientMode(rawOrDefault: raw)
     guard next != mode else { return }
     mode = next
@@ -116,17 +121,27 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
     needsStaticRedraw = true
   }
 
-  func setPalette(_ dict: [String: Any]?) {
-    guard let dict else { return }
-    let changed = renderer.applyPalette(dict)
-    updateBaseBackgroundColor()
+  func setPaletteColor(_ key: String, _ hex: String?) {
+    defer { scheduleCommit() }
+    guard let hex else { return }
+    if key == "primary" {
+      AmbientDiagnostics.shared.set("primary", hex)
+    }
+    let changed = renderer.applyPalette([key: hex])
     if changed {
+      // Before the first frame there is nothing to crossfade from: show the
+      // cover colours immediately instead of fading in from the dark default.
+      if !hasEverDrawn {
+        renderer.snapPaletteToTarget()
+      }
       hasRenderedCurrentFrame = false
       needsStaticRedraw = true
     }
+    updateBaseBackgroundColor()
   }
 
   func setPlaying(_ value: Bool) {
+    defer { scheduleCommit() }
     guard value != playing else { return }
     let wasPlaying = playing
     playing = value
@@ -138,6 +153,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   }
 
   func setActive(_ value: Bool) {
+    defer { scheduleCommit() }
     guard value != active else { return }
     active = value
     if !active && !playing {
@@ -146,6 +162,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   }
 
   func setReduceMotion(_ value: Bool) {
+    defer { scheduleCommit() }
     guard value != reduceMotion else { return }
     reduceMotion = value
     hasRenderedCurrentFrame = false
@@ -153,13 +170,35 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   }
 
   func setReactive(_ value: Bool) {
+    defer { scheduleCommit() }
     guard value != reactive else { return }
     reactive = value
   }
 
+  // Coalesces prop changes into one commit on the next main-queue turn, so the
+  // display loop reacts even if the props-updated lifecycle hook is not fired.
+  private func scheduleCommit() {
+    guard !commitScheduled else { return }
+    commitScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.commitScheduled = false
+      self.commitProps()
+    }
+  }
+
   func commitProps() {
+    let diagnostics = AmbientDiagnostics.shared
+    diagnostics.set("mode", mode.rawValue)
+    diagnostics.set("playing", playing)
+    diagnostics.set("active", active)
+    diagnostics.set("reduceMotion", effectiveReduceMotion)
+    diagnostics.set("appActive", isAppActive)
+    diagnostics.set("window", window != nil)
+    diagnostics.set("size", "\(Int(bounds.width))x\(Int(bounds.height))")
     updateMeteringDemand()
     reconcileDisplayState()
+    diagnostics.set("paused", mtkView?.isPaused ?? true)
   }
 
   // MARK: - View lifecycle
@@ -203,15 +242,24 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
   func draw(in view: MTKView) {
-    guard active,
-          isAppActive,
-          window != nil,
-          bounds.width > 0,
-          bounds.height > 0,
-          view.drawableSize.width >= 1,
-          view.drawableSize.height >= 1,
-          AmbientMetalLibrary.shared.isReady
-    else {
+    let skip: String?
+    if !active {
+      skip = "inactive"
+    } else if !isAppActive {
+      skip = "appInactive"
+    } else if window == nil {
+      skip = "noWindow"
+    } else if bounds.width <= 0 || bounds.height <= 0 {
+      skip = "zeroBounds"
+    } else if view.drawableSize.width < 1 || view.drawableSize.height < 1 {
+      skip = "zeroDrawable"
+    } else if !AmbientMetalLibrary.shared.isReady {
+      skip = "shader:" + AmbientMetalLibrary.shared.stateName
+    } else {
+      skip = nil
+    }
+    if let skip {
+      AmbientDiagnostics.shared.set("skip", skip)
       return
     }
 
@@ -225,6 +273,12 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
 
     if renderer.draw(in: view, mode: mode, uniforms: uniforms) {
       hasRenderedCurrentFrame = true
+      hasEverDrawn = true
+      AmbientDiagnostics.shared.add("frames", 1)
+      AmbientDiagnostics.shared.set("lastDraw", Date().timeIntervalSince1970)
+      AmbientDiagnostics.shared.set("skip", "")
+    } else {
+      AmbientDiagnostics.shared.set("skip", "drawFailed")
     }
 
     if reduced || (!playing && !renderer.hasActiveTransition) {
@@ -291,6 +345,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   private func handlePipelinesReady() {
     needsStaticRedraw = true
     reconcileDisplayState()
+    AmbientDiagnostics.shared.set("paused", mtkView?.isPaused ?? true)
   }
 
   private func applyReduceMotionChange() {

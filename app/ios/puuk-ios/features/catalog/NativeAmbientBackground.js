@@ -1,27 +1,36 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DeviceEventEmitter, StyleSheet, View } from 'react-native';
-import { requireNativeView, requireOptionalNativeModule } from 'expo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { deriveCoverPalette } from '../../shared/color/coverPalette';
 import { getSettings } from '../../shared/storage/settings';
 import { useTheme } from '../../shared/theme';
 import { palette as themePalette } from '../../shared/theme/tokens';
+import {
+  NativeAmbientView,
+  getNativeAmbientStatus,
+  isNativeAmbientAvailable,
+  readShaderState,
+} from './nativeAmbient';
 
-let NativeView = null;
-try {
-  const ambientModule = requireOptionalNativeModule('PuukAmbient');
-  if (
-    ambientModule &&
-    typeof ambientModule.isSupported === 'function' &&
-    ambientModule.isSupported() === true
-  ) {
-    NativeView = requireNativeView('PuukAmbient') ?? null;
-  }
-} catch {
-  NativeView = null;
+const NativeView = NativeAmbientView;
+
+export { getNativeAmbientStatus, isNativeAmbientAvailable };
+
+// If the Metal shader fails to compile on a device, fall back to the
+// Reanimated background instead of leaving Home black.
+function useShaderFailed() {
+  const [failed, setFailed] = useState(() => readShaderState() === 'failed');
+  useEffect(() => {
+    if (failed || !NativeView) return undefined;
+    const timers = [600, 2000, 5000].map((delay) =>
+      setTimeout(() => {
+        if (readShaderState() === 'failed') setFailed(true);
+      }, delay),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [failed]);
+  return failed;
 }
-
-export const isNativeAmbientAvailable = Boolean(NativeView);
 
 // Same vertical readability vignette as HomeAmbientBackground: preserves top
 // header contrast, lets the hero breathe, and deepens the lower track list
@@ -47,7 +56,9 @@ function NativeAmbientBackground({
   isVisible = true,
   isPlaying = false,
   isCovered = false,
+  isPlayingShared,
 }) {
+  const shaderFailed = useShaderFailed();
   const { reduceMotion: themeReduceMotion } = useTheme();
   const reduceMotion = Boolean(themeReduceMotion);
 
@@ -90,6 +101,17 @@ function NativeAmbientBackground({
   );
 
   if (!NativeView) return null;
+  if (shaderFailed) {
+    // Lazy: the Reanimated fallback is only needed when Metal fails.
+    const HomeAmbientBackground = require('./HomeAmbientBackground').default;
+    return (
+      <HomeAmbientBackground
+        coverColor={coverColor}
+        isVisible={isVisible}
+        isPlayingShared={isPlayingShared}
+      />
+    );
+  }
 
   return (
     <View
@@ -104,6 +126,11 @@ function NativeAmbientBackground({
         pointerEvents="none"
         mode={mode}
         palette={palette}
+        primaryColor={palette.primary}
+        highlightColor={palette.highlight}
+        deepColor={palette.deep}
+        adjacentColor={palette.adjacent}
+        baseColor={palette.base}
         playing={!!isPlaying}
         active={Boolean(isVisible && !isCovered)}
         reduceMotion={reduceMotion}

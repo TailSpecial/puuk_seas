@@ -261,6 +261,7 @@ export default function HomeScreen({
           coverColor={coverColor}
           isVisible={isVisible}
           isPlaying={isPlaying}
+          isPlayingShared={isPlayingShared}
         />
       ) : (
         <HomeAmbientBackground

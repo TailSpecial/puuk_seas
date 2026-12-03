@@ -9,13 +9,38 @@ public final class PuukAmbientModule: Module {
       MTLCreateSystemDefaultDevice() != nil
     }
 
+    Function("debugStatus") { () -> [String: Any] in
+      AmbientDiagnostics.shared.snapshot()
+    }
+
+    Function("shaderState") { () -> String in
+      AmbientMetalLibrary.shared.prewarm()
+      return AmbientMetalLibrary.shared.stateName
+    }
+
     View(PuukAmbientView.self) {
       Prop("mode", "lava") { (view: PuukAmbientView, mode: String) in
         view.setMode(mode)
       }
 
-      Prop("palette") { (view: PuukAmbientView, palette: [String: Any]?) in
-        view.setPalette(palette)
+      Prop("primaryColor") { (view: PuukAmbientView, hex: String?) in
+        view.setPaletteColor("primary", hex)
+      }
+
+      Prop("highlightColor") { (view: PuukAmbientView, hex: String?) in
+        view.setPaletteColor("highlight", hex)
+      }
+
+      Prop("deepColor") { (view: PuukAmbientView, hex: String?) in
+        view.setPaletteColor("deep", hex)
+      }
+
+      Prop("adjacentColor") { (view: PuukAmbientView, hex: String?) in
+        view.setPaletteColor("adjacent", hex)
+      }
+
+      Prop("baseColor") { (view: PuukAmbientView, hex: String?) in
+        view.setPaletteColor("base", hex)
       }
 
       Prop("playing", false) { (view: PuukAmbientView, playing: Bool) in

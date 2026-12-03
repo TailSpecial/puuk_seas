@@ -26,6 +26,7 @@ import {
 } from '../../shared/storage/settings';
 import { deriveCoverPalette, hexToRgba } from '../../shared/color/coverPalette';
 import AccentPalette from './AccentPalette';
+import AmbientDiagnosticsLine from './AmbientDiagnosticsLine';
 
 const materials = [
   ['liquid', 'materialLiquid'],
@@ -324,6 +325,7 @@ export default function AppearanceSettings({ lang, onDrag }) {
         {Boolean(reduceMotion) && (
           <Text style={styles.note}>{t('homeBackgroundStill', lang)}</Text>
         )}
+        <AmbientDiagnosticsLine style={styles.note} />
 
         <View style={styles.divider} />
         <View style={styles.toggleRow}>
