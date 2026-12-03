@@ -1,5 +1,6 @@
 import { AppState } from 'react-native';
 import { File, Paths } from 'expo-file-system';
+import { getInfoAsync } from 'expo-file-system/legacy';
 import { getSettings, updateSetting } from '../../shared/storage/settings';
 import {
   enforceStorageBudget, readStorageBudget, setBudgetCache, updateNativeTransferProgress,
@@ -50,6 +51,16 @@ jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 
 jest.mock('expo-crypto', () => ({
   randomUUID: () => (++mockNextId).toString(16),
+}));
+jest.mock('expo-file-system/legacy', () => ({
+  getInfoAsync: jest.fn(async (uri) => {
+    const prefix = uri.replace(/\/$/, '') + '/';
+    const size = [...mockFiles].reduce(
+      (total, [path, bytes]) => path.startsWith(prefix) ? total + bytes : total,
+      0,
+    );
+    return { exists: true, isDirectory: true, size };
+  }),
 }));
 jest.mock('expo-file-system', () => {
   const join = (...parts) => parts.map((p) => p?.uri || p).join('/');
@@ -1109,6 +1120,27 @@ test('storage breakdown charges unique audio, persisted UTF-8 lyrics and local c
   expect(after.coverBytes - before.coverBytes).toBe(37);
   expect(after.lyricsBytes - before.lyricsBytes).toBe(Buffer.byteLength(JSON.stringify(lyric), 'utf-8'));
   expect(after.usedBytes - before.usedBytes).toBe(237 + after.lyricsBytes - before.lyricsBytes);
+});
+
+test('budget includes audio published while the native directory scan was pending', async () => {
+  const session = await login('budget-media-move', { origin: 'https://budget.test', userId: '22' });
+  const before = await readStorageBudget(session);
+  const dto = { id: 'publish-during-scan' };
+  const transfer = await reserveSized(session, dto, 200);
+  mockFiles.set(transfer.stagingUri, 200);
+  const scan = getInfoAsync.getMockImplementation();
+  getInfoAsync.mockImplementationOnce(scan).mockImplementationOnce(async (uri) => {
+    expect(uri).toMatch(/\/media\/?$/);
+    const old = await scan(uri);
+    await publishVerifiedDownload(session, {
+      ...transfer,
+      receipt: { status: 200, stagingPath: transfer.stagingPath, bytes: 200, sha256: version },
+    });
+    return old;
+  });
+  const after = await readStorageBudget(session);
+  expect(after.mediaBytes - before.mediaBytes).toBe(200);
+  expect(after.accountedBytes - before.accountedBytes).toBe(200);
 });
 
 test('offline Wave follows saved recommendation links and rebuilds from a new start', async () => {

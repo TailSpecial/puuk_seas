@@ -430,7 +430,7 @@ export function startOfflineWave() {
     ];
     const ready = await readPlayableIds(session, evict);
     for (const track of new Set(evict)) {
-      if (!isOfflineSessionCurrent(session) || fits()) break;
+      if (!isOfflineSessionCurrent(session)) break;
       if (!ready.has(track)) continue;
       const reasons = await listRetentionReasons(session, track);
       if (
@@ -444,6 +444,7 @@ export function startOfflineWave() {
       suppressed.add(track);
       await releaseRetentionForCleanup(session, track, WAVE_REASON);
       await cleanupUnretainedMedia(session, track);
+      if (await fits()) break;
     }
   });
   void wake();

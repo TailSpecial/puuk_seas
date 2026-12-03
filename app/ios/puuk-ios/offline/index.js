@@ -1,9 +1,10 @@
 import {
-  hasActiveMediaTransfer, hasCacheReservation, withStorageAdmission,
+  hasActiveMediaTransfer, hasCacheReservation, noteOfflineMediaMove, withStorageAdmission,
 } from './budget';
 import { offlineCoverFile } from './artworkFiles';
 import { nextCollectionRevision } from './collectionRevision';
 import { getTrackId } from '../shared/domain/trackAdapter';
+import { measureTabTraceSync } from '../shared/diagnostics/tabTrace';
 import { getOfflineRootUri, offlineDatabase, offlineFile } from './storage';
 import {
   createOfflineId,
@@ -88,7 +89,7 @@ export function displayTrack(track) {
 }
 
 export function readCollection(session, { kind, collectionId }) {
-  return useIndex(session, null, (db, owner) => {
+  return useIndex(session, null, (db, owner) => measureTabTraceSync('collections.read-snapshot', () => {
     const row = db.getFirstSync(
       'SELECT * FROM collection WHERE owner=? AND kind=? AND id=?',
       owner,
@@ -102,7 +103,7 @@ export function readCollection(session, { kind, collectionId }) {
         updatedAt: row.updated_at,
       }
     );
-  });
+  }));
 }
 
 export function saveCollection(
@@ -515,6 +516,7 @@ function finishPublication(db, session, job) {
     if (!matchesFile(stage, job.expected_bytes)) return null;
     // SDK 58 same-volume moveSync uses the native rename without yielding to JS.
     stage.moveSync(final, { overwrite: false });
+    noteOfflineMediaMove();
   }
   if (!alreadyReady && !matchesFile(final, job.expected_bytes)) return null;
   db.withTransactionSync(() => {
@@ -691,7 +693,7 @@ export async function reapInactiveTransfers(session, liveOperations, { foregroun
 }
 
 export function listDownloadJobs(session) {
-  return useIndex(session, [], (db, owner) =>
+  return useIndex(session, [], (db, owner) => measureTabTraceSync('downloads.read-jobs', () =>
     db
       .getAllSync(
         "SELECT * FROM job WHERE owner=? AND activation_id=? AND transport='background'",
@@ -708,7 +710,7 @@ export function listDownloadJobs(session) {
         nextAttemptAt: row.next_attempt_at,
         handledOperation: row.handled_operation,
         reason: row.reason,
-      })),
+      }))),
   );
 }
 

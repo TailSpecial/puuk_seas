@@ -1,4 +1,5 @@
 import { nextCollectionRevision } from '../collectionRevision';
+import { measureTabTraceSync } from '../../shared/diagnostics/tabTrace';
 import { getTrackId } from '../../shared/domain/trackAdapter';
 import {
   displayTrack,
@@ -138,7 +139,7 @@ export function saveOfflineCollection(
       )
     )
       return false;
-    db.withTransactionSync(() => {
+    measureTabTraceSync('collections.write-snapshot-and-reasons', () => db.withTransactionSync(() => {
       if (replaceSnapshot)
         db.runSync(
           'INSERT OR REPLACE INTO collection VALUES (?, ?, ?, ?, ?, ?)',
@@ -177,7 +178,7 @@ export function saveOfflineCollection(
           kind,
           id,
         );
-    });
+    }));
     notifyOfflineIndex({ type: 'collection', session, kind, collectionId: id });
     await reconcile(
       session,
