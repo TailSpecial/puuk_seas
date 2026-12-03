@@ -18,7 +18,7 @@ import {
   subscribeOfflineAvailability,
 } from '../../offline/availability';
 
-export default function useDownloaded(enabled = true) {
+export default function useDownloaded(enabled = true, { includeStorageStatus = true } = {}) {
   const [data, setData] = useState(null);
   useEffect(() => {
     if (!enabled) return;
@@ -46,10 +46,10 @@ export default function useDownloaded(enabled = true) {
       try {
         const [keys, budget] = await Promise.all([
           listSavedCollections(session),
-          readStorageBudget(session),
+          includeStorageStatus ? readStorageBudget(session) : null,
         ]);
         if (!current()) return;
-        const wave = await readOfflineWaveStatus(session, budget);
+        const wave = includeStorageStatus ? await readOfflineWaveStatus(session, budget) : null;
         if (!current()) return;
         const all = [
           FAVORITES_COLLECTION,
@@ -113,6 +113,6 @@ export default function useDownloaded(enabled = true) {
       alive = false;
       unsubscribe();
     };
-  }, [enabled]);
+  }, [enabled, includeStorageStatus]);
   return data && isOfflineSessionCurrent(data.session) ? data : null;
 }

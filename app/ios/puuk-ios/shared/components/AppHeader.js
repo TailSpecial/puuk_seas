@@ -24,6 +24,7 @@ const TAB_INDEX_MAP = {
   Library: 2,
 };
 
+export const APP_HEADER_HEIGHT = 64;
 const SLIDE_DISTANCE = 36;
 
 function TabTitleItem({ title, index, activeIndex }) {
@@ -173,7 +174,7 @@ export default function AppHeader({
 
 const styles = StyleSheet.create({
   headerContainer: {
-    height: 64,
+    height: APP_HEADER_HEIGHT,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',

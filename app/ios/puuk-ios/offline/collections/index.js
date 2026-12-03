@@ -51,7 +51,14 @@ const idOf = (track) => {
 };
 
 async function reconcile(session, db, owner, ids) {
+  // Most operations below resume as microtasks around synchronous SQLite/file reads.
+  // Give queued touches a turn while restoring a large library.
+  let sliceStarted = Date.now();
   for (const id of ids) {
+    if (Date.now() - sliceStarted >= 6) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      sliceStarted = Date.now();
+    }
     if (!isOfflineSessionCurrent(session)) return;
     const reason = db.getFirstSync(
       'SELECT * FROM retention_reason WHERE owner=? AND track_id=? LIMIT 1',
@@ -155,15 +162,14 @@ export function saveOfflineCollection(
           kind,
           id,
         );
-        for (const track of normalized)
+        // Keep each statement below SQLite's 999-parameter limit.
+        for (let start = 0; start < normalized.length; start += 100) {
+          const batch = normalized.slice(start, start + 100);
           db.runSync(
-            'INSERT OR REPLACE INTO retention_reason VALUES (?, ?, ?, ?, ?)',
-            owner,
-            idOf(track),
-            kind,
-            id,
-            JSON.stringify(track),
+            `INSERT OR REPLACE INTO retention_reason VALUES ${batch.map(() => '(?,?,?,?,?)').join(',')}`,
+            ...batch.flatMap(track => [owner, idOf(track), kind, id, JSON.stringify(track)]),
           );
+        }
       } else
         db.runSync(
           'DELETE FROM saved_collection WHERE owner=? AND kind=? AND id=?',

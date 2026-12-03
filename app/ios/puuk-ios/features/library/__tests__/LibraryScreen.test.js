@@ -4,7 +4,6 @@ import {
   DeviceEventEmitter,
   RefreshControl,
   ScrollView,
-  ActivityIndicator,
   ActionSheetIOS,
   FlatList,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import TabContentPlaceholder from '../../../shared/components/TabContentPlaceholder';
 import LibraryTab from '../LibraryScreen';
 import { LibraryListeningProvider } from '../LibraryListeningContext';
 import ListeningHistoryScreen from '../ListeningHistoryScreen';
@@ -135,6 +135,30 @@ describe('LibraryScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useDownloaded.mockReturnValue(null);
+  });
+
+  it('shows the search input and placeholder before starting the first library load', async () => {
+    const currentUser = { id: 1 };
+    const screen = canLoad => (
+      <LibraryScreen navigation={mockNavigation} currentUser={currentUser} canLoad={canLoad} />
+    );
+    let renderer;
+    await act(async () => { renderer = renderLibrary(screen(false)); });
+    expect(renderer.root.findAllByType(TextInput)).toHaveLength(1);
+    expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(1);
+    expect(fetchCatalogWithCache).not.toHaveBeenCalled();
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    fetchCatalogWithCache.mockReturnValue(pending);
+    let finishAlbums;
+    authFetch.mockReturnValue(new Promise(resolve => { finishAlbums = resolve; }));
+    await act(async () => { renderer.update(screen(true)); });
+    expect(fetchCatalogWithCache).toHaveBeenCalled();
+    expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(1);
+    await act(async () => finishAlbums({ ok: true, json: async () => [{ id: 1, title: 'First album' }] }));
+    expect(renderer.root.findByType(FlatList).props.data[0].title).toBe('First album');
+    expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(0);
+    await act(async () => finish());
   });
 
   it('filters the two-column collection and sorts it by date or name', async () => {
@@ -353,7 +377,7 @@ describe('LibraryScreen', () => {
     });
 
     // Индикатор загрузки не должен отображаться, так как кэшированные данные уже доступны
-    const indicators = renderer.root.findAllByType(ActivityIndicator);
+    const indicators = renderer.root.findAllByType(TabContentPlaceholder);
     expect(indicators).toHaveLength(0);
 
     // Проверяем наличие текста из кэша
@@ -448,7 +472,7 @@ describe('LibraryScreen', () => {
     });
 
     // Экран не должен зависнуть на ActivityIndicator
-    const indicators = renderer.root.findAllByType(ActivityIndicator);
+    const indicators = renderer.root.findAllByType(TabContentPlaceholder);
     expect(indicators).toHaveLength(0);
 
     // Плейлисты и избранное должны успешно отрендериться

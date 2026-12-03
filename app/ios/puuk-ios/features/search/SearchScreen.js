@@ -12,6 +12,7 @@ import {
   Keyboard,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import TabContentPlaceholder from '../../shared/components/TabContentPlaceholder';
 import SearchTrackCard from './SearchTrackCard';
 import { useSearchHistory, findingKey } from './useSearchHistory';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,7 +20,6 @@ import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import Animated, {
   FadeIn,
-  FadeInDown,
   FadeInRight,
 } from 'react-native-reanimated';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
@@ -165,7 +165,7 @@ export default function SearchScreen({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState(emptyResults);
-  const { history, save } = useSearchHistory();
+  const { history, isRestoring, save } = useSearchHistory();
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState(null);
@@ -329,10 +329,7 @@ export default function SearchScreen({
   return (
     <View style={styles.container}>
       {/* ── Search Bar ── */}
-      <Animated.View
-        entering={FadeInDown.duration(400)}
-        style={styles.searchBarSection}
-      >
+      <View style={styles.searchBarSection}>
         <View style={styles.searchBarContainer}>
           <Ionicons
             name="search"
@@ -364,7 +361,7 @@ export default function SearchScreen({
             </TouchableOpacity>
           )}
         </View>
-      </Animated.View>
+      </View>
 
       {/* ── Content ── */}
       <ScrollView
@@ -378,7 +375,8 @@ export default function SearchScreen({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        {showStart && (hasHistory ? (
+        {showStart && isRestoring && <TabContentPlaceholder />}
+        {showStart && !isRestoring && (hasHistory ? (
           <>
             {history.queries.length > 0 && (
               <View style={styles.sectionBlock}>

@@ -22,7 +22,7 @@ function putFirst(items, entry, identity) {
 }
 
 export function SearchHistoryProvider({ userId, serverUrl, children }) {
-  const [history, setHistory] = useState(empty);
+  const [history, setHistory] = useState(null);
   const snapshot = useRef(empty);
   const pending = useRef(Promise.resolve());
   const lifecycle = useRef(null);
@@ -40,7 +40,9 @@ export function SearchHistoryProvider({ userId, serverUrl, children }) {
         findings: Array.isArray(stored?.findings) ? stored.findings.filter((entry) => entry?.item) : [],
       };
       setHistory(snapshot.current);
-    }).catch(() => {});
+    }).catch(() => {
+      if (!controller.signal.aborted) setHistory(empty);
+    });
     return () => controller.abort();
   }, [userId, storageKey]);
 
@@ -60,5 +62,5 @@ export function SearchHistoryProvider({ userId, serverUrl, children }) {
     }).catch(() => {});
   }
 
-  return <SearchHistory.Provider value={{ history, save }}>{children}</SearchHistory.Provider>;
+  return <SearchHistory.Provider value={{ history: history ?? empty, isRestoring: userId != null && history === null, save }}>{children}</SearchHistory.Provider>;
 }

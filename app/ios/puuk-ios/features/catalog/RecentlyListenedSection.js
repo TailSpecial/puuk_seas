@@ -165,6 +165,9 @@ export default function RecentlyListenedSection({
         <FlatList
           horizontal
           showsHorizontalScrollIndicator={false}
+          initialNumToRender={2}
+          maxToRenderPerBatch={2}
+          windowSize={3}
           data={columns}
           keyExtractor={keyExtractor}
           renderItem={renderColumn}

@@ -180,3 +180,16 @@ test('stale collection response cannot replace a newer snapshot or resurrect a r
     ),
   ).toBe(false);
 });
+
+test('restores a large collection in batches and preserves repeated entries across batches', async () => {
+  const tracks = Array.from({ length: 212 }, (_, index) => ({ id: index, title: String(index) }));
+  tracks.push({ id: 0, title: 'Updated' });
+  mockReady = new Set(tracks.map(track => String(track.id)));
+  const write = jest.spyOn(mockDb, 'runSync');
+  await saveOfflineCollection(session, a, { title: 'Favorites', tracks });
+  const retained = mockDb.getAllSync('SELECT track_id, track FROM retention_reason');
+  expect(retained).toHaveLength(212);
+  expect(JSON.parse(retained.find(row => row.track_id === '0').track).title).toBe('Updated');
+  expect(JSON.parse(mockDb.getFirstSync('SELECT tracks FROM collection').tracks)).toEqual(tracks);
+  expect(write.mock.calls.filter(([sql]) => sql.startsWith('INSERT OR REPLACE INTO retention_reason'))).toHaveLength(3);
+});

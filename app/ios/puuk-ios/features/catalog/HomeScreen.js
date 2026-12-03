@@ -168,8 +168,8 @@ export default function HomeScreen({
         showsVerticalScrollIndicator={false}
         onEndReached={handleEndReached}
         onEndReachedThreshold={0.5}
-        initialNumToRender={15}
-        maxToRenderPerBatch={10}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
         windowSize={5}
         removeClippedSubviews={Platform.OS !== 'android'}
       />

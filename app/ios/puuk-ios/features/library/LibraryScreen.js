@@ -6,6 +6,7 @@ import LibrarySearchResults from './LibrarySearchResults';
 import { libraryColors, useLibraryAccent } from './libraryTheme';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
+import TabContentPlaceholder from '../../shared/components/TabContentPlaceholder';
 import TrackCard from '../../shared/components/TrackCard';
 import useDownloaded from '../downloads/useDownloaded';
 import { overlayFavorites } from '../../offline/collections/runtime';
@@ -32,7 +33,6 @@ import {
   Alert,
   ActionSheetIOS,
   RefreshControl,
-  ActivityIndicator,
   DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -136,7 +136,9 @@ export default function LibraryScreen({
   onPressEllipsis,
   currentUser,
   isActive = true,
+  canLoad = true,
 }) {
+  const userId = currentUser?.id;
   const translate = useTranslation();
   const language = useLanguage();
   const actionColor = useLibraryAccent();
@@ -157,7 +159,7 @@ export default function LibraryScreen({
   const libraryAbortRef = useRef(null);
   const userGenerationRef = useRef(0);
   const wasActiveRef = useRef(isActive);
-  const downloads = useDownloaded(isActive && !!currentUser);
+  const downloads = useDownloaded(canLoad && isActive && !!currentUser, { includeStorageStatus: false });
   const offline = useMemo(() => {
     if (!downloads) return null;
     const ready = new Map();
@@ -209,7 +211,7 @@ export default function LibraryScreen({
 
   const fetchLibraryData = useCallback(
     async (forceRefresh = false) => {
-      if (!currentUser) {
+      if (userId == null) {
         setFavorites([]);
         setPlaylists([]);
         setSavedAlbums([]);
@@ -231,7 +233,7 @@ export default function LibraryScreen({
       }
       const controller = new AbortController();
       libraryAbortRef.current = controller;
-      setCollectionStatus('loading');
+      setCollectionStatus(status => status === 'ready' ? status : 'loading');
 
       const session = getOfflineSession();
       const canUpdate = () =>
@@ -239,51 +241,47 @@ export default function LibraryScreen({
         userGenerationRef.current === currentGeneration &&
         getOfflineSession() === session &&
         (!session || isOfflineSessionCurrent(session));
-      if (session) {
-        const snapshot = await readCollection(
-          session,
-          FAVORITES_COLLECTION,
-        ).catch(() => null);
-        if (!canUpdate()) return;
-        if (snapshot) {
-          const projected = overlayFavorites(snapshot.tracks, await getRatingOverlay(session));
-          if (!canUpdate()) return;
-          setFavorites(projected);
-          setIsLoading(false);
-        }
-      }
-
       try {
         await Promise.allSettled([
           (async () => {
-            if (session) await waitForOutboxDrain(session);
-            if (!canUpdate()) return;
-            return fetchCatalogWithCache('/api/favorites', {
-            key: 'favorites',
-            userId: currentUser.id,
-            serverUrl: SERVER_URL,
-            ttlMs: DEFAULT_TTL_MS.favorites,
-            forceRefresh,
-            signal: controller.signal,
-            transform: normalizeTracks,
-            onData: async (data) => {
-              const projected = session
-                ? overlayFavorites(
-                    Array.isArray(data) ? data : [],
-                    await getRatingOverlay(session),
-                  )
-                : data;
-              if (canUpdate()) {
-                setFavorites(Array.isArray(projected) ? projected : []);
+            if (session) {
+              const snapshot = await readCollection(session, FAVORITES_COLLECTION).catch(() => null);
+              if (!canUpdate()) return;
+              if (snapshot) {
+                const ratings = await getRatingOverlay(session);
+                if (!canUpdate()) return;
+                setFavorites(overlayFavorites(snapshot.tracks, ratings));
                 setIsLoading(false);
               }
-            },
+              await waitForOutboxDrain(session);
+            }
+            if (!canUpdate()) return;
+            return fetchCatalogWithCache('/api/favorites', {
+              key: 'favorites',
+              userId,
+              serverUrl: SERVER_URL,
+              ttlMs: DEFAULT_TTL_MS.favorites,
+              forceRefresh,
+              signal: controller.signal,
+              transform: normalizeTracks,
+              onData: async (data) => {
+                const projected = session
+                  ? overlayFavorites(
+                      Array.isArray(data) ? data : [],
+                      await getRatingOverlay(session),
+                    )
+                  : data;
+                if (canUpdate()) {
+                  setFavorites(Array.isArray(projected) ? projected : []);
+                  setIsLoading(false);
+                }
+              },
             });
           })(),
           Promise.all([
             fetchCatalogWithCache('/api/playlists', {
               key: 'playlists',
-              userId: currentUser.id,
+              userId,
               serverUrl: SERVER_URL,
               ttlMs: DEFAULT_TTL_MS.playlists,
               forceRefresh,
@@ -300,7 +298,10 @@ export default function LibraryScreen({
               const response = await authFetch('/api/albums/saved', { signal: controller.signal });
               if (!response.ok) throw new Error('Saved albums unavailable');
               const albums = await response.json();
-              if (canUpdate()) setSavedAlbums(Array.isArray(albums) ? albums : []);
+              if (canUpdate()) {
+                setSavedAlbums(Array.isArray(albums) ? albums : []);
+                setIsLoading(false);
+              }
             })(),
           ]).then(
             () => { if (canUpdate()) setCollectionStatus('ready'); },
@@ -308,7 +309,7 @@ export default function LibraryScreen({
           ),
           fetchCatalogWithCache('/api/history', {
             key: 'history',
-            userId: currentUser.id,
+            userId,
             serverUrl: SERVER_URL,
             ttlMs: DEFAULT_TTL_MS.history,
             forceRefresh,
@@ -339,11 +340,12 @@ export default function LibraryScreen({
         }
       }
     },
-    [currentUser, setFavorites, setHistory],
+    [userId, setFavorites, setHistory],
   );
 
   useEffect(() => {
-    if (!currentUser) {
+    if (!canLoad) return;
+    if (userId == null) {
       setFavorites([]);
       setPlaylists([]);
       setSavedAlbums([]);
@@ -364,14 +366,14 @@ export default function LibraryScreen({
         libraryAbortRef.current.abort();
       }
     };
-  }, [fetchLibraryData, currentUser?.id, setFavorites, setHistory]);
+  }, [canLoad, fetchLibraryData, userId, setFavorites, setHistory]);
 
   useEffect(() => {
-    if (isActive && !wasActiveRef.current && currentUser) {
+    if (canLoad && isActive && !wasActiveRef.current && userId != null) {
       fetchLibraryData();
     }
     wasActiveRef.current = isActive;
-  }, [isActive, fetchLibraryData, currentUser]);
+  }, [isActive, canLoad, fetchLibraryData, userId]);
 
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
@@ -732,8 +734,8 @@ export default function LibraryScreen({
           onPressEllipsis={onPressEllipsis}
         />
       ) : isLoading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator color={actionColor} size="large" />
+        <View style={styles.scrollContent}>
+          <TabContentPlaceholder covers />
         </View>
       ) : (
         <FlatList
@@ -814,11 +816,13 @@ export default function LibraryScreen({
               {savedFilters}
             </>
           }
-          ListEmptyComponent={
+          ListEmptyComponent={currentUser && collectionStatus === 'loading' ? (
+            <TabContentPlaceholder covers />
+          ) : (
             <Text style={styles.emptyText}>
               {translate(filter === 'all' ? 'libraryEmpty' : filter === 'album' ? 'libraryNoAlbums' : 'libraryNoPlaylists')}
             </Text>
-          }
+          )}
         />
       )}
     </View>
@@ -829,11 +833,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: libraryColors.background,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   searchField: {
     marginHorizontal: 20,

@@ -2,6 +2,7 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { FlatList, Keyboard, TextInput, TouchableOpacity, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import TabContentPlaceholder from '../../../shared/components/TabContentPlaceholder';
 import SearchScreen from '../SearchScreen';
 import SearchTracksScreen from '../SearchTracksScreen';
 import { SearchHistoryProvider } from '../useSearchHistory';
@@ -64,6 +65,27 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  test('keeps search available while history is restoring and clears the placeholder on read failure', async () => {
+    let reject;
+    Storage.getItemAsync.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <SearchHistoryProvider userId={1} serverUrl="https://puuk.app">
+          <SearchScreen navigation={mockNavigation} />
+        </SearchHistoryProvider>,
+      );
+    });
+    try {
+      expect(renderer.root.findAllByType(TextInput)).toHaveLength(1);
+      expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(1);
+      await act(async () => reject(new Error('Read failed')));
+      expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(0);
+    } finally {
+      act(() => renderer.unmount());
+    }
   });
 
   test('replays a saved query and previews three tracks before the albums without promoting a tied result', async () => {
