@@ -1,6 +1,12 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, StyleSheet, TouchableOpacity } from 'react-native';
+import {
+  AccessibilityInfo,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as SecureStore from 'expo-secure-store';
 import MiniPlayerBar from '../MiniPlayerBar';
 import {
@@ -30,6 +36,7 @@ jest.mock('expo-blur', () => ({
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+let mockReaction;
 
 jest.mock('react-native-gesture-handler', () => {
   const { View } = require('react-native');
@@ -66,6 +73,11 @@ jest.mock('react-native-reanimated', () => {
       Text,
     },
     useAnimatedStyle: (fn) => fn(),
+    useAnimatedReaction: (prepare, react) => {
+      mockReaction = { prepare, react };
+    },
+    useReducedMotion: () => false,
+    runOnJS: (fn) => fn,
     interpolate: (_val, _in, output) => output[0],
     Extrapolation: { CLAMP: 'clamp' },
   };
@@ -94,7 +106,9 @@ describe('MiniPlayerBar', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    SecureStore.getItemAsync.mockResolvedValue(JSON.stringify(DEFAULT_SETTINGS));
+    SecureStore.getItemAsync.mockResolvedValue(
+      JSON.stringify(DEFAULT_SETTINGS),
+    );
     await loadSettings();
     jest
       .spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled')
@@ -136,7 +150,7 @@ describe('MiniPlayerBar', () => {
 
     const surface = root.findByType(GlassSurface);
     expect(surface.props.variant).toBe('chrome');
-    expect(surface.props.interactive).toBeFalsy();
+    expect(surface.props.interactive).toBe(true);
     expect(surface.props.tintColor).toBeUndefined();
 
     const covers = root.findAllByType('CoverImage');
@@ -322,5 +336,42 @@ describe('MiniPlayerBar', () => {
     expect(fillStyle.backgroundColor).toBe(customAccent);
 
     await act(async () => renderer.unmount());
+  });
+
+  it('dematerializes during expansion and restores the same capsule on a cancelled drag', async () => {
+    isLiquidGlassAvailable.mockReturnValueOnce(true);
+    const expandProgress = { value: 0 };
+    const mini = (visible) => (
+      <ThemeProvider>
+        <MiniPlayerBar
+          currentTrack={mockCurrent}
+          expandProgress={expandProgress}
+          isPlayerVisible={visible}
+        />
+      </ThemeProvider>
+    );
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(mini(false));
+    });
+    const glass = renderer.root
+      .findAllByType(View)
+      .find((v) => v.props.glassEffectStyle);
+    act(() => glass.props.onLayout({}));
+    expect(glass.props).toMatchObject({
+      colorScheme: 'auto',
+      isInteractive: true,
+      glassEffectStyle: { style: 'regular', animate: true },
+    });
+    expandProgress.value = 0.5;
+    act(() => mockReaction.react(mockReaction.prepare(), false));
+    expect(glass.props.glassEffectStyle.style).toBe('none');
+    expandProgress.value = 0;
+    act(() => mockReaction.react(mockReaction.prepare(), true));
+    expect(glass.props.glassEffectStyle.style).toBe('regular');
+    act(() => renderer.update(mini(true)));
+    expect(glass.props.glassEffectStyle.style).toBe('none');
+    expect(glass.props.pointerEvents).toBe('none');
+    act(() => renderer.unmount());
   });
 });

@@ -1,6 +1,6 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   TouchableOpacity,
@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
+  runOnJS,
+  useAnimatedReaction,
   useAnimatedStyle,
   interpolate,
   Extrapolation,
@@ -44,6 +46,8 @@ const createMiniPlayerStyles = ({ colors, radii, spacing }) =>
       flex: 1,
       height: 44,
     },
+    trackTitle: { color: colors.chromeLabel },
+    trackArtist: { color: colors.chromeSecondary },
     actionsRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -92,9 +96,24 @@ const MiniPlayerBar = ({
   duration,
 }) => {
   const translate = useTranslation();
-  const { colors, spacing, preferences } = useTheme();
+  const { colors, spacing, preferences, material } = useTheme();
   const themedStyles = useThemedStyles(createMiniPlayerStyles);
   const styles = propStyles || defaultStyles;
+  const liquid = material === 'liquid';
+  const trackStyles = useMemo(
+    () =>
+      liquid
+        ? {
+            ...styles,
+            miniPlayerTitle: [styles.miniPlayerTitle, themedStyles.trackTitle],
+            miniPlayerArtist: [
+              styles.miniPlayerArtist,
+              themedStyles.trackArtist,
+            ],
+          }
+        : styles,
+    [liquid, styles, themedStyles],
+  );
   const title =
     musicLabel(displayTitle || currentTrack?.title, translate) || 'Puuk';
   const artist =
@@ -126,6 +145,17 @@ const MiniPlayerBar = ({
     SCREEN_WIDTH - spacing.lg * 2 - ACTIONS_ESTIMATED_WIDTH - spacing.xs,
   );
   const [viewportWidth, setViewportWidth] = useState(defaultViewportWidth);
+  const [expanding, setExpanding] = useState(false);
+
+  // UIKit ignores ancestor opacity. Cross the JS boundary only when the
+  // gesture leaves or returns to the collapsed end, including cancellation.
+  useAnimatedReaction(
+    () => liquid && (expandProgress?.value ?? 0) > 0.04,
+    (awayFromMini, previous) => {
+      if (awayFromMini !== (previous ?? false))
+        runOnJS(setExpanding)(awayFromMini);
+    },
+  );
 
   const handleViewportLayout = useCallback((event) => {
     const measured = event?.nativeEvent?.layout?.width;
@@ -144,7 +174,7 @@ const MiniPlayerBar = ({
   });
 
   const capsuleAnimatedStyle = useAnimatedStyle(() => {
-    if (!expandProgress) return {};
+    if (liquid || !expandProgress) return {};
     const opacity = interpolate(
       expandProgress.value,
       [0, 0.2],
@@ -210,9 +240,17 @@ const MiniPlayerBar = ({
       ]}
       pointerEvents={isPlayerVisible ? 'none' : 'auto'}
     >
-      <Animated.View style={[themedStyles.capsuleWrap, capsuleAnimatedStyle]}>
+      <Animated.View
+        style={[themedStyles.capsuleWrap, !liquid && capsuleAnimatedStyle]}
+      >
         <GlassSurface
           variant="chrome"
+          interactive
+          visible={
+            liquid
+              ? !!currentTrack && !isPlayerVisible && !expanding
+              : undefined
+          }
           tintColor={coverTint}
           style={themedStyles.capsule}
           testID="mini-player-surface"
@@ -236,7 +274,7 @@ const MiniPlayerBar = ({
                 artist={previousTrack?.artist}
                 width={viewportWidth}
                 style={prevTrackAnimatedStyle}
-                styles={styles}
+                styles={trackStyles}
               />
 
               {/* Текущий трек по центру */}
@@ -246,7 +284,7 @@ const MiniPlayerBar = ({
                 artist={artist}
                 width={viewportWidth}
                 style={currentTrackAnimatedStyle}
-                styles={styles}
+                styles={trackStyles}
               />
 
               {/* Подготовленный следующий трек справа */}
@@ -256,7 +294,7 @@ const MiniPlayerBar = ({
                 artist={nextTrack?.artist}
                 width={viewportWidth}
                 style={nextTrackAnimatedStyle}
-                styles={styles}
+                styles={trackStyles}
               />
             </Animated.View>
           </TouchableOpacity>
@@ -282,7 +320,9 @@ const MiniPlayerBar = ({
               <Ionicons
                 name={trackIsLiked ? 'heart' : 'heart-outline'}
                 size={22}
-                color={trackIsLiked ? colors.accent : colors.textSecondary}
+                color={
+                  trackIsLiked ? colors.chromeAccent : colors.chromeSecondary
+                }
               />
             </TouchableOpacity>
             <TouchableOpacity
@@ -301,12 +341,12 @@ const MiniPlayerBar = ({
               activeOpacity={0.7}
             >
               {isStartingPlayback ? (
-                <ActivityIndicator size="small" color={colors.textPrimary} />
+                <ActivityIndicator size="small" color={colors.chromeLabel} />
               ) : (
                 <Ionicons
                   name={isPlaying ? 'pause' : 'play'}
                   size={24}
-                  color={colors.textPrimary}
+                  color={colors.chromeLabel}
                 />
               )}
             </TouchableOpacity>

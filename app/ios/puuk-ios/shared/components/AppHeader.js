@@ -6,17 +6,11 @@ import Animated, {
   useAnimatedStyle,
   withTiming,
   Easing,
-  ZoomIn,
-  ZoomOut,
-  useReducedMotion,
   ReduceMotion,
 } from 'react-native-reanimated';
 import { GlassGroup, GlassSurface, useTheme, useThemedStyles } from '../theme';
 import { useTranslation } from '../localization/useLanguage';
 import SyncHeaderIndicator from './SyncHeaderIndicator';
-
-const useSafeReducedMotion =
-  typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
 
 const CONTROL_SIZE = 44;
 
@@ -117,9 +111,8 @@ export default function AppHeader({
   onRetry,
 }) {
   const translate = useTranslation();
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, material, reduceMotion: reducedMotion } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const reducedMotion = useSafeReducedMotion();
 
   const targetIndex = TAB_INDEX_MAP[activeTab] ?? 0;
   const activeIndex = useSharedValue(targetIndex);
@@ -136,17 +129,13 @@ export default function AppHeader({
     });
   }, [targetIndex, reducedMotion, activeIndex]);
 
-  // The add button exists only on Library. Native Liquid Glass ignores ancestor
-  // opacity, so fading a mounted button left an empty glass circle on Home.
-  const isLibraryTab = activeTab === 'Library';
-  const addButtonEntering =
-    reducedMotion || !ZoomIn?.duration
-      ? undefined
-      : ZoomIn.duration(200).reduceMotion(ReduceMotion.System);
-  const addButtonExiting =
-    reducedMotion || !ZoomOut?.duration
-      ? undefined
-      : ZoomOut.duration(140).reduceMotion(ReduceMotion.System);
+  const overMedia = activeTab === 'Home';
+  const profileColor =
+    overMedia && material === 'liquid'
+      ? colors.textPrimary
+      : currentUser?.is_authenticated
+        ? colors.chromeAccent
+        : colors.chromeSecondary;
 
   return (
     <View style={styles.headerContainer}>
@@ -178,9 +167,14 @@ export default function AppHeader({
         )}
       </View>
 
-      <GlassGroup spacing={spacing.xs} style={styles.rightContainer}>
-        {onAddPlaylist && isLibraryTab && (
-          <Animated.View entering={addButtonEntering} exiting={addButtonExiting}>
+      <GlassGroup spacing={spacing.sm} style={styles.rightContainer}>
+        {onAddPlaylist && (
+          <GlassSurface
+            variant="control"
+            interactive
+            visible={activeTab === 'Library'}
+            style={styles.controlGlass}
+          >
             <TouchableOpacity
               style={styles.controlButton}
               onPress={onAddPlaylist}
@@ -189,32 +183,33 @@ export default function AppHeader({
               activeOpacity={0.7}
               hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             >
-              <GlassSurface
-                variant="control"
-                style={styles.controlGlass}
-              >
-                <Ionicons name="add" size={24} color={colors.textPrimary} />
-              </GlassSurface>
+              <Ionicons name="add" size={24} color={colors.chromeLabel} />
             </TouchableOpacity>
-          </Animated.View>
+          </GlassSurface>
         )}
 
         {rightActions}
 
-        <SyncHeaderIndicator syncStatus={syncStatus} onRetry={onRetry} />
+        <SyncHeaderIndicator
+          syncStatus={syncStatus}
+          onRetry={onRetry}
+          overMedia={overMedia}
+        />
 
         {onOpenAuthModal && (
-          <TouchableOpacity
-            style={styles.controlButton}
-            onPress={onOpenAuthModal}
-            activeOpacity={0.7}
-            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-            accessibilityRole="button"
-            accessibilityLabel={translate('profile')}
+          <GlassSurface
+            variant="control"
+            interactive
+            overMedia={overMedia}
+            style={styles.controlGlass}
           >
-            <GlassSurface
-              variant="control"
-              style={styles.controlGlass}
+            <TouchableOpacity
+              style={styles.controlButton}
+              onPress={onOpenAuthModal}
+              activeOpacity={0.7}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+              accessibilityRole="button"
+              accessibilityLabel={translate('profile')}
             >
               <Ionicons
                 name={
@@ -223,14 +218,10 @@ export default function AppHeader({
                     : 'person-circle-outline'
                 }
                 size={26}
-                color={
-                  currentUser?.is_authenticated
-                    ? colors.accent
-                    : colors.textSecondary
-                }
+                color={profileColor}
               />
-            </GlassSurface>
-          </TouchableOpacity>
+            </TouchableOpacity>
+          </GlassSurface>
         )}
       </GlassGroup>
     </View>

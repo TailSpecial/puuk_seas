@@ -5,7 +5,9 @@ import {
   ActivityIndicator,
   StyleSheet,
   Text,
+  View,
 } from 'react-native';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as SecureStore from 'expo-secure-store';
 import SyncHeaderIndicator from '../SyncHeaderIndicator';
 import SyncStatusModal from '../SyncStatusModal';
@@ -42,7 +44,9 @@ jest.mock('expo-haptics', () => ({
 describe('SyncHeaderIndicator component', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
-    SecureStore.getItemAsync.mockResolvedValue(JSON.stringify(DEFAULT_SETTINGS));
+    SecureStore.getItemAsync.mockResolvedValue(
+      JSON.stringify(DEFAULT_SETTINGS),
+    );
     await loadSettings();
     jest
       .spyOn(AccessibilityInfo, 'isReduceTransparencyEnabled')
@@ -134,6 +138,56 @@ describe('SyncHeaderIndicator component', () => {
     expect(spinner.props.color).toBe('#4FE3C1');
 
     await act(async () => renderer.unmount());
+  });
+
+  test('материализует ошибку над медиа и убирает стекло после синхронизации', async () => {
+    jest.useFakeTimers();
+    isLiquidGlassAvailable.mockReturnValueOnce(true);
+    const indicator = (isLoading, hasError) => (
+      <ThemeProvider>
+        <SyncHeaderIndicator
+          overMedia
+          syncStatus={{ isLoading, hasError, errors: [] }}
+        />
+      </ThemeProvider>
+    );
+    let renderer;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(indicator(false, false));
+      });
+      const glasses = () =>
+        renderer.root
+          .findAllByType(View)
+          .filter((v) => v.props.glassEffectStyle);
+      expect(glasses()).toHaveLength(0);
+      act(() => renderer.update(indicator(true, false)));
+      const glass = glasses()[0];
+      act(() => glass.props.onLayout({}));
+      expect(glass.props.glassEffectStyle).toMatchObject({
+        style: 'clear',
+        animate: true,
+      });
+      expect(glass.props.isInteractive).toBe(false);
+      act(() => renderer.update(indicator(false, true)));
+      expect(glass.props.isInteractive).toBe(true);
+      act(() => renderer.update(indicator(false, false)));
+      expect(glass.props.glassEffectStyle.style).toBe('none');
+      expect(glass.props.isInteractive).toBe(true);
+      expect(glass.props.pointerEvents).toBe('none');
+      expect(
+        renderer.root.findAllByProps({ testID: 'sync-header-indicator' }),
+      ).toHaveLength(0);
+      act(() =>
+        jest.advanceTimersByTime(
+          glass.props.glassEffectStyle.animationDuration * 1000,
+        ),
+      );
+      expect(glasses()).toHaveLength(0);
+    } finally {
+      if (renderer) act(() => renderer.unmount());
+      jest.useRealTimers();
+    }
   });
 
   test('отображает спокойную иконку при ошибке соединения', () => {
@@ -229,11 +283,15 @@ describe('SyncHeaderIndicator component', () => {
 
     const root = renderer.root;
     const texts = root.findAllByType(Text);
-    const titleText = texts.find((t) => t.props.children === 'Server unavailable');
+    const titleText = texts.find(
+      (t) => t.props.children === 'Server unavailable',
+    );
     expect(titleText).toBeTruthy();
 
     const bodyText = texts.find((t) =>
-      String(t.props.children).includes('Puuk is temporarily unavailable (5xx)'),
+      String(t.props.children).includes(
+        'Puuk is temporarily unavailable (5xx)',
+      ),
     );
     expect(bodyText).toBeTruthy();
     expect(String(bodyText.props.children)).not.toContain('нет интернета');

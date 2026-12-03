@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import * as Haptics from 'expo-haptics';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { BottomTabBarHeightCallbackContext } from '@react-navigation/bottom-tabs';
 import MainTabsScreen, { FloatingTabBar } from '../MainTabs';
 import {
@@ -244,6 +245,8 @@ describe('MainTabsScreen and FloatingTabBar', () => {
   });
 
   it('renders floating Liquid Glass dock without ThemeProvider, preserves lazy/detach, swipe gesture, and Home transparent header', async () => {
+    const onExpand = jest.fn();
+    const onDismiss = jest.fn();
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
@@ -251,6 +254,8 @@ describe('MainTabsScreen and FloatingTabBar', () => {
           tracks={[]}
           isPlaying={false}
           currentTrack={{ id: 1, title: 'Song' }}
+          onExpand={onExpand}
+          onDismiss={onDismiss}
           isPlayerVisible={false}
           currentUser={{ id: 1, is_authenticated: true }}
           onOpenAuthModal={jest.fn()}
@@ -286,14 +291,26 @@ describe('MainTabsScreen and FloatingTabBar', () => {
       .find((node) => node.props.testID === 'floating-dock-surface');
     expect(dockGlass).toBeTruthy();
     expect(dockGlass.props.variant).toBe('chrome');
-    // Non-interactive: interactive glass re-rendered a touch glow on every tap.
-    expect(dockGlass.props.interactive).toBeFalsy();
+    expect(dockGlass.props.interactive).toBe(true);
 
     // GestureDetector wraps the dock with tabBarSwipeGesture
     const gestureDetector = root.findByProps({
       testID: 'dock-gesture-detector',
     });
-    expect(gestureDetector.props.gesture).toBeTruthy();
+    act(() =>
+      gestureDetector.props.gesture.endHandler({
+        translationY: -60,
+        velocityY: 0,
+      }),
+    );
+    act(() =>
+      gestureDetector.props.gesture.endHandler({
+        translationY: 60,
+        velocityY: 0,
+      }),
+    );
+    expect(onExpand).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
 
     // Active tab (Home) is selected with theme accent and accentSoft pill
     const homeTab = root.findByProps({ testID: 'tab-button-home' });
@@ -402,6 +419,50 @@ describe('MainTabsScreen and FloatingTabBar', () => {
 
     sub.remove();
     await act(async () => renderer.unmount());
+  });
+
+  it('uses one adaptive interactive native surface with a non-intercepting selection lens', async () => {
+    isLiquidGlassAvailable.mockReturnValueOnce(true);
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ThemeProvider>
+          <FloatingTabBar
+            state={{
+              index: 1,
+              routes: [
+                { key: 'a', name: 'Home' },
+                { key: 'b', name: 'Search' },
+              ],
+            }}
+            descriptors={{}}
+            navigation={{}}
+          />
+        </ThemeProvider>,
+      );
+    });
+    const glasses = renderer.root
+      .findAllByType(View)
+      .filter((v) => v.props.glassEffectStyle);
+    expect(glasses).toHaveLength(1);
+    expect(glasses[0].props).toMatchObject({
+      glassEffectStyle: 'regular',
+      colorScheme: 'auto',
+      isInteractive: true,
+    });
+    const track = renderer.root.findByProps({ accessibilityRole: 'tablist' });
+    act(() =>
+      track.props.onLayout({ nativeEvent: { layout: { width: 280 } } }),
+    );
+    const lens = renderer.root.findByProps({
+      testID: 'floating-dock-active-pill',
+    });
+    expect(lens.props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(lens.props.style)).toMatchObject({
+      width: 140,
+      transform: [{ translateX: 140 }, { scaleX: 1 }],
+    });
+    act(() => renderer.unmount());
   });
 
   it('switches to the neighbouring tab on a decisive horizontal swipe', async () => {

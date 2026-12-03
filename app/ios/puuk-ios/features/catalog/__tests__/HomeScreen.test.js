@@ -1,9 +1,17 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { DeviceEventEmitter, TouchableOpacity, Text, FlatList } from 'react-native';
+import {
+  DeviceEventEmitter,
+  FlatList,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+} from 'react-native';
+import { Stop } from 'react-native-svg';
 import HomeScreen from '../HomeScreen';
 import YourMixCard from '../YourMixCard';
 import { useRecentlyListened } from '../useRecentlyListened';
+import { deriveCoverPalette } from '../../../shared/color/coverPalette';
 
 jest.mock('../useRecentlyListened', () => ({
   useRecentlyListened: jest.fn(() => ({
@@ -20,6 +28,15 @@ jest.mock('../YourMixCard', () => {
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
 
+jest.mock('../../../shared/audio/audioReactivity', () => ({
+  requestAudioReactivity: jest.fn(() => jest.fn()),
+}));
+
+jest.mock('../../../shared/audio/audioLevels', () => ({
+  audioEnergy: { value: 0 },
+  audioPulse: { value: 0 },
+}));
+
 jest.mock('react-native-reanimated', () => {
   const { View, Text, FlatList } = require('react-native');
   return {
@@ -34,10 +51,29 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
     useAnimatedStyle: (fn) => fn(),
     useAnimatedScrollHandler: () => jest.fn(),
-    interpolate: (value, input, output) => (value <= input[0] ? output[0] : output[output.length - 1]),
+    useAnimatedReaction: jest.fn(),
+    useReducedMotion: () => false,
+    interpolate: (value, input, output) =>
+      value <= input[0] ? output[0] : output[output.length - 1],
     Extrapolation: { CLAMP: 'clamp' },
     withSpring: (to) => to,
-    withTiming: (to) => to,
+    withTiming: (to, _config, cb) => {
+      if (typeof cb === 'function') cb(true);
+      return to;
+    },
+    withRepeat: (anim) => anim,
+    withSequence: (...args) => args[0],
+    cancelAnimation: jest.fn(),
+    runOnJS: (fn) => fn,
+    ReduceMotion: { System: 'system' },
+    Easing: {
+      linear: () => {},
+      out: () => () => {},
+      inOut: () => () => {},
+      sin: () => {},
+      quad: () => {},
+      cubic: () => {},
+    },
     FadeInDown: {
       delay: () => ({
         duration: () => ({}),
@@ -103,6 +139,55 @@ describe('HomeScreen', () => {
       );
     });
     expect(YourMixCard.mock.lastCall[0].isVisible).toBe(false);
+    act(() => renderer.unmount());
+  });
+
+  test('mounts full-screen HomeAmbientBackground behind transparent FlatList using current track cover_color', () => {
+    const coloredTrack = {
+      ...mockTracks[0],
+      cover_color: '#2463EB',
+    };
+    const expectedPalette = deriveCoverPalette('#2463EB');
+
+    let renderer;
+    act(() => {
+      renderer = TestRenderer.create(
+        <HomeScreen
+          tracks={mockTracks}
+          currentTrack={coloredTrack}
+          isPlaying={false}
+          isVisible
+        />,
+      );
+    });
+
+    const root = renderer.root;
+    const bg = root.findByProps({ testID: 'home-ambient-background' });
+    expect(bg).toBeTruthy();
+    expect(bg.props.pointerEvents).toBe('none');
+
+    const flatList = root.findByType(FlatList);
+    expect(StyleSheet.flatten(flatList.props.style).backgroundColor).toBe(
+      'transparent',
+    );
+
+    const stopColors = bg.findAllByType(Stop).map((s) => s.props.stopColor);
+    expect(stopColors).toContain(expectedPalette.primary);
+
+    // Toggling isPlaying on the same track must not re-render YourMixCard.
+    const rendersBeforeToggle = YourMixCard.mock.calls.length;
+    act(() => {
+      renderer.update(
+        <HomeScreen
+          tracks={mockTracks}
+          currentTrack={coloredTrack}
+          isPlaying={true}
+          isVisible
+        />,
+      );
+    });
+    expect(YourMixCard).toHaveBeenCalledTimes(rendersBeforeToggle);
+
     act(() => renderer.unmount());
   });
 

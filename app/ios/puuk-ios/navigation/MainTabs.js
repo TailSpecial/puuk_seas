@@ -103,6 +103,8 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       left: 0,
       borderRadius: radii.full,
       backgroundColor: colors.accentSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.accentGlow,
     },
     tabButton: {
       flex: 1,
@@ -132,26 +134,40 @@ export function FloatingTabBar({
   isPlayerVisible,
   bottomPadding,
 }) {
-  const { colors, motion } = useTheme();
+  const { colors, motion, reduceMotion } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const reducedMotion = useSafeReducedMotion();
+  const initialReduceMotion = useReducedMotion();
+  const reducedMotion = reduceMotion ?? initialReduceMotion;
   const onHeightChange = useContext(BottomTabBarHeightCallbackContext);
 
   const tabCount = Math.max(1, state.routes.length);
   const activeIndexShared = useSharedValue(state.index);
+  const trailingIndex = useSharedValue(state.index);
   const [trackWidth, setTrackWidth] = useState(0);
   const slotWidth = trackWidth / tabCount;
 
   useEffect(() => {
     if (reducedMotion) {
       activeIndexShared.value = state.index;
+      trailingIndex.value = state.index;
       return;
     }
     activeIndexShared.value = withSpring(state.index, {
       ...motion.spring,
       reduceMotion: ReduceMotion?.System ?? 'system',
     });
-  }, [state.index, reducedMotion, motion.spring, activeIndexShared]);
+    trailingIndex.value = withSpring(state.index, {
+      ...motion.spring,
+      mass: motion.spring.mass * 1.4,
+      reduceMotion: ReduceMotion?.System ?? 'system',
+    });
+  }, [
+    state.index,
+    reducedMotion,
+    motion.spring,
+    activeIndexShared,
+    trailingIndex,
+  ]);
 
   const handleOuterLayout = useCallback(
     (event) => {
@@ -172,18 +188,24 @@ export function FloatingTabBar({
     }
   }, []);
 
-  // Transform-only animation: width is fixed per layout, the pill just slides.
-  const pillAnimatedStyle = useAnimatedStyle(
-    () => ({
-      transform: [{ translateX: activeIndexShared.value * slotWidth }],
-    }),
-    [slotWidth],
-  );
+  // The trailing edge catches up to the leading edge, including on reversal.
+  // Both springs settle; no animation runs while the selected tab is at rest.
+  const pillAnimatedStyle = useAnimatedStyle(() => {
+    const lead = activeIndexShared.value;
+    const lag = Math.max(-0.2, Math.min(0.2, trailingIndex.value - lead));
+    return {
+      transform: [
+        { translateX: (lead + lag / 2) * slotWidth },
+        { scaleX: 1 + Math.abs(lag) },
+      ],
+    };
+  }, [slotWidth]);
 
   const dockSurface = (
     <View collapsable={false} style={styles.dockGestureTarget}>
       <GlassSurface
         variant="chrome"
+        interactive
         style={styles.dockCapsule}
         testID="floating-dock-surface"
       >
@@ -216,7 +238,9 @@ export function FloatingTabBar({
                 : typeof options.title === 'string'
                   ? options.title
                   : route.name;
-            const tintColor = focused ? colors.accent : colors.textSecondary;
+            const tintColor = focused
+              ? colors.chromeAccent
+              : colors.chromeSecondary;
 
             const onPress = () => {
               const event = navigation.emit({

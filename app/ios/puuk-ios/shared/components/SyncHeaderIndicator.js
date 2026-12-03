@@ -1,10 +1,6 @@
 import { useTranslation } from '../localization/useLanguage';
 import React, { useState } from 'react';
-import {
-  TouchableOpacity,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
+import { TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { GlassSurface, useTheme, useThemedStyles } from '../theme';
@@ -35,11 +31,12 @@ const createStyles = ({ colors, radii }) =>
 
 export default function SyncHeaderIndicator({
   accentColor,
+  overMedia = false,
   syncStatus: propSyncStatus,
   onRetry: propOnRetry,
 }) {
   const translate = useTranslation();
-  const { colors } = useTheme();
+  const { colors, material } = useTheme();
   const styles = useThemedStyles(createStyles);
   const hookStatus = useSyncStatus();
   const status = propSyncStatus || hookStatus;
@@ -48,11 +45,9 @@ export default function SyncHeaderIndicator({
 
   const [isModalVisible, setIsModalVisible] = useState(false);
 
-  if (!isLoading && !hasError) {
-    return null;
-  }
-
+  const visible = Boolean(isLoading || hasError);
   const resolvedAccent = accentColor || colors.accent;
+  const mediaGlass = material === 'liquid' && overMedia;
 
   const handlePress = () => {
     if (hasError) {
@@ -79,48 +74,62 @@ export default function SyncHeaderIndicator({
 
   return (
     <>
-      <TouchableOpacity
-        style={styles.container}
-        onPress={handlePress}
-        disabled={isLoading}
-        activeOpacity={hasError ? 0.7 : 1}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        accessibilityRole={hasError ? 'button' : 'progressbar'}
-        accessibilityLabel={accessibleLabel}
-        testID="sync-header-indicator"
+      <GlassSurface
+        variant="control"
+        visible={visible}
+        interactive={hasError && !isLoading}
+        overMedia={overMedia}
+        tintColor={hasError ? colors.warning : undefined}
+        style={[styles.controlGlass, hasError && styles.controlGlassError]}
       >
-        <GlassSurface
-          variant="control"
-          interactive={hasError}
-          tintColor={hasError ? colors.warning : undefined}
-          style={[styles.controlGlass, hasError && styles.controlGlassError]}
+        <TouchableOpacity
+          style={styles.container}
+          onPress={handlePress}
+          disabled={isLoading}
+          activeOpacity={hasError ? 0.7 : 1}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole={hasError ? 'button' : 'progressbar'}
+          accessibilityLabel={accessibleLabel}
+          testID="sync-header-indicator"
         >
           {isLoading ? (
             <ActivityIndicator
               size="small"
-              color={resolvedAccent}
+              color={
+                mediaGlass
+                  ? colors.textPrimary
+                  : accentColor || colors.chromeAccent
+              }
               testID="sync-indicator-spinner"
             />
           ) : (
             <Ionicons
               name="cloud-offline-outline"
               size={20}
-              color={colors.warning}
+              color={
+                mediaGlass
+                  ? colors.textPrimary
+                  : material === 'liquid'
+                    ? colors.chromeLabel
+                    : colors.warning
+              }
               testID="sync-indicator-error-icon"
             />
           )}
-        </GlassSurface>
-      </TouchableOpacity>
+        </TouchableOpacity>
+      </GlassSurface>
 
-      <SyncStatusModal
-        visible={isModalVisible}
-        onClose={() => setIsModalVisible(false)}
-        onRetry={handleRetry}
-        isServerUnavailable={isServerUnavailable}
-        isNetworkError={isNetworkError}
-        errors={errors}
-        accentColor={resolvedAccent}
-      />
+      {visible && (
+        <SyncStatusModal
+          visible={isModalVisible}
+          onClose={() => setIsModalVisible(false)}
+          onRetry={handleRetry}
+          isServerUnavailable={isServerUnavailable}
+          isNetworkError={isNetworkError}
+          errors={errors}
+          accentColor={resolvedAccent}
+        />
+      )}
     </>
   );
 }

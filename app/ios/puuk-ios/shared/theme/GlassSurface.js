@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GlassView, GlassContainer } from 'expo-glass-effect';
 import { BlurView } from 'expo-blur';
@@ -8,6 +8,7 @@ import { palette } from './tokens';
 // Liquid Glass applies tintColor at full strength, so an opaque cover color
 // turned the mini-player into a solid pill. Keep tints translucent.
 const LIQUID_TINT_ALPHA = 0.32;
+const MATERIALIZE_MS = 180;
 
 export function translucentTint(color, alpha = LIQUID_TINT_ALPHA) {
   if (typeof color !== 'string') return undefined;
@@ -21,9 +22,67 @@ export function translucentTint(color, alpha = LIQUID_TINT_ALPHA) {
   return color; // rgba()/named colors already carry their own alpha
 }
 
+// The first native layout commits 'none' before UIKit receives the entrance.
+// On exit, keep that same native view until its effect has dissolved.
+function MaterializingGlass({
+  visible,
+  glassEffectStyle,
+  onLayout,
+  children,
+  ...props
+}) {
+  const { reduceMotion: reducedMotion } = useTheme();
+  const [laidOut, setLaidOut] = useState(false);
+  const { isInteractive, tintColor } = props;
+  const lastAppearance = useRef({ isInteractive, tintColor });
+
+  // Expo reinstalls the effect when interactivity changes. Preserve its
+  // appearance through an exit (e.g. a tappable sync error becoming idle).
+  useLayoutEffect(() => {
+    if (visible) lastAppearance.current = { isInteractive, tintColor };
+  }, [visible, isInteractive, tintColor]);
+
+  useEffect(() => {
+    if (visible || !laidOut) return;
+    if (reducedMotion) {
+      setLaidOut(false);
+      return;
+    }
+    const timer = setTimeout(() => setLaidOut(false), MATERIALIZE_MS);
+    return () => clearTimeout(timer);
+  }, [visible, laidOut, reducedMotion]);
+
+  if (!visible && (reducedMotion || !laidOut)) return null;
+  return (
+    <GlassView
+      {...props}
+      {...(!visible && lastAppearance.current)}
+      pointerEvents={visible ? props.pointerEvents : 'none'}
+      accessibilityElementsHidden={
+        !visible || props.accessibilityElementsHidden
+      }
+      onLayout={(event) => {
+        if (visible) setLaidOut(true);
+        onLayout?.(event);
+      }}
+      glassEffectStyle={{
+        style:
+          visible && (laidOut || reducedMotion) ? glassEffectStyle : 'none',
+        animate: !reducedMotion,
+        animationDuration: MATERIALIZE_MS / 1000,
+      }}
+    >
+      {visible && children}
+    </GlassView>
+  );
+}
+
 export default function GlassSurface({
   variant = 'panel',
   interactive = false,
+  overMedia = false,
+  colorScheme = 'auto',
+  visible,
   tintColor,
   radius,
   style,
@@ -36,19 +95,24 @@ export default function GlassSurface({
     overflow: 'hidden',
   };
   if (material === 'liquid') {
+    const clear = variant === 'control' && overMedia;
+    const Surface = visible === undefined ? GlassView : MaterializingGlass;
     return (
-      <GlassView
+      <Surface
         {...viewProps}
+        {...(visible === undefined ? {} : { visible })}
         style={[style, shape]}
-        glassEffectStyle="regular"
-        colorScheme="dark"
+        glassEffectStyle={clear ? 'clear' : 'regular'}
+        colorScheme={colorScheme}
         isInteractive={interactive}
         tintColor={translucentTint(tintColor)}
       >
+        {clear && <View pointerEvents="none" style={styles.mediaDimming} />}
         {children}
-      </GlassView>
+      </Surface>
     );
   }
+  if (visible === false) return null;
   const frosted = material === 'frosted';
   return (
     <View
@@ -102,6 +166,11 @@ export function GlassGroup({ spacing, style, children }) {
 }
 
 const styles = StyleSheet.create({
+  mediaDimming: {
+    ...StyleSheet.absoluteFill,
+    // Keep the rim clear and dim only the footprint of the 20–26 pt glyph.
+    backgroundImage: `radial-gradient(circle closest-side, ${palette.scrim} 62%, transparent 100%)`,
+  },
   frosted: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.glassBorder,

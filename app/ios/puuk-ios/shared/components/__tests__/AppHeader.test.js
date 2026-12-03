@@ -3,12 +3,12 @@ import TestRenderer, { act } from 'react-test-renderer';
 import {
   AccessibilityInfo,
   View,
-  TouchableOpacity,
   Text,
   StyleSheet,
+  TouchableOpacity,
 } from 'react-native';
 import AppHeader from '../AppHeader';
-import SyncHeaderIndicator from '../SyncHeaderIndicator';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import {
   DEFAULT_ACCENT,
   GlassSurface,
@@ -126,35 +126,78 @@ describe('AppHeader with SyncHeaderIndicator integration', () => {
     const profileBtn = root.findByProps({ accessibilityLabel: 'Профиль' });
     expect(profileBtn.findByType('Ionicons').props.color).toBe(DEFAULT_ACCENT);
 
-    // Ищем контейнер с правыми кнопками
-    const views = root.findAllByType(View);
-    const rightContainer = views.find((v) => {
-      if (!Array.isArray(v.props.children)) return false;
-      return v.props.children.some(
-        (child) =>
-          React.isValidElement(child) &&
-          child.type === SyncHeaderIndicator,
-      );
-    });
-
-    expect(rightContainer).toBeTruthy();
-
-    const children = rightContainer.props.children;
-    const indicatorIndex = children.findIndex(
-      (c) => React.isValidElement(c) && c.type === SyncHeaderIndicator,
-    );
-    const profileIndex = children.findIndex(
-      (c) =>
-        React.isValidElement(c) &&
-        c.type === TouchableOpacity &&
-        c.props.accessibilityLabel === 'Профиль',
-    );
-
-    expect(indicatorIndex).toBeGreaterThan(-1);
-    expect(profileIndex).toBeGreaterThan(-1);
-    expect(indicatorIndex).toBe(profileIndex - 1);
+    const buttons = root.findAllByType(TouchableOpacity);
+    expect(
+      buttons.map(({ props }) => props.testID || props.accessibilityLabel),
+    ).toEqual(['Новый плейлист', 'sync-header-indicator', 'Профиль']);
 
     act(() => renderer.unmount());
+  });
+
+  test('материализует кнопку медиатеки и освобождает её место при возврате на Home', async () => {
+    jest.useFakeTimers();
+    isLiquidGlassAvailable.mockReturnValue(true);
+    const onAddPlaylist = jest.fn();
+    const header = (activeTab) => (
+      <ThemeProvider>
+        <AppHeader
+          activeTab={activeTab}
+          onAddPlaylist={onAddPlaylist}
+          onOpenAuthModal={() => {}}
+        />
+      </ThemeProvider>
+    );
+    let renderer;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(header('Home'));
+      });
+      const glasses = () =>
+        renderer.root
+          .findAllByType(View)
+          .filter((v) => v.props.glassEffectStyle);
+      expect(glasses().map((v) => v.props.glassEffectStyle)).toEqual(['clear']);
+      expect(glasses()[0].props).toMatchObject({
+        isInteractive: true,
+        colorScheme: 'auto',
+      });
+
+      act(() => renderer.update(header('Library')));
+      const add = glasses()[0];
+      expect(add.props.glassEffectStyle.style).toBe('none');
+      act(() => add.props.onLayout({}));
+      expect(add.props.glassEffectStyle).toMatchObject({
+        style: 'regular',
+        animate: true,
+      });
+      expect(add.props.isInteractive).toBe(true);
+      act(() =>
+        add
+          .findByProps({ accessibilityLabel: 'Новый плейлист' })
+          .props.onPress(),
+      );
+      expect(onAddPlaylist).toHaveBeenCalledTimes(1);
+
+      act(() => renderer.update(header('Home')));
+      expect(add.props.glassEffectStyle).toMatchObject({
+        style: 'none',
+        animate: true,
+      });
+      expect(add.props.pointerEvents).toBe('none');
+      expect(
+        renderer.root.findAllByProps({ accessibilityLabel: 'Новый плейлист' }),
+      ).toHaveLength(0);
+      act(() =>
+        jest.advanceTimersByTime(
+          add.props.glassEffectStyle.animationDuration * 1000,
+        ),
+      );
+      expect(glasses().map((v) => v.props.glassEffectStyle)).toEqual(['clear']);
+    } finally {
+      if (renderer) act(() => renderer.unmount());
+      isLiquidGlassAvailable.mockReturnValue(false);
+      jest.useRealTimers();
+    }
   });
 
   test('использует акцент из ThemeProvider и нейтральный цвет для неавторизованного профиля', async () => {

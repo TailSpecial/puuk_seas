@@ -1,25 +1,42 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { TouchableOpacity, Text } from 'react-native';
-import YourMixCard from '../YourMixCard';
-import { StyleSheet } from 'react-native';
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Filter, FeGaussianBlur, Stop } from 'react-native-svg';
+import * as Haptics from 'expo-haptics';
 import { cancelAnimation, withRepeat } from 'react-native-reanimated';
+import YourMixCard from '../YourMixCard';
+import {
+  DEFAULT_COVER_PALETTE,
+  deriveCoverPalette,
+} from '../../../shared/color/coverPalette';
+import { requestAudioReactivity } from '../../../shared/audio/audioReactivity';
 
 let mockReducedMotion = false;
 let mockReactions = [];
-// Latest registered reaction whose prepare function mentions `marker`.
 const reactionFor = (marker) =>
-  [...mockReactions].reverse().find(({ prepare }) => String(prepare).includes(marker));
+  [...mockReactions]
+    .reverse()
+    .find(({ prepare }) => String(prepare).includes(marker));
 const mockOffscreenReaction = (...args) => reactionFor('scrollY').react(...args);
 
+jest.mock('../../../shared/audio/audioReactivity', () => ({
+  requestAudioReactivity: jest.fn(() => jest.fn()),
+}));
+
 jest.mock('react-native-reanimated', () => {
-  const { View, Text } = require('react-native');
+  const { View: RNView, Text: RNText } = require('react-native');
   return {
     __esModule: true,
     default: {
       createAnimatedComponent: (Comp) => Comp,
-      View,
-      Text,
+      View: RNView,
+      Text: RNText,
     },
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
     useAnimatedStyle: (fn) => fn(),
@@ -33,6 +50,7 @@ jest.mock('react-native-reanimated', () => {
       mockReactions.push({ prepare, react });
     },
     runOnJS: (fn) => fn,
+    ReduceMotion: { System: 'system' },
     Easing: {
       out: () => () => {},
       linear: () => {},
@@ -43,7 +61,9 @@ jest.mock('react-native-reanimated', () => {
     },
     FadeInDown: {
       duration: () => ({
-        springify: () => ({}),
+        springify: () => ({
+          reduceMotion: () => ({}),
+        }),
       }),
     },
   };
@@ -62,20 +82,6 @@ jest.mock('expo-haptics', () => ({
   },
 }));
 
-jest.mock('expo-blur', () => {
-  const { View } = require('react-native');
-  return {
-    BlurView: (props) => <View {...props} testID="blur-view" />,
-  };
-});
-
-jest.mock('expo-linear-gradient', () => {
-  const { View } = require('react-native');
-  return {
-    LinearGradient: (props) => <View {...props} testID="linear-gradient" />,
-  };
-});
-
 describe('YourMixCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -83,71 +89,119 @@ describe('YourMixCard', () => {
     mockReactions = [];
   });
 
-  test('animates the backdrop (not the button) only while music plays, then settles', () => {
-    const isPlayingShared = { value: 1 };
+  test('renders as a transparent hero without its own opaque backdrop or playback reactivity', () => {
     let renderer;
     act(() => {
-      renderer = TestRenderer.create(
-        <YourMixCard isVisible isPlayingShared={isPlayingShared} />,
-      );
+      renderer = TestRenderer.create(<YourMixCard isVisible />);
     });
-    const playback = reactionFor('isPlayingShared');
-    expect(playback.prepare()).toBe(3); // playing + on screen
-    expect(withRepeat).toHaveBeenCalledTimes(11);
 
-    act(() => { playback.react(3, 1); });
-    // aura swirl + slow breath on top of the 11 ambient loops; beats come
-    // from the audio tap, not from a timer
-    expect(withRepeat).toHaveBeenCalledTimes(13);
+    const root = renderer.root;
+    const backdrop = root.findByProps({ testID: 'your-mix-backdrop' });
+    const style = StyleSheet.flatten(backdrop.props.style);
+    expect(style.backgroundColor).toBe('transparent');
 
-    isPlayingShared.value = 0;
-    expect(playback.prepare()).toBe(1);
-    act(() => { playback.react(1, 3); });
-    expect(withRepeat).toHaveBeenCalledTimes(13);
-    expect(cancelAnimation).toHaveBeenCalledTimes(1); // swirl stops in place
+    // Old per-card background/playback layers now belong to HomeAmbientBackground.
+    expect(root.findAllByProps({ testID: 'your-mix-base-gradient' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'your-mix-animated-gradient' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'your-mix-aura' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'your-mix-beat-wash' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'your-mix-particles' })).toHaveLength(0);
+    expect(root.findAllByType(Filter)).toHaveLength(0);
+    expect(root.findAllByType(FeGaussianBlur)).toHaveLength(0);
+    expect(requestAudioReactivity).not.toHaveBeenCalled();
 
-    expect(renderer.root.findByProps({ testID: 'your-mix-beat-wash' })).toBeTruthy();
-    expect(renderer.root.findAllByProps({ testID: 'your-mix-equalizer' })).toHaveLength(0);
-    expect(renderer.root.findByProps({ testID: 'your-mix-play-button' })).toBeTruthy();
-    act(() => { renderer.unmount(); });
+    // Static play control remains present.
+    expect(root.findByProps({ testID: 'your-mix-play-button' })).toBeTruthy();
+
+    act(() => renderer.unmount());
   });
 
-  test('takes most of the first screen', () => {
+  test('tints subtle rasterized light shafts from coverColor and falls back to warm sunset default', () => {
     let renderer;
-    act(() => { renderer = TestRenderer.create(<YourMixCard isVisible />); });
+    act(() => {
+      renderer = TestRenderer.create(<YourMixCard isVisible />);
+    });
+
+    const defaultStops = renderer.root
+      .findAllByType(Stop)
+      .map((s) => s.props.stopColor);
+    expect(defaultStops).toContain(DEFAULT_COVER_PALETTE.highlight);
+    expect(defaultStops).toContain(DEFAULT_COVER_PALETTE.primary);
+
+    const rasterized = renderer.root.findAll(
+      (n) => n.type === View && n.props.shouldRasterizeIOS === true,
+    );
+    expect(rasterized).toHaveLength(1);
+
+    const bluePalette = deriveCoverPalette('#2463EB');
+    act(() => {
+      renderer.update(<YourMixCard isVisible coverColor="#2463EB" />);
+    });
+    const blueStops = renderer.root
+      .findAllByType(Stop)
+      .map((s) => s.props.stopColor);
+    expect(blueStops).toContain(bluePalette.highlight);
+    expect(blueStops).toContain(bluePalette.primary);
+
+    act(() => renderer.unmount());
+  });
+
+  test('takes most of the first screen (~58% height)', () => {
+    let renderer;
+    act(() => {
+      renderer = TestRenderer.create(<YourMixCard isVisible />);
+    });
     const style = StyleSheet.flatten(
       renderer.root.findByProps({ testID: 'your-mix-backdrop' }).props.style,
     );
     // jest window is 750 x 1334
     expect(style.height).toBeGreaterThanOrEqual(1334 * 0.58 - 1);
-    act(() => { renderer.unmount(); });
+    act(() => renderer.unmount());
   });
 
-  test('keeps decorative loops off when Reduce Motion is enabled', () => {
+  test('keeps decorative loop off when Reduce Motion is enabled', () => {
     mockReducedMotion = true;
     let renderer;
-    act(() => { renderer = TestRenderer.create(<YourMixCard isVisible />); });
-    expect(withRepeat).not.toHaveBeenCalled();
-    act(() => { renderer.unmount(); });
-  });
-
-  test('pauses loops while scrolled offscreen and resumes when back', () => {
-    let renderer;
     act(() => {
-      renderer = TestRenderer.create(<YourMixCard isVisible scrollY={{ value: 0 }} />);
+      renderer = TestRenderer.create(<YourMixCard isVisible />);
     });
-    expect(withRepeat).toHaveBeenCalledTimes(11);
-    act(() => { mockOffscreenReaction(true, false); });
-    expect(cancelAnimation).toHaveBeenCalledTimes(11);
-    act(() => { mockOffscreenReaction(false, true); });
-    expect(withRepeat).toHaveBeenCalledTimes(22);
-    act(() => { renderer.unmount(); });
+    expect(withRepeat).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
   });
 
-  test('stretches the backdrop upward on overscroll so no gap appears above it', () => {
+  test('pauses the ray loop while scrolled offscreen and resumes when back', () => {
+    const isPlayingShared = { value: 1 };
     let renderer;
     act(() => {
-      renderer = TestRenderer.create(<YourMixCard isVisible scrollY={{ value: -100 }} />);
+      renderer = TestRenderer.create(
+        <YourMixCard isVisible scrollY={{ value: 0 }} isPlayingShared={isPlayingShared} />,
+      );
+    });
+    const playback = () => reactionFor('isPlayingShared');
+    expect(playback().prepare()).toBe(3);
+    act(() => { playback().react(3, 1); });
+    expect(withRepeat).toHaveBeenCalledTimes(1);
+
+    // Scrolled away: loopsAllowed drops to 0 -> state 2 settles the loop.
+    act(() => { mockOffscreenReaction(true, false); });
+    expect(playback().prepare()).toBe(2);
+    cancelAnimation.mockClear();
+    act(() => { playback().react(2, 3); });
+    expect(cancelAnimation).toHaveBeenCalledTimes(1);
+
+    act(() => { mockOffscreenReaction(false, true); });
+    expect(playback().prepare()).toBe(3);
+    act(() => { playback().react(3, 2); });
+    expect(withRepeat).toHaveBeenCalledTimes(2);
+    act(() => renderer.unmount());
+  });
+
+  test('stretches upward on overscroll so no gap appears above the hero', () => {
+    let renderer;
+    act(() => {
+      renderer = TestRenderer.create(
+        <YourMixCard isVisible scrollY={{ value: -100 }} />,
+      );
     });
     const style = StyleSheet.flatten(
       renderer.root.findByProps({ testID: 'your-mix-backdrop' }).props.style,
@@ -156,139 +210,81 @@ describe('YourMixCard', () => {
     // Top edge moves up by exactly the overscroll; the bottom edge stays put.
     expect(style.height * (scale - 1)).toBeCloseTo(100);
     expect(translateY).toBeCloseTo(-50);
-    act(() => { renderer.unmount(); });
+    act(() => renderer.unmount());
   });
 
-  test('runs animation loops only while visible and cancels them on hide and unmount', () => {
+  test('keeps the rays still when idle and breathes only while music plays on screen', () => {
+    const isPlayingShared = { value: 0 };
     let renderer;
-    act(() => { renderer = TestRenderer.create(<YourMixCard isVisible={false} />); });
+    act(() => {
+      renderer = TestRenderer.create(
+        <YourMixCard isVisible isPlayingShared={isPlayingShared} />,
+      );
+    });
+    const playback = () => reactionFor('isPlayingShared');
+    // Visible but paused: nothing loops on an idle Home.
+    expect(playback().prepare()).toBe(1);
     expect(withRepeat).not.toHaveBeenCalled();
-    act(() => { renderer.update(<YourMixCard isVisible />); });
-    expect(withRepeat).toHaveBeenCalledTimes(11);
-    act(() => { renderer.update(<YourMixCard isVisible={false} />); });
-    expect(cancelAnimation).toHaveBeenCalledTimes(11);
-    act(() => { renderer.update(<YourMixCard isVisible />); });
-    expect(withRepeat).toHaveBeenCalledTimes(22);
-    act(() => { renderer.unmount(); });
-    // 11 ambient loops + swirl, breath and play progress cancelled on unmount
-    expect(cancelAnimation).toHaveBeenCalledTimes(25);
+
+    isPlayingShared.value = 1;
+    expect(playback().prepare()).toBe(3);
+    act(() => { playback().react(3, 1); });
+    expect(withRepeat).toHaveBeenCalledTimes(1);
+
+    // Hidden (other tab / player open): loop settles.
+    act(() => { renderer.update(<YourMixCard isVisible={false} isPlayingShared={isPlayingShared} />); });
+    expect(playback().prepare()).toBe(2);
+    cancelAnimation.mockClear();
+    act(() => { playback().react(2, 3); });
+    expect(cancelAnimation).toHaveBeenCalledTimes(1);
+
+    cancelAnimation.mockClear();
+    act(() => renderer.unmount());
+    expect(cancelAnimation).toHaveBeenCalled();
   });
 
-  test('renders "your mix" title text matching web design and sketch', () => {
+  test('renders "your mix" title text without pill badges', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(<YourMixCard onPress={() => {}} />);
     });
 
-    const root = renderer.root;
-    const texts = root.findAllByType(Text);
-    const hasTitle = texts.some((t) => t.props.children === 'your mix');
-    expect(hasTitle).toBe(true);
+    const texts = renderer.root.findAllByType(Text).map((t) => t.props.children);
+    expect(texts).toContain('your mix');
+    expect(texts).not.toContain('tap to play');
+    expect(texts).not.toContain('playing');
+    act(() => renderer.unmount());
   });
 
-  test('does not render "tap to play" or "playing" pills for clean sketch look', () => {
-    let renderer;
-    act(() => {
-      renderer = TestRenderer.create(<YourMixCard onPress={() => {}} />);
-    });
-
-    const root = renderer.root;
-    const texts = root.findAllByType(Text);
-    const hasPillText = texts.some(
-      (t) =>
-        t.props.children === 'tap to play' || t.props.children === 'playing',
-    );
-    expect(hasPillText).toBe(false);
-  });
-
-  test('shows pending playback immediately and shares a rapid double tap', async () => {
+  test('shows pending playback immediately, fires haptics, and blocks rapid double tap', async () => {
     let finish;
-    const onPress = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+    const onPress = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     let renderer;
     act(() => {
       renderer = TestRenderer.create(<YourMixCard onPress={onPress} />);
     });
     const button = renderer.root.findByType(TouchableOpacity);
+    expect(button.props.accessibilityRole).toBe('button');
+
     act(() => {
       button.props.onPress();
       button.props.onPress();
     });
     expect(onPress).toHaveBeenCalledTimes(1);
+    expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
     expect(button.props.accessibilityState.busy).toBe(true);
+    expect(button.props.disabled).toBe(true);
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(1);
+
     await act(async () => finish());
     expect(button.props.disabled).toBe(false);
-  });
-
-  test('renders top-to-bottom base gradient with sunset flame palette', () => {
-    let renderer;
-    act(() => {
-      renderer = TestRenderer.create(<YourMixCard onPress={() => {}} />);
-    });
-
-    const root = renderer.root;
-    const baseGradient = root.findByProps({ testID: 'your-mix-base-gradient' });
-    expect(baseGradient).toBeDefined();
-    expect(baseGradient.props.start).toEqual({ x: 0.5, y: 0 });
-    expect(baseGradient.props.end).toEqual({ x: 0.5, y: 1 });
-    expect(baseGradient.props.colors[0]).toBe('#FF4A0A');
-    expect(
-      baseGradient.props.colors[baseGradient.props.colors.length - 1],
-    ).toBe('#000000');
-  });
-
-  test('renders animated gradient overlay flowing top to bottom', () => {
-    let renderer;
-    act(() => {
-      renderer = TestRenderer.create(<YourMixCard onPress={() => {}} />);
-    });
-
-    const root = renderer.root;
-    const animGradient = root.findByProps({
-      testID: 'your-mix-animated-gradient',
-    });
-    expect(animGradient).toBeDefined();
-    expect(animGradient.props.start).toEqual({ x: 0.5, y: 0 });
-    expect(animGradient.props.end).toEqual({ x: 0.5, y: 1 });
-    expect(animGradient.props.colors[0]).toBe('#FFA040');
-  });
-
-  test('renders volumetric god rays and celestial light shafts via SVG', () => {
-    let renderer;
-    act(() => {
-      renderer = TestRenderer.create(<YourMixCard onPress={() => {}} />);
-    });
-
-    const root = renderer.root;
-    const godRays = root.findByProps({ testID: 'your-mix-god-rays' });
-    expect(godRays).toBeDefined();
-    expect(godRays.props.pointerEvents).toBe('none');
-  });
-
-  test('renders floating luminous embers and particles', () => {
-    let renderer;
-    act(() => {
-      renderer = TestRenderer.create(<YourMixCard onPress={() => {}} />);
-    });
-
-    const root = renderer.root;
-    const particlesContainer = root.findByProps({
-      testID: 'your-mix-particles',
-    });
-    expect(particlesContainer).toBeDefined();
-    expect(particlesContainer.props.pointerEvents).toBe('none');
-    const groups = particlesContainer.props.children;
-    expect(groups).toHaveLength(3);
-    expect(groups.flatMap(group => group.props.children)).toHaveLength(25);
-  });
-
-  test('does not render any blob, orb or blur view elements', () => {
-    let renderer;
-    act(() => {
-      renderer = TestRenderer.create(<YourMixCard onPress={() => {}} />);
-    });
-
-    const root = renderer.root;
-    const blurViews = root.findAll((n) => n.props.testID === 'blur-view');
-    expect(blurViews.length).toBe(0);
+    expect(button.props.accessibilityState.busy).toBe(false);
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    act(() => renderer.unmount());
   });
 });

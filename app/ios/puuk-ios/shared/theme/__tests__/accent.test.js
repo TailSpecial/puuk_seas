@@ -1,5 +1,5 @@
-import { deriveAccent } from '../accent';
-import { DEFAULT_ACCENT } from '../tokens';
+import { deriveAccent, glassAccentAppearance } from '../accent';
+import { ACCENT_PRESETS, DEFAULT_ACCENT } from '../tokens';
 
 test.each([
   ['#000000', '#FFF'],
@@ -26,3 +26,26 @@ test('expands shorthand, darkens RGB channels and preserves the hue in overlays'
     accentGlow: 'rgba(170,204,255,0.45)',
   });
 });
+
+test.each([...ACCENT_PRESETS.map(({ hex }) => hex), '#000000', '#FFFFFF'])(
+  'keeps the active tab label legible on light and dark regular glass for %s',
+  (hex) => {
+    function luminance(color) {
+      const [r, g, b] = color
+        .slice(1)
+        .match(/../g)
+        .map((pair) => {
+          const c = parseInt(pair, 16) / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    const { light, dark } = glassAccentAppearance(hex);
+    expect(
+      (luminance('#D8D8D8') + 0.05) / (luminance(light) + 0.05),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      (luminance(dark) + 0.05) / (luminance('#444444') + 0.05),
+    ).toBeGreaterThanOrEqual(4.5);
+  },
+);

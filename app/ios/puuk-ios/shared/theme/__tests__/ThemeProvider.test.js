@@ -54,8 +54,8 @@ beforeEach(async () => {
   jest
     .spyOn(AccessibilityInfo, 'addEventListener')
     .mockImplementation((event, callback) => {
-      expect(event).toBe('reduceTransparencyChanged');
-      reduceTransparencyChanged = callback;
+      if (event === 'reduceTransparencyChanged')
+        reduceTransparencyChanged = callback;
       return { remove };
     });
 });
@@ -114,7 +114,7 @@ test('uses frosted chrome when liquid is unavailable and restores the requested 
   expect(theme.material).toBe('frosted');
   await act(async () => tree.unmount());
   tree = null;
-  expect(remove).toHaveBeenCalledTimes(1);
+  expect(remove).toHaveBeenCalledTimes(2);
 });
 
 test('uses regular native glass when available and respects explicitly selected materials', async () => {

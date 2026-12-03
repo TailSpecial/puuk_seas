@@ -20,6 +20,7 @@ import Animated, {
 import { areTrackIdsEqual } from '../../shared/domain/trackAdapter';
 import { useTheme, useThemedStyles } from '../../shared/theme';
 import CatalogTrackRow from './CatalogTrackRow';
+import HomeAmbientBackground from './HomeAmbientBackground';
 import YourMixCard from './YourMixCard';
 import GenreMixesSection from './GenreMixesSection';
 import RecentlyListenedSection from './RecentlyListenedSection';
@@ -30,6 +31,10 @@ const createStyles = ({ colors, spacing, typography }) =>
     container: {
       flex: 1,
       backgroundColor: colors.background,
+    },
+    list: {
+      flex: 1,
+      backgroundColor: 'transparent',
     },
     headerScrim: {
       position: 'absolute',
@@ -98,8 +103,8 @@ export default function HomeScreen({
   // Scroll offset on the UI thread: stretches the your mix backdrop on
   // overscroll and pauses its loops once it leaves the viewport.
   const scrollY = useSharedValue(0);
-  // Playback state for the your mix motion, shared on the UI thread so that
-  // play/pause never re-renders the heavy card.
+  // Playback state for the ambient backdrop motion, shared on the UI thread so
+  // play/pause never re-renders HomeAmbientBackground or YourMixCard.
   const isPlayingShared = useSharedValue(isPlaying ? 1 : 0);
   useEffect(() => {
     isPlayingShared.value = isPlaying ? 1 : 0;
@@ -168,6 +173,7 @@ export default function HomeScreen({
   const handleEllipsisTrack = onAddToPlaylist || onPressEllipsis;
   const hasTracks = tracks.length > 0;
   const hasCurrentTrack = Boolean(currentTrack);
+  const coverColor = currentTrack?.cover_color ?? null;
 
   const waveCard = useMemo(
     () => (
@@ -175,10 +181,11 @@ export default function HomeScreen({
         onPress={onStartWave}
         isVisible={isVisible}
         scrollY={scrollY}
+        coverColor={coverColor}
         isPlayingShared={isPlayingShared}
       />
     ),
-    [onStartWave, isVisible, scrollY, isPlayingShared],
+    [onStartWave, isVisible, scrollY, coverColor, isPlayingShared],
   );
 
   const genreMixesSection = useMemo(
@@ -240,8 +247,14 @@ export default function HomeScreen({
 
   return (
     <View style={styles.container} testID="home-screen">
+      <HomeAmbientBackground
+        coverColor={coverColor}
+        isVisible={isVisible}
+        isPlayingShared={isPlayingShared}
+      />
       <Animated.FlatList
         ref={flatListRef}
+        style={styles.list}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         data={tracks}
