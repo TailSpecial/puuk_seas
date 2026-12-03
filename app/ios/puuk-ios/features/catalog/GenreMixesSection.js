@@ -9,6 +9,9 @@ import {
   TouchableOpacity,
   DeviceEventEmitter,
 } from 'react-native';
+// Gesture-aware carousels keep their horizontal swipe instead of handing it
+// to the tab-switch pan in MainTabs.
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -438,7 +441,7 @@ export default function GenreMixesSection({
         </View>
       </View>
 
-      <ScrollView
+      <GestureScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollList}
@@ -453,7 +456,7 @@ export default function GenreMixesSection({
             onPlayPress={handlePlayMix}
           />
         ))}
-      </ScrollView>
+      </GestureScrollView>
     </View>
   );
 }

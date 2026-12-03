@@ -10,6 +10,9 @@ import {
   ScrollView,
   useWindowDimensions,
 } from 'react-native';
+// Gesture-aware carousels keep their horizontal swipe instead of handing it
+// to the tab-switch pan in MainTabs.
+import { ScrollView as GestureScrollView, FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import CoverImage from '../../shared/media/CoverImage';
@@ -321,7 +324,7 @@ export default function RecentlyListenedSection({
       </View>
 
       {isLoading && !hasTracks ? (
-        <ScrollView
+        <GestureScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.scrollList}
@@ -349,9 +352,9 @@ export default function RecentlyListenedSection({
               </View>
             ))}
           </View>
-        </ScrollView>
+        </GestureScrollView>
       ) : (
-        <FlatList
+        <GestureFlatList
           horizontal
           showsHorizontalScrollIndicator={false}
           data={columns}

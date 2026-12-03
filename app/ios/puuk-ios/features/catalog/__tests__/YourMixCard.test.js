@@ -83,7 +83,7 @@ describe('YourMixCard', () => {
     mockReactions = [];
   });
 
-  test('pulses the aura and equalizer only while music plays, then settles', () => {
+  test('animates the backdrop (not the button) only while music plays, then settles', () => {
     const isPlayingShared = { value: 1 };
     let renderer;
     act(() => {
@@ -96,16 +96,18 @@ describe('YourMixCard', () => {
     expect(withRepeat).toHaveBeenCalledTimes(11);
 
     act(() => { playback.react(3, 1); });
-    // beat + aura swirl + 3 equalizer bars on top of the 11 ambient loops
-    expect(withRepeat).toHaveBeenCalledTimes(16);
+    // aura swirl + slow breath on top of the 11 ambient loops; beats come
+    // from the audio tap, not from a timer
+    expect(withRepeat).toHaveBeenCalledTimes(13);
 
     isPlayingShared.value = 0;
     expect(playback.prepare()).toBe(1);
     act(() => { playback.react(1, 3); });
-    expect(withRepeat).toHaveBeenCalledTimes(16);
+    expect(withRepeat).toHaveBeenCalledTimes(13);
     expect(cancelAnimation).toHaveBeenCalledTimes(1); // swirl stops in place
 
-    expect(renderer.root.findByProps({ testID: 'your-mix-equalizer' })).toBeTruthy();
+    expect(renderer.root.findByProps({ testID: 'your-mix-beat-wash' })).toBeTruthy();
+    expect(renderer.root.findAllByProps({ testID: 'your-mix-equalizer' })).toHaveLength(0);
     expect(renderer.root.findByProps({ testID: 'your-mix-play-button' })).toBeTruthy();
     act(() => { renderer.unmount(); });
   });
@@ -168,8 +170,8 @@ describe('YourMixCard', () => {
     act(() => { renderer.update(<YourMixCard isVisible />); });
     expect(withRepeat).toHaveBeenCalledTimes(22);
     act(() => { renderer.unmount(); });
-    // 11 ambient loops + 6 playback values cancelled on unmount
-    expect(cancelAnimation).toHaveBeenCalledTimes(28);
+    // 11 ambient loops + swirl, breath and play progress cancelled on unmount
+    expect(cancelAnimation).toHaveBeenCalledTimes(25);
   });
 
   test('renders "your mix" title text matching web design and sketch', () => {

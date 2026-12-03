@@ -38,6 +38,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
+import { audioEnergy, audioPulse } from '../../shared/audio/audioLevels';
+import { requestAudioReactivity } from '../../shared/audio/audioReactivity';
 
 const AnimatedView = Animated.createAnimatedComponent(View);
 const AnimatedLinearGradient = Animated.createAnimatedComponent(LinearGradient);
@@ -282,51 +284,32 @@ const useSafeReducedMotion =
   typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
 
 const PLAY_INK = '#2A0E00';
-const EQ_BARS = [0, 1, 2];
 
-// "Playing" motion in the spirit of a live wave: a heartbeat pulse, a slow swirl
-// of the aura and an equalizer in the button. Runs entirely on the UI thread and
-// only while music plays and the card is on screen.
-function startPlaybackLoops(beat, spin, bars) {
+// While music plays the backdrop is driven by the track itself (audioEnergy /
+// audioPulse from the audio tap). The swirl and a slow breath keep it alive
+// even when sampling is unavailable. UI thread only, on screen only.
+function startPlaybackLoops(spin, breath) {
   'worklet';
-  beat.value = withRepeat(
-    withSequence(
-      withTiming(1, { duration: 180, easing: Easing.out(Easing.quad) }),
-      withTiming(0, { duration: 460, easing: Easing.inOut(Easing.sin) }),
-    ),
-    -1,
-    false,
-  );
   spin.value = withRepeat(
     withTiming(spin.value + 1, { duration: 28000, easing: Easing.linear }),
     -1,
     false,
   );
-  const timings = [
-    [240, 300],
-    [330, 270],
-    [210, 360],
-  ];
-  for (let i = 0; i < bars.length; i += 1) {
-    bars[i].value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: timings[i][0], easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: timings[i][1], easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      false,
-    );
-  }
+  breath.value = withRepeat(
+    withSequence(
+      withTiming(1, { duration: 3200, easing: Easing.inOut(Easing.sin) }),
+      withTiming(0, { duration: 3200, easing: Easing.inOut(Easing.sin) }),
+    ),
+    -1,
+    false,
+  );
 }
 
-function settlePlaybackLoops(beat, spin, bars) {
+function settlePlaybackLoops(spin, breath) {
   'worklet';
-  // Ease out of the loop instead of freezing mid-pulse.
+  // Ease out of the loop instead of freezing mid-breath.
   cancelAnimation(spin);
-  beat.value = withTiming(0, { duration: 420, easing: Easing.out(Easing.quad) });
-  for (let i = 0; i < bars.length; i += 1) {
-    bars[i].value = withTiming(0, { duration: 260 });
-  }
+  breath.value = withTiming(0, { duration: 600, easing: Easing.out(Easing.quad) });
 }
 
 export default function YourMixCard({
@@ -343,11 +326,8 @@ export default function YourMixCard({
 
   // Playback-driven motion (see startPlaybackLoops).
   const playProgress = useSharedValue(0);
-  const beat = useSharedValue(0);
   const spin = useSharedValue(0);
-  const bar1 = useSharedValue(0);
-  const bar2 = useSharedValue(0);
-  const bar3 = useSharedValue(0);
+  const breath = useSharedValue(0);
   const loopsAllowed = useSharedValue(0);
 
   const pressScale = useSharedValue(1);
@@ -521,50 +501,47 @@ export default function YourMixCard({
         duration: 280,
         easing: Easing.inOut(Easing.quad),
       });
-      if (state === 3) startPlaybackLoops(beat, spin, [bar1, bar2, bar3]);
-      else if (previous === 3) settlePlaybackLoops(beat, spin, [bar1, bar2, bar3]);
+      if (state === 3) startPlaybackLoops(spin, breath);
+      else if (previous === 3) settlePlaybackLoops(spin, breath);
     },
     [isPlayingShared],
   );
 
   useEffect(
     () => () => {
-      for (const value of [beat, spin, bar1, bar2, bar3, playProgress]) {
+      for (const value of [spin, breath, playProgress]) {
         cancelAnimation(value);
       }
     },
-    [beat, spin, bar1, bar2, bar3, playProgress],
+    [spin, breath, playProgress],
   );
 
-  const auraStyle = useAnimatedStyle(() => ({
-    opacity: 0.5 + 0.5 * playProgress.value,
-    transform: [{ scale: 0.96 + 0.06 * playProgress.value + 0.07 * beat.value }],
-  }));
+  // Sampling runs only while the animated card is on screen.
+  useEffect(() => (animate ? requestAudioReactivity() : undefined), [animate]);
+
+  const auraStyle = useAnimatedStyle(() => {
+    const play = playProgress.value;
+    const energy = audioEnergy.value;
+    const pulse = audioPulse.value;
+    return {
+      opacity: 0.5 + play * (0.15 + 0.35 * energy),
+      transform: [
+        {
+          scale:
+            0.96 +
+            play * (0.04 + 0.03 * breath.value + 0.22 * energy + 0.1 * pulse),
+        },
+      ],
+    };
+  });
   const auraSpinStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${spin.value * 360}deg` }],
   }));
-  const haloStyle = useAnimatedStyle(() => ({
-    opacity: playProgress.value * (0.45 - 0.3 * beat.value),
-    transform: [{ scale: 1 + 0.1 * playProgress.value + 0.12 * beat.value }],
+  // Warm light that floods the backdrop on beats.
+  const beatWashStyle = useAnimatedStyle(() => ({
+    opacity:
+      playProgress.value * (0.1 * audioEnergy.value + 0.4 * audioPulse.value),
   }));
-  const playIconStyle = useAnimatedStyle(() => ({
-    opacity: 1 - playProgress.value,
-    transform: [{ scale: 1 - 0.3 * playProgress.value }],
-  }));
-  const barsStyle = useAnimatedStyle(() => ({
-    opacity: playProgress.value,
-    transform: [{ scale: 0.7 + 0.3 * playProgress.value }],
-  }));
-  const bar1Style = useAnimatedStyle(() => ({
-    transform: [{ scaleY: 0.35 + 0.65 * bar1.value }],
-  }));
-  const bar2Style = useAnimatedStyle(() => ({
-    transform: [{ scaleY: 0.35 + 0.65 * bar2.value }],
-  }));
-  const bar3Style = useAnimatedStyle(() => ({
-    transform: [{ scaleY: 0.35 + 0.65 * bar3.value }],
-  }));
-  const barStyles = [bar1Style, bar2Style, bar3Style];
 
   // Call useAnimatedReaction by name: the Reanimated Babel plugin only turns
   // callbacks of known hooks into worklets. Through a wrapper they stayed plain
@@ -594,7 +571,10 @@ export default function YourMixCard({
   const animatedFlowStyle = useAnimatedStyle(() => {
     const p = flowProgress.value;
     const translateY = -12 + p * 24;
-    const opacity = 0.55 + p * 0.35;
+    const opacity = Math.min(
+      1,
+      0.55 + p * 0.35 + playProgress.value * 0.3 * audioEnergy.value,
+    );
     return {
       opacity,
       transform: [{ translateY }],
@@ -604,9 +584,17 @@ export default function YourMixCard({
   // Breathing pulse for volumetric light rays
   const animatedRaysStyle = useAnimatedStyle(() => {
     const p = rayPulse.value;
+    const music = playProgress.value;
     return {
-      opacity: 0.88 + p * 0.12,
-      transform: [{ scaleY: 0.98 + p * 0.04 }],
+      opacity: Math.min(1, 0.88 + p * 0.12 + music * 0.1 * audioPulse.value),
+      transform: [
+        {
+          scaleY:
+            0.98 +
+            p * 0.04 +
+            music * (0.07 * audioEnergy.value + 0.04 * audioPulse.value),
+        },
+      ],
     };
   });
 
@@ -1019,6 +1007,21 @@ export default function YourMixCard({
             </AnimatedView>
           </AnimatedView>
 
+          {/* 3c. Beat wash: warm light from the top that flashes on beats. */}
+          <AnimatedView
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, beatWashStyle]}
+            testID="your-mix-beat-wash"
+          >
+            <LinearGradient
+              colors={['#FFD58A', 'rgba(255, 140, 50, 0.55)', 'transparent']}
+              locations={[0, 0.45, 1]}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </AnimatedView>
+
           {/* 4. Floating Luminous Embers & Sparks */}
           <View
             style={StyleSheet.absoluteFill}
@@ -1096,38 +1099,17 @@ export default function YourMixCard({
             <Text style={styles.titleText} maxFontSizeMultiplier={1.2}>
               {translate('yourMix')}
             </Text>
-            <View style={styles.playButtonWrap} testID="your-mix-play-button">
-              <AnimatedView
-                pointerEvents="none"
-                style={[styles.playHalo, haloStyle]}
-              />
-              <View style={styles.playButton}>
-                {isStarting ? (
-                  <ActivityIndicator color={PLAY_INK} />
-                ) : (
-                  <>
-                    <AnimatedView style={[styles.playIconLayer, playIconStyle]}>
-                      <Ionicons
-                        name="play"
-                        size={30}
-                        color={PLAY_INK}
-                        style={styles.playGlyph}
-                      />
-                    </AnimatedView>
-                    <AnimatedView
-                      style={[styles.playIconLayer, styles.eqRow, barsStyle]}
-                      testID="your-mix-equalizer"
-                    >
-                      {EQ_BARS.map((index) => (
-                        <AnimatedView
-                          key={index}
-                          style={[styles.eqBar, barStyles[index]]}
-                        />
-                      ))}
-                    </AnimatedView>
-                  </>
-                )}
-              </View>
+            <View style={styles.playButton} testID="your-mix-play-button">
+              {isStarting ? (
+                <ActivityIndicator color={PLAY_INK} />
+              ) : (
+                <Ionicons
+                  name="play"
+                  size={30}
+                  color={PLAY_INK}
+                  style={styles.playGlyph}
+                />
+              )}
             </View>
           </View>
         </AnimatedView>
@@ -1164,21 +1146,8 @@ const styles = StyleSheet.create({
   aura: {
     position: 'absolute',
   },
-  playButtonWrap: {
-    marginTop: 22,
-    width: 72,
-    height: 72,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playHalo: {
-    position: 'absolute',
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255, 196, 120, 0.55)',
-  },
   playButton: {
+    marginTop: 22,
     width: 72,
     height: 72,
     borderRadius: 36,
@@ -1186,23 +1155,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playIconLayer: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   playGlyph: {
     marginLeft: 4,
-  },
-  eqRow: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  eqBar: {
-    width: 5,
-    height: 24,
-    borderRadius: 2.5,
-    backgroundColor: PLAY_INK,
   },
   titleText: {
     fontSize: 50,

@@ -34,6 +34,9 @@ import {
   ActivityIndicator,
   DeviceEventEmitter,
 } from 'react-native';
+// Gesture-aware carousels keep their horizontal swipe instead of handing it
+// to the tab-switch pan in MainTabs.
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { SymbolView } from 'expo-symbols';
 
@@ -744,7 +747,7 @@ export default function LibraryScreen({
                       </Text>
                     </TouchableOpacity>
                   </View>
-                  <ScrollView
+                  <GestureScrollView
                     horizontal
                     scrollsToTop={false}
                     directionalLockEnabled
@@ -780,7 +783,7 @@ export default function LibraryScreen({
                         })}
                       </View>
                     ))}
-                  </ScrollView>
+                  </GestureScrollView>
                 </View>
               )}
               <Text accessibilityRole="header" style={[styles.sectionTitle, styles.savedTitle]}>

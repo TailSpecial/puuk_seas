@@ -11,6 +11,14 @@ jest.mock('expo-glass-effect', () => {
   };
 });
 
+// Gesture-aware carousels (RNGH v3 ScrollView/FlatList) need a native
+// GestureHandlerRootView; in Jest they behave like the React Native lists.
+jest.mock('react-native-gesture-handler', () => {
+  const actual = jest.requireActual('react-native-gesture-handler');
+  const { ScrollView, FlatList } = require('react-native');
+  return { ...actual, ScrollView, FlatList };
+});
+
 // Ensure asset module ID 1 exists in AssetRegistry for mocked assets in tests
 try {
   const {

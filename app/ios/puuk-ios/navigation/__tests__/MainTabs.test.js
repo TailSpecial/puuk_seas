@@ -147,7 +147,12 @@ jest.mock('react-native-gesture-handler', () => {
   const { View } = require('react-native');
   return {
     GestureDetector: ({ gesture, children }) => (
-      <View testID="dock-gesture-detector" gesture={gesture}>
+      <View
+        testID={
+          gesture?.axis === 'x' ? 'content-swipe-detector' : 'dock-gesture-detector'
+        }
+        gesture={gesture}
+      >
         {children}
       </View>
     ),
@@ -155,8 +160,20 @@ jest.mock('react-native-gesture-handler', () => {
       Pan: () => {
         const g = {
           activeOffsetY: () => g,
+          activeOffsetX: () => {
+            g.axis = 'x';
+            return g;
+          },
+          failOffsetY: () => g,
+          enabled: (value) => {
+            g.isEnabled = value;
+            return g;
+          },
           onUpdate: () => g,
-          onEnd: () => g,
+          onEnd: (handler) => {
+            g.endHandler = handler;
+            return g;
+          },
           onFinalize: () => g,
         };
         return g;
@@ -384,6 +401,67 @@ describe('MainTabsScreen and FloatingTabBar', () => {
     });
 
     sub.remove();
+    await act(async () => renderer.unmount());
+  });
+
+  it('switches to the neighbouring tab on a decisive horizontal swipe', async () => {
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <MainTabsScreen
+          tracks={[]}
+          isPlaying={false}
+          currentTrack={null}
+          isPlayerVisible={false}
+          currentUser={{ id: 1, is_authenticated: true }}
+          onOpenAuthModal={jest.fn()}
+        />,
+      );
+    });
+    const swipe = () =>
+      renderer.root.findByProps({ testID: 'content-swipe-detector' }).props
+        .gesture;
+    const selected = (name) =>
+      renderer.root.findByProps({ testID: `tab-button-${name}` }).props
+        .accessibilityState.selected;
+
+    expect(swipe().isEnabled).toBe(true);
+
+    // A short drag is not a decision.
+    await act(async () => swipe().endHandler({ translationX: -30, velocityX: -100 }));
+    expect(selected('home')).toBe(true);
+
+    // Swipe left: next tab. Swipe right: back.
+    await act(async () => swipe().endHandler({ translationX: -120, velocityX: -200 }));
+    expect(selected('search')).toBe(true);
+    await act(async () => swipe().endHandler({ translationX: 20, velocityX: 900 }));
+    expect(selected('home')).toBe(true);
+
+    // No tab before the first one.
+    await act(async () => swipe().endHandler({ translationX: 140, velocityX: 0 }));
+    expect(selected('home')).toBe(true);
+
+    await act(async () => renderer.unmount());
+  });
+
+  it('disables tab swipes while the full player is open', async () => {
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <MainTabsScreen
+          tracks={[]}
+          isPlaying={false}
+          currentTrack={null}
+          isPlayerVisible={true}
+          currentUser={{ id: 1, is_authenticated: true }}
+          onOpenAuthModal={jest.fn()}
+        />,
+      );
+    });
+    expect(
+      renderer.root.findByProps({ testID: 'content-swipe-detector' }).props
+        .gesture.isEnabled,
+    ).toBe(false);
     await act(async () => renderer.unmount());
   });
 

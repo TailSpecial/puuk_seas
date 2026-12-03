@@ -3,6 +3,7 @@ import { saveRatingWithFeedback, showRatingError } from '../features/downloads/r
 import { nativeEQ } from '../features/equalizer/equalizer';
 import { normalizeStreamUrl } from '../utils/streamUrl';
 import { AppState, DeviceEventEmitter } from 'react-native';
+import { useAudioReactivitySampling } from '../shared/audio/audioReactivity';
 import defaultAudioCache from '../utils/audioCache';
 import defaultPreloadScheduler from '../utils/preloadScheduler';
 import { boundedMediaOperation, mediaDelivery } from '../shared/api/media';
@@ -697,6 +698,8 @@ export default function usePlayerController({ setTracks }) {
   }, [player]);
 
   const isPlaying = status.playing;
+  // Feeds music-reactive visuals (your mix backdrop) while they are on screen.
+  useAudioReactivitySampling(player, isPlaying);
   const holdPosition = networkUX.current?.error?.holdTrack;
   const matchesSource = status.sourceIdentityVersion !== 1 ||
     status.sourceAttemptId === networkUX.current?.sourceAttemptId;

@@ -12,6 +12,9 @@ import {
   Keyboard,
   DeviceEventEmitter,
 } from 'react-native';
+// Gesture-aware carousels keep their horizontal swipe instead of handing it
+// to the tab-switch pan in MainTabs.
+import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
@@ -817,7 +820,7 @@ export default function SearchScreen({
         {!isSearching && !searchError && hasSearched && totalResults > 0 && (
           <View style={styles.resultsWrapper}>
             {availableFilters.length > 2 && (
-              <ScrollView
+              <GestureScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 style={styles.filterChipsRow}
@@ -857,14 +860,14 @@ export default function SearchScreen({
                     </TouchableOpacity>
                   );
                 })}
-              </ScrollView>
+              </GestureScrollView>
             )}
 
             {/* 1. Artists Section */}
             {showArtists && (
               <View style={styles.sectionBlock}>
                 <Text style={styles.sectionTitle}>{translate('artists')}</Text>
-                <ScrollView
+                <GestureScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.horizontalScroll}
@@ -880,7 +883,7 @@ export default function SearchScreen({
                       styles={styles}
                     />
                   ))}
-                </ScrollView>
+                </GestureScrollView>
               </View>
             )}
 
@@ -888,7 +891,7 @@ export default function SearchScreen({
             {showAlbums && (
               <View style={styles.sectionBlock}>
                 <Text style={styles.sectionTitle}>{translate('albums')}</Text>
-                <ScrollView
+                <GestureScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.horizontalScroll}
@@ -904,7 +907,7 @@ export default function SearchScreen({
                       styles={styles}
                     />
                   ))}
-                </ScrollView>
+                </GestureScrollView>
               </View>
             )}
 
