@@ -1362,7 +1362,7 @@ const FullPlayerModal = ({
                           />
                           <Animated.View
                             style={[
-                              StyleSheet.absoluteFillObject,
+                              StyleSheet.absoluteFill,
                               { backgroundColor: '#000' },
                               albumArtSheenStyle,
                             ]}

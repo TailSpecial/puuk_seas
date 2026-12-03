@@ -14,6 +14,12 @@ final class AmbientDiagnostics {
     "frames": 0,
     "skip": "",
     "lastDraw": 0.0,
+    "px": "",
+    "pxTop": "",
+    "tex": "",
+    "hiddenBy": "",
+    "clippedBy": "",
+    "coveredBy": "",
   ]
 
   private init() {}

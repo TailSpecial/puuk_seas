@@ -1,10 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  DeviceEventEmitter,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { DeviceEventEmitter, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { deriveCoverPalette } from '../../shared/color/coverPalette';
 import { getSettings } from '../../shared/storage/settings';
@@ -37,18 +32,18 @@ function useShaderFailed() {
   return failed;
 }
 
-// Same vertical readability vignette as HomeAmbientBackground: preserves top
-// header contrast, lets the hero breathe, and deepens the lower track list
-// to near-black with a whisper of cover atmosphere behind the glass dock.
+// Light readability vignette: preserves top header contrast, leaves the hero
+// open to show the Metal shader colour, and deepens the lower track list to
+// near-black with a whisper of cover atmosphere behind the glass dock.
 const VIGNETTE_COLORS = [
   'rgba(0, 0, 0, 0.16)',
-  'rgba(0, 0, 0, 0.04)',
-  'rgba(0, 0, 0, 0.28)',
-  'rgba(0, 0, 0, 0.68)',
-  'rgba(0, 0, 0, 0.88)',
+  'rgba(0, 0, 0, 0)',
+  'rgba(0, 0, 0, 0.12)',
+  'rgba(0, 0, 0, 0.62)',
+  'rgba(0, 0, 0, 0.86)',
   'rgba(0, 0, 0, 0.94)',
 ];
-const VIGNETTE_LOCATIONS = [0, 0.24, 0.5, 0.72, 0.88, 1];
+const VIGNETTE_LOCATIONS = [0, 0.22, 0.48, 0.72, 0.88, 1];
 const VIGNETTE_START = { x: 0.5, y: 0 };
 const VIGNETTE_END = { x: 0.5, y: 1 };
 
@@ -64,16 +59,6 @@ function NativeAmbientBackground({
   isPlayingShared,
 }) {
   const shaderFailed = useShaderFailed();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  // Explicit size: on device the native view was laid out as 430x0 with only
-  // absolute insets, so it never drew. Full-bleed is always the window size.
-  const nativeStyle = useMemo(
-    () => [
-      styles.nativeView,
-      { width: windowWidth || 1, height: windowHeight || 1 },
-    ],
-    [windowWidth, windowHeight],
-  );
   const { reduceMotion: themeReduceMotion } = useTheme();
   const reduceMotion = Boolean(themeReduceMotion);
 
@@ -130,14 +115,14 @@ function NativeAmbientBackground({
 
   return (
     <View
-      style={[StyleSheet.absoluteFillObject, styles.container]}
+      style={[StyleSheet.absoluteFill, styles.container]}
       pointerEvents="none"
       accessibilityElementsHidden={true}
       importantForAccessibility="no-hide-descendants"
       testID="native-ambient-background"
     >
       <NativeView
-        style={nativeStyle}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
         mode={mode}
         palette={palette}
@@ -157,7 +142,7 @@ function NativeAmbientBackground({
         locations={VIGNETTE_LOCATIONS}
         start={VIGNETTE_START}
         end={VIGNETTE_END}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
         testID="home-ambient-readability-vignette"
       />
@@ -166,11 +151,6 @@ function NativeAmbientBackground({
 }
 
 const styles = StyleSheet.create({
-  nativeView: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-  },
   container: {
     overflow: 'hidden',
     backgroundColor: themePalette.background,

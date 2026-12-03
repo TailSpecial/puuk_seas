@@ -93,7 +93,7 @@ const TrackVisualLayer = React.memo(
     animatedOrb2Style,
   }) => {
     return (
-      <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
         {/* Layer 1: Deep wide atmospheric background wash (scale 1.8, heavy blur 85px) */}
         <Animated.View
           style={[
@@ -448,7 +448,7 @@ const AmbientBackground = ({
   return (
     <Animated.View
       style={[
-        StyleSheet.absoluteFillObject,
+        StyleSheet.absoluteFill,
         styles.container,
         containerAnimatedStyle,
       ]}
@@ -458,14 +458,14 @@ const AmbientBackground = ({
     >
       {/* 1. Base dark background */}
       <View
-        style={[StyleSheet.absoluteFillObject, styles.baseDark]}
+        style={[StyleSheet.absoluteFill, styles.baseDark]}
         pointerEvents="none"
       />
 
       {/* 2. Visual artwork & orbs layers (double-buffered crossfade) */}
       {outgoingTrack && (
         <Animated.View
-          style={[StyleSheet.absoluteFillObject, outgoingAnimatedStyle]}
+          style={[StyleSheet.absoluteFill, outgoingAnimatedStyle]}
           pointerEvents="none"
         >
           <TrackVisualLayer
@@ -481,7 +481,7 @@ const AmbientBackground = ({
       )}
 
       <Animated.View
-        style={[StyleSheet.absoluteFillObject, currentAnimatedStyle]}
+        style={[StyleSheet.absoluteFill, currentAnimatedStyle]}
         pointerEvents="none"
       >
         <TrackVisualLayer
@@ -500,7 +500,7 @@ const AmbientBackground = ({
           whole screen every frame (120 Hz) under the moving layers and heated the
           device. */}
       <View
-        style={[StyleSheet.absoluteFillObject, styles.darkWash]}
+        style={[StyleSheet.absoluteFill, styles.darkWash]}
         pointerEvents="none"
       />
 
@@ -513,7 +513,7 @@ const AmbientBackground = ({
           'rgba(0, 0, 0, 0.82)',
         ]}
         locations={[0, 0.32, 0.68, 1]}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
     </Animated.View>
@@ -532,7 +532,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(8, 8, 12, 0.32)',
   },
   coverWrapper: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
   },

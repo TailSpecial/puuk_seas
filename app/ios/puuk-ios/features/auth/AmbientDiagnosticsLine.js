@@ -24,7 +24,31 @@ export function formatAmbientStatus(status) {
   );
   if (status.size) parts.push(`вид ${status.size}`);
   if (status.render) parts.push(`рендер ${status.render}`);
+  if (status.tex && status.tex !== status.render) parts.push(`tex ${status.tex}`);
   if (status.primary) parts.push(status.primary);
+  if (status.px || status.pxTop) {
+    parts.push(`px ${status.px || '?'}/${status.pxTop || '?'}`);
+  }
+  if (typeof status.mtkWin === 'boolean') {
+    const alpha =
+      typeof status.mtkAlpha === 'number'
+        ? Number(status.mtkAlpha.toFixed(2))
+        : '?';
+    parts.push(
+      `mtk h${status.mtkHidden ? 1 : 0} a${alpha} op${status.mtkOpaque ? 1 : 0} w${status.mtkWin ? 1 : 0}`,
+    );
+  }
+  if (status.hiddenBy) parts.push(`скрыт ${status.hiddenBy}`);
+  if (status.clippedBy) parts.push(`обрезан ${status.clippedBy}`);
+  if (status.coveredBy) parts.push(`перекрыт ${status.coveredBy}`);
+  if (
+    typeof status.mtkWin === 'boolean' &&
+    !status.hiddenBy &&
+    !status.clippedBy &&
+    !status.coveredBy
+  ) {
+    parts.push('слой чист');
+  }
   parts.push(`звук ${Math.round(status.meterSeq ?? 0)}`);
   if (status.shaderError) parts.push(`ошибка: ${status.shaderError}`);
   return parts.join(' · ');

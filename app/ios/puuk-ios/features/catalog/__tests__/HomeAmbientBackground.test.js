@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Stop, Filter, FeGaussianBlur } from 'react-native-svg';
 import {
   cancelAnimation,
@@ -131,6 +131,21 @@ describe('HomeAmbientBackground', () => {
     expect(container.props.pointerEvents).toBe('none');
     expect(container.props.accessibilityElementsHidden).toBe(true);
     expect(container.props.importantForAccessibility).toBe('no-hide-descendants');
+    const absoluteFillExpectation = expect.objectContaining({
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+    });
+    expect(StyleSheet.flatten(container.props.style)).toEqual(
+      absoluteFillExpectation,
+    );
+    expect(
+      StyleSheet.flatten(
+        hostByTestId(root, 'home-ambient-current-layer')[0].props.style,
+      ),
+    ).toEqual(absoluteFillExpectation);
 
     // No SVG Gaussian blur filters (thermal constraint).
     expect(root.findAllByType(Filter)).toHaveLength(0);
@@ -148,10 +163,13 @@ describe('HomeAmbientBackground', () => {
     expect(stopColors).toContain(expected.adjacent);
     expect(stopColors).toContain(expected.deep);
 
-    // Bottom readability vignette is present.
+    // Bottom readability vignette is present and full-bleed.
     const vignette = root.findByProps({
       testID: 'home-ambient-readability-vignette',
     });
+    expect(StyleSheet.flatten(vignette.props.style)).toEqual(
+      absoluteFillExpectation,
+    );
     expect(vignette.props.colors[vignette.props.colors.length - 1]).toMatch(
       /rgba\(0,\s*0,\s*0,\s*0\.9\d\)/,
     );

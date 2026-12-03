@@ -149,16 +149,33 @@ describe('NativeAmbientBackground', () => {
       expect(nativeView().props.reactive).toBe(true);
       expect(nativeView().props.reduceMotion).toBe(false);
       expect(nativeView().props.pointerEvents).toBe('none');
-      // Explicit window-sized frame (absolute insets alone left it 430x0 on device).
+      const container = renderer.root.findByProps({
+        testID: 'native-ambient-background',
+      });
+      // RN 0.88 removed StyleSheet.absoluteFillObject (undefined); wrapper,
+      // native view, and vignette must all resolve to concrete absolute fill.
+      const absoluteFillExpectation = expect.objectContaining({
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+      });
+      expect(StyleSheet.flatten(container.props.style)).toEqual(
+        absoluteFillExpectation,
+      );
       expect(StyleSheet.flatten(nativeView().props.style)).toEqual(
-        expect.objectContaining({ position: 'absolute', top: 0, left: 0, width: 750, height: 1334 }),
+        absoluteFillExpectation,
       );
 
-      // Readability vignette matches HomeAmbientBackground on top.
+      // Readability vignette sits full-bleed on top without obscuring the hero.
       const vignette = renderer.root.findByProps({
         testID: 'home-ambient-readability-vignette',
       });
       expect(vignette.type).toBe(LinearGradient);
+      expect(StyleSheet.flatten(vignette.props.style)).toEqual(
+        absoluteFillExpectation,
+      );
       expect(vignette.props.colors[vignette.props.colors.length - 1]).toBe(
         'rgba(0, 0, 0, 0.94)',
       );

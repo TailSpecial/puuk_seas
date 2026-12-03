@@ -155,7 +155,7 @@ const PaletteLayer = React.memo(function PaletteLayer({
 
   return (
     <View
-      style={[StyleSheet.absoluteFillObject, styles.paletteBase]}
+      style={[StyleSheet.absoluteFill, styles.paletteBase]}
       pointerEvents="none"
     >
       <LinearGradient
@@ -163,7 +163,7 @@ const PaletteLayer = React.memo(function PaletteLayer({
         locations={[0, 0.28, 0.68, 1]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
 
@@ -497,7 +497,7 @@ function HomeAmbientBackground({
 
   return (
     <View
-      style={[StyleSheet.absoluteFillObject, styles.container]}
+      style={[StyleSheet.absoluteFill, styles.container]}
       pointerEvents="none"
       accessibilityElementsHidden={true}
       importantForAccessibility="no-hide-descendants"
@@ -506,7 +506,7 @@ function HomeAmbientBackground({
       {layers.outgoing && (
         <View
           key={layers.outgoing.id}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
           pointerEvents="none"
           testID="home-ambient-outgoing-layer"
         >
@@ -525,7 +525,7 @@ function HomeAmbientBackground({
 
       <Animated.View
         key={layers.current.id}
-        style={[StyleSheet.absoluteFillObject, currentLayerStyle]}
+        style={[StyleSheet.absoluteFill, currentLayerStyle]}
         pointerEvents="none"
         testID="home-ambient-current-layer"
       >
@@ -556,7 +556,7 @@ function HomeAmbientBackground({
         locations={[0, 0.24, 0.5, 0.72, 0.88, 1]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
         testID="home-ambient-readability-vignette"
       />

@@ -1,7 +1,9 @@
+import CoreGraphics
 import ExpoModulesCore
 import Foundation
 import Metal
 import MetalKit
+import QuartzCore
 import UIKit
 
 final class PuukAmbientView: ExpoView, MTKViewDelegate {
@@ -19,6 +21,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
   private var needsStaticRedraw = true
   private var hasEverDrawn = false
   private var commitScheduled = false
+  private var lastCoverageProbeTime: CFTimeInterval = -.infinity
 
   private var effectiveReduceMotion: Bool {
     reduceMotion || UIAccessibility.isReduceMotionEnabled
@@ -44,7 +47,8 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
       view.colorPixelFormat = .bgra8Unorm
       view.depthStencilPixelFormat = .invalid
       view.sampleCount = 1
-      view.framebufferOnly = true
+      // Temporary diagnostics: allow 1-px blit readback from drawable.texture (~1/s).
+      view.framebufferOnly = false
       view.isOpaque = true
       view.autoResizeDrawable = false
       view.isUserInteractionEnabled = false
@@ -119,6 +123,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
     mode = next
     hasRenderedCurrentFrame = false
     needsStaticRedraw = true
+    renderer.requestDiagnosticReadback()
   }
 
   func setPaletteColor(_ key: String, _ hex: String?) {
@@ -156,7 +161,9 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
     defer { scheduleCommit() }
     guard value != active else { return }
     active = value
-    if !active && !playing {
+    if active {
+      lastCoverageProbeTime = -.infinity
+    } else if !playing {
       renderer.snapIdleToRest()
     }
   }
@@ -268,6 +275,7 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
       needsStaticRedraw = true
     }
     reconcileDisplayState()
+    probeVisibilityAndCoverageIfNeeded()
   }
 
   // MARK: - MTKViewDelegate
@@ -305,11 +313,13 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
     )
 
     if renderer.draw(in: view, mode: mode, uniforms: uniforms) {
+      let isFirstDraw = !hasEverDrawn
       hasRenderedCurrentFrame = true
       hasEverDrawn = true
       AmbientDiagnostics.shared.add("frames", 1)
       AmbientDiagnostics.shared.set("lastDraw", Date().timeIntervalSince1970)
       AmbientDiagnostics.shared.set("skip", "")
+      probeVisibilityAndCoverageIfNeeded(force: isFirstDraw)
     } else {
       AmbientDiagnostics.shared.set("skip", "drawFailed")
     }
@@ -475,5 +485,206 @@ final class PuukAmbientView: ExpoView, MTKViewDelegate {
       needsStaticRedraw = false
       mtkView.setNeedsDisplay()
     }
+  }
+
+  // MARK: - Temporary visibility & coverage diagnostics
+
+  private func probeVisibilityAndCoverageIfNeeded(force: Bool = false) {
+    guard active, isAppActive, let win = window else { return }
+    let now = CACurrentMediaTime()
+    if !force && (now - lastCoverageProbeTime) < 1.0 {
+      return
+    }
+    lastCoverageProbeTime = now
+
+    let diagnostics = AmbientDiagnostics.shared
+    if let mtk = mtkView {
+      diagnostics.set("mtkHidden", mtk.isHidden)
+      diagnostics.set("mtkAlpha", Double(mtk.alpha))
+      diagnostics.set("mtkOpaque", mtk.layer.isOpaque)
+      diagnostics.set("mtkWin", mtk.window != nil)
+    }
+
+    let screenCenter = CGPoint(x: win.bounds.midX, y: win.bounds.midY)
+    var hiddenBy = ""
+    var clippedBy = ""
+
+    if let mtk = mtkView,
+       mtk.isHidden || mtk.alpha < 0.99 || mtk.layer.opacity < 0.99 {
+      hiddenBy = PuukAmbientView.formatHidden(mtk)
+    }
+
+    var node: UIView? = self
+    while let current = node {
+      if hiddenBy.isEmpty,
+         current.isHidden || current.alpha < 0.99 || current.layer.opacity < 0.99 {
+        hiddenBy = PuukAmbientView.formatHidden(current)
+      }
+      if clippedBy.isEmpty,
+         current.clipsToBounds || current.layer.masksToBounds {
+        let centerInCurrent = current.convert(screenCenter, from: win)
+        if current.bounds.width < 1 || current.bounds.height < 1 ||
+            !current.bounds.contains(centerInCurrent) {
+          let w = PuukAmbientView.safeInt(current.bounds.width)
+          let h = PuukAmbientView.safeInt(current.bounds.height)
+          clippedBy = "\(PuukAmbientView.shortClassName(current))(\(w)x\(h))"
+        }
+      }
+      if current === win { break }
+      node = current.superview
+    }
+
+    var coveredBy = ""
+    var child: UIView = self
+    while let parent = child.superview {
+      let siblings = parent.subviews
+      if let childIndex = siblings.firstIndex(of: child) {
+        let childZ = child.layer.zPosition
+        for (idx, sibling) in siblings.enumerated() {
+          if sibling === child { continue }
+          let sibZ = sibling.layer.zPosition
+          let isAbove = sibZ > childZ || (sibZ == childZ && idx > childIndex)
+          if !isAbove { continue }
+          if let cover = PuukAmbientView.findCoveringView(
+            in: sibling,
+            screenCenter: screenCenter,
+            window: win,
+            depth: 0
+          ) {
+            coveredBy = cover
+            break
+          }
+        }
+      }
+      if !coveredBy.isEmpty || parent === win { break }
+      child = parent
+    }
+
+    diagnostics.set("hiddenBy", hiddenBy)
+    diagnostics.set("clippedBy", clippedBy)
+    diagnostics.set("coveredBy", coveredBy)
+  }
+
+  private static func shortClassName(_ object: AnyObject) -> String {
+    let full = NSStringFromClass(type(of: object))
+    if let dot = full.lastIndex(of: ".") {
+      return String(full[full.index(after: dot)...])
+    }
+    return full
+  }
+
+  private static func formatHidden(_ view: UIView) -> String {
+    let alphaStr = String(format: "%.2f", Double(view.alpha))
+    let opStr = String(format: "%.2f", Double(view.layer.opacity))
+    return "\(shortClassName(view))(h:\(view.isHidden ? 1 : 0) a:\(alphaStr) o:\(opStr))"
+  }
+
+  private static func safeInt(_ value: CGFloat) -> Int {
+    guard value.isFinite else { return 0 }
+    return Int(value.rounded())
+  }
+
+  private static func formatFrame(_ rect: CGRect) -> String {
+    let x = safeInt(rect.origin.x)
+    let y = safeInt(rect.origin.y)
+    let w = safeInt(rect.size.width)
+    let h = safeInt(rect.size.height)
+    return "\(x),\(y) \(w)x\(h)"
+  }
+
+  private static func opaqueColorHex(of cgColor: CGColor?) -> String? {
+    guard let cgColor, cgColor.alpha >= 0.9 else { return nil }
+    let uiColor = UIColor(cgColor: cgColor)
+    var r: CGFloat = 0
+    var g: CGFloat = 0
+    var b: CGFloat = 0
+    var a: CGFloat = 0
+    if uiColor.getRed(&r, green: &g, blue: &b, alpha: &a) {
+      guard a >= 0.9 else { return nil }
+      let ri = max(0, min(255, safeInt(r * 255)))
+      let gi = max(0, min(255, safeInt(g * 255)))
+      let bi = max(0, min(255, safeInt(b * 255)))
+      return String(format: "#%02X%02X%02X", ri, gi, bi)
+    }
+    var white: CGFloat = 0
+    if uiColor.getWhite(&white, alpha: &a) {
+      guard a >= 0.9 else { return nil }
+      let wi = max(0, min(255, safeInt(white * 255)))
+      return String(format: "#%02X%02X%02X", wi, wi, wi)
+    }
+    return "opaque"
+  }
+
+  private static func hasOpaqueLayerContents(_ layer: CALayer) -> Bool {
+    guard layer.isOpaque, let contents = layer.contents else { return false }
+    let cfObj = contents as AnyObject
+    if CFGetTypeID(cfObj) == CGImage.typeID {
+      let image = cfObj as! CGImage
+      switch image.alphaInfo {
+      case .none, .noneSkipFirst, .noneSkipLast:
+        return true
+      default:
+        return false
+      }
+    }
+    return true
+  }
+
+  private static func findCoveringView(
+    in view: UIView,
+    screenCenter: CGPoint,
+    window: UIWindow,
+    depth: Int
+  ) -> String? {
+    guard depth < 24 else { return nil }
+    guard !view.isHidden, view.alpha >= 0.9, view.layer.opacity >= 0.9 else {
+      return nil
+    }
+
+    let pointInView = view.convert(screenCenter, from: window)
+    let coversCenter = view.bounds.contains(pointInView)
+
+    if !coversCenter && (view.clipsToBounds || view.layer.masksToBounds) {
+      return nil
+    }
+
+    if coversCenter {
+      let resolvedBg = view.backgroundColor?.resolvedColor(with: view.traitCollection).cgColor
+      if let colorHex = opaqueColorHex(of: resolvedBg) ?? opaqueColorHex(of: view.layer.backgroundColor) {
+        let winFrame = view.convert(view.bounds, to: window)
+        return "\(shortClassName(view)) \(formatFrame(winFrame)) \(colorHex)"
+      }
+      if hasOpaqueLayerContents(view.layer) {
+        let winFrame = view.convert(view.bounds, to: window)
+        return "\(shortClassName(view)) \(formatFrame(winFrame)) opaqueLayer"
+      }
+      if let sublayers = view.layer.sublayers {
+        for sublayer in sublayers where sublayer.delegate == nil {
+          guard !sublayer.isHidden, sublayer.opacity >= 0.9 else { continue }
+          let ptInSub = sublayer.convert(pointInView, from: view.layer)
+          guard sublayer.bounds.contains(ptInSub) else { continue }
+          if let colorHex = opaqueColorHex(of: sublayer.backgroundColor) {
+            let winFrame = view.convert(view.bounds, to: window)
+            return "\(shortClassName(view))/\(shortClassName(sublayer)) \(formatFrame(winFrame)) \(colorHex)"
+          }
+          if hasOpaqueLayerContents(sublayer) {
+            let winFrame = view.convert(view.bounds, to: window)
+            return "\(shortClassName(view))/\(shortClassName(sublayer)) \(formatFrame(winFrame)) opaqueLayer"
+          }
+        }
+      }
+    }
+
+    for subview in view.subviews {
+      if let found = findCoveringView(
+        in: subview,
+        screenCenter: screenCenter,
+        window: window,
+        depth: depth + 1
+      ) {
+        return found
+      }
+    }
+    return nil
   }
 }

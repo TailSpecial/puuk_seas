@@ -312,6 +312,9 @@ final class AmbientRenderer {
   private static let playSettleEpsilon: Float = 0.025
   private static let energySettleEpsilon: Float = 0.025
   private static let pulseSettleEpsilon: Float = 0.015
+  private static let readbackStrideFrames = 60
+  private static let readbackRowBytes = 16
+  private static let readbackBufferBytes = 32
 
   private(set) var currentPalette: AmbientPalette = .defaultDark
   private(set) var targetPalette: AmbientPalette = .defaultDark
@@ -331,6 +334,13 @@ final class AmbientRenderer {
   private var beatAge: Float = 9.0
   private var motion: Float = 3.0
   private var play: Float = 0.0
+
+  // Temporary diagnostics: 2-pixel (center + 25% height) shared readback buffer,
+  // blitted at most once every 60 drawn frames (~1/s at 60 fps).
+  private var readbackBuffer: MTLBuffer?
+  private var readbackCountdown = 0
+  private let readbackStateLock = NSLock()
+  private var readbackInFlight = false
 
   init() {
     var seq: UInt64 = 0
@@ -386,6 +396,10 @@ final class AmbientRenderer {
 
   func pauseClock() {
     lastFrameTime = nil
+  }
+
+  func requestDiagnosticReadback() {
+    readbackCountdown = 0
   }
 
   func stepAndBuildUniforms(
@@ -533,8 +547,111 @@ final class AmbientRenderer {
     encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     encoder.endEncoding()
 
+    if !view.framebufferOnly {
+      schedulePixelReadbackIfNeeded(
+        from: drawable.texture,
+        into: commandBuffer,
+        device: commandQueue.device
+      )
+    }
+
     commandBuffer.present(drawable)
     commandBuffer.commit()
     return true
+  }
+
+  private func schedulePixelReadbackIfNeeded(
+    from texture: MTLTexture,
+    into commandBuffer: MTLCommandBuffer,
+    device: MTLDevice
+  ) {
+    if readbackCountdown > 0 {
+      readbackCountdown -= 1
+      return
+    }
+    guard texture.width >= 1, texture.height >= 1 else {
+      return
+    }
+
+    readbackStateLock.lock()
+    if readbackInFlight {
+      readbackStateLock.unlock()
+      return
+    }
+    readbackInFlight = true
+    readbackStateLock.unlock()
+
+    if readbackBuffer == nil {
+      readbackBuffer = device.makeBuffer(
+        length: AmbientRenderer.readbackBufferBytes,
+        options: .storageModeShared
+      )
+    }
+    guard let buffer = readbackBuffer,
+          let blit = commandBuffer.makeBlitCommandEncoder()
+    else {
+      readbackStateLock.lock()
+      readbackInFlight = false
+      readbackStateLock.unlock()
+      return
+    }
+
+    let centerX = texture.width / 2
+    let centerY = texture.height / 2
+    let topY = min(texture.height - 1, max(0, texture.height / 4))
+    let pixelSize = MTLSize(width: 1, height: 1, depth: 1)
+
+    blit.copy(
+      from: texture,
+      sourceSlice: 0,
+      sourceLevel: 0,
+      sourceOrigin: MTLOrigin(x: centerX, y: centerY, z: 0),
+      sourceSize: pixelSize,
+      to: buffer,
+      destinationOffset: 0,
+      destinationBytesPerRow: AmbientRenderer.readbackRowBytes,
+      destinationBytesPerImage: AmbientRenderer.readbackRowBytes
+    )
+    blit.copy(
+      from: texture,
+      sourceSlice: 0,
+      sourceLevel: 0,
+      sourceOrigin: MTLOrigin(x: centerX, y: topY, z: 0),
+      sourceSize: pixelSize,
+      to: buffer,
+      destinationOffset: AmbientRenderer.readbackRowBytes,
+      destinationBytesPerRow: AmbientRenderer.readbackRowBytes,
+      destinationBytesPerImage: AmbientRenderer.readbackRowBytes
+    )
+    blit.endEncoding()
+
+    readbackCountdown = AmbientRenderer.readbackStrideFrames - 1
+
+    let stateLock = readbackStateLock
+    let texSize = "\(texture.width)x\(texture.height)"
+    commandBuffer.addCompletedHandler { [weak self] completedBuffer in
+      defer {
+        stateLock.lock()
+        self?.readbackInFlight = false
+        stateLock.unlock()
+      }
+      guard completedBuffer.status == .completed else {
+        return
+      }
+      let raw = buffer.contents()
+      let centerHex = AmbientRenderer.formatBGRAHex(raw, offset: 0)
+      let topHex = AmbientRenderer.formatBGRAHex(raw, offset: AmbientRenderer.readbackRowBytes)
+      let diagnostics = AmbientDiagnostics.shared
+      diagnostics.set("px", centerHex)
+      diagnostics.set("pxTop", topHex)
+      diagnostics.set("tex", texSize)
+    }
+  }
+
+  private static func formatBGRAHex(_ raw: UnsafeMutableRawPointer, offset: Int) -> String {
+    let b = Int(raw.load(fromByteOffset: offset, as: UInt8.self))
+    let g = Int(raw.load(fromByteOffset: offset + 1, as: UInt8.self))
+    let r = Int(raw.load(fromByteOffset: offset + 2, as: UInt8.self))
+    return String(format: "#%02X%02X%02X", r, g, b)
   }
 }
