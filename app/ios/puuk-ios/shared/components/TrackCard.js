@@ -137,13 +137,26 @@ export default React.memo(function TrackCard({
   );
   if (!swipe || disabled || !menus?.onPlayNext || !menus?.onAddToPlaylist || !favorite) return row;
   const TrackCardSwipe = require('./TrackCardSwipe').default;
+  const next = {
+    icon: 'play-skip-forward', color: '#5a5a5a',
+    label: translate('playNext'), caption: translate('queueNextShort'),
+    onPress: () => menus.onPlayNext(track),
+  };
+  const heart = {
+    icon: isLiked ? 'heart' : 'heart-outline', color: '#b16909',
+    label: translate(isLiked ? 'removeFromFavorites' : 'addToFavorites'), caption: translate('favorites'),
+    onPress: () => favorite(track, isLiked),
+  };
+  const playlist = {
+    icon: 'list', color: '#ad1026',
+    label: translate('addToPlaylist'), caption: translate('playlist'),
+    onPress: () => menus.onAddToPlaylist(track),
+  };
   return (
     <TrackCardSwipe
       ref={swipeRef}
-      liked={isLiked}
-      onLike={() => favorite(track, isLiked)}
-      onPlaylist={() => menus.onAddToPlaylist(track)}
-      onNext={() => menus.onPlayNext(track)}
+      leading={[{ ...heart, color: '#5a5a5a' }, { ...playlist, color: '#196328' }]}
+      trailing={[next, playlist, heart]}
     >
       {row}
     </TrackCardSwipe>

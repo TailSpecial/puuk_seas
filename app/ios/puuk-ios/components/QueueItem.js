@@ -1,6 +1,6 @@
 import { musicLabel } from '../shared/localization/musicLabel';
 import { useTranslation } from '../shared/localization/useLanguage';
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -16,8 +16,8 @@ import Animated, {
   ReduceMotion,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import TrackCard from '../shared/components/TrackCard';
+import TrackCardSwipe from '../shared/components/TrackCardSwipe';
 import { describeWaveTrace } from '../shared/domain/waveTrace';
 import {
   getSelectableArtists,
@@ -43,6 +43,7 @@ export default function QueueItem({
   onAlbumPress,
 }) {
   const translate = useTranslation();
+  const swipe = useRef(null);
   const translation = useSharedValue(0);
   const lift = useSharedValue(0);
   const drag = useMemo(
@@ -133,18 +134,15 @@ export default function QueueItem({
         animatedStyle,
       ]}
     >
-      <ReanimatedSwipeable
+      <TrackCardSwipe
+        ref={swipe}
         enabled={!dragging}
-        overshootRight={false}
-        rightThreshold={55}
-        renderRightActions={() => (
-          <TouchableOpacity style={styles.remove} onPress={onRemove} accessibilityRole="button"
-            accessibilityLabel={translate('removeFromQueue')}>
-            <Ionicons name="trash-outline" size={22} color="white" />
-          </TouchableOpacity>
-        )}
+        trailing={[{
+          icon: 'trash', color: '#b10620', label: translate('removeFromQueue'),
+          caption: translate('remove'), onPress: onRemove,
+        }]}
       >
-        <TrackCard track={item} upcoming swipe={false} onPress={() => onPress()}
+        <TrackCard track={item} upcoming swipe={false} onPress={() => { if (!swipe.current?.close()) onPress(); }}
           meta={item.queueOrigin === 'manual' ? translate('addedByYou').replace(/^[ ·•]+/, '') : undefined}
           onPressEllipsis={openMenu} menuControl={(
           <GestureDetector gesture={drag}>
@@ -165,7 +163,7 @@ export default function QueueItem({
             </Animated.View>
           </GestureDetector>
           )} />
-      </ReanimatedSwipeable>
+      </TrackCardSwipe>
     </Animated.View>
   );
 }
@@ -178,5 +176,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'flex-end',
   },
-  remove: { width: 72, borderRadius: 12, backgroundColor: '#713136', alignItems: 'center', justifyContent: 'center' },
 });

@@ -1,95 +1,182 @@
-import React, { forwardRef, useImperativeHandle, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation, runOnJS, useAnimatedReaction, useAnimatedStyle,
+  useDerivedValue, useSharedValue, withSpring,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { useTranslation } from '../localization/useLanguage';
+import {
+  actionGeometry, releaseLevel, restingDistance, SWIPE_DIAMETER, SWIPE_INSET,
+  SWIPE_PITCH, visibleTravel,
+} from './trackSwipeMotion';
 
-const WIDTH = 62;
-export default forwardRef(function TrackCardSwipe({ liked, onLike, onPlaylist, onNext, children }, ref) {
-  const translate = useTranslation();
-  const offset = useSharedValue(0);
+// Both springs use Reanimated's default system Reduce Motion setting.
+const ROW_SPRING = { mass: 1, stiffness: 330, damping: 34, overshootClamping: true };
+const BUTTON_SPRING = { mass: 1, stiffness: 300, damping: 24 };
+const NO_ACTIONS = [];
+
+function SwipeButton({ action, index, side, geometry, offset, enabled, onClose }) {
+  const progress = useSharedValue(0);
+  const primary = index === 0;
+  const anchor = SWIPE_INSET + index * SWIPE_PITCH;
+  const edge = side > 0 ? 'left' : 'right';
+  useAnimatedReaction(
+    () => offset.value * side > anchor + SWIPE_DIAMETER * 0.55,
+    (visible, previous) => {
+      if (visible !== previous) progress.value = withSpring(visible ? 1 : 0, BUTTON_SPRING);
+    },
+  );
+  const position = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, progress.value)) * (primary ? 1 : geometry.value.secondaryOpacity),
+    transform: [
+      { translateX: primary ? 0 : side * geometry.value.extra },
+      { scale: Math.max(0, progress.value) },
+    ],
+  }));
+  const capsule = useAnimatedStyle(() => ({
+    width: SWIPE_DIAMETER + (primary ? geometry.value.extension : 0),
+  }));
+  const glyph = useAnimatedStyle(() => ({
+    transform: [{ translateX: primary ? side * geometry.value.iconShift : 0 }],
+  }));
+  const caption = useAnimatedStyle(() => ({
+    opacity: primary ? geometry.value.primaryCaption : 1,
+    transform: [{ translateX: primary ? side * geometry.value.iconShift : 0 }],
+  }));
+
+  return (
+    <Animated.View
+      style={[styles.buttonSlot, { [edge]: anchor, zIndex: primary ? 1 : 0 }, position]}
+      pointerEvents={enabled ? 'auto' : 'none'}
+      accessibilityElementsHidden={!enabled}
+      importantForAccessibility={enabled ? 'auto' : 'no-hide-descendants'}
+    >
+      <Pressable
+        accessibilityRole="button" accessibilityLabel={action.label} disabled={!enabled}
+        style={({ pressed }) => [styles.button, pressed && styles.pressed]} hitSlop={{ left: 4, right: 4 }}
+        onPress={() => {
+          // During the return spring the capsule can still cover this button.
+          if (!enabled || (!primary && geometry.value.secondaryOpacity < 0.85)) return;
+          if (onClose()) action.onPress();
+        }}
+      >
+        <Animated.View style={[styles.circle, { [edge]: 0, backgroundColor: action.color }, capsule]} />
+        <Animated.View style={[styles.glyph, glyph]}>
+          <Ionicons name={action.icon} size={22} color="#fff" />
+        </Animated.View>
+        <Animated.View style={[styles.caption, caption]}>
+          <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{action.caption}</Text>
+        </Animated.View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+function ActionTray({ actions, side, offset, width, level, close }) {
+  const count = actions.length;
+  const visibleWidth = useAnimatedStyle(() => ({ width: Math.max(0, side * offset.value) }));
+  const geometry = useDerivedValue(() => actionGeometry(Math.max(0, side * offset.value), count, width.value));
+  return (
+    <Animated.View pointerEvents="box-none" style={[styles.tray, side > 0 ? styles.left : styles.right, visibleWidth]}>
+      {actions.map((action, index) => (
+        <SwipeButton key={index} action={action} index={index} side={side}
+          geometry={geometry} offset={offset} enabled={side * level > index} onClose={close} />
+      ))}
+    </Animated.View>
+  );
+}
+
+export default forwardRef(function TrackCardSwipe({
+  leading = NO_ACTIONS, trailing = NO_ACTIONS, enabled = true, children,
+}, ref) {
+  const drag = useSharedValue(0);
   const start = useSharedValue(0);
+  const width = useSharedValue(0);
+  const settled = useSharedValue(0);
+  const [mounted, setMounted] = useState(false);
   const [level, setLevel] = useState(0);
-  const close = () => {
-    offset.value = withTiming(0);
-    setLevel(0);
-    return level !== 0;
-  };
-  useImperativeHandle(ref, () => ({ close }));
-  const gesture = Gesture.Pan()
-    .activeOffsetX([-14, 14])
+  const openLevel = useRef(0);
+  const publishLevel = useCallback((next) => {
+    openLevel.current = next;
+    setLevel(next);
+  }, []);
+  const leadingCount = leading.length;
+  const trailingCount = trailing.length;
+  const offset = useDerivedValue(() => visibleTravel(drag.value, width.value, leadingCount, trailingCount));
+
+  const close = useCallback(() => {
+    if (!openLevel.current) return false;
+    publishLevel(0);
+    settled.value = 0;
+    drag.value = withSpring(0, ROW_SPRING, (finished) => {
+      if (finished) runOnJS(setMounted)(false);
+    });
+    return true;
+  }, [drag, settled, publishLevel]);
+  useImperativeHandle(ref, () => ({ close }), [close]);
+
+  const gesture = useMemo(() => Gesture.Pan()
+    .enabled(enabled)
+    .activeOffsetX([-10, 10])
     .failOffsetY([-10, 10])
-    .onStart(() => {
-      start.value = offset.value;
+    .onStart(({ translationX }) => {
+      cancelAnimation(drag);
+      start.value = drag.value - translationX;
+      runOnJS(setMounted)(true);
+      runOnJS(publishLevel)(0);
     })
     .onUpdate(({ translationX }) => {
-      offset.value = Math.max(0, Math.min(3 * WIDTH, start.value - translationX));
+      drag.value = start.value + translationX;
     })
-    .onFinalize((_, success) => {
-      const next = success
-        ? offset.value < WIDTH * 0.45
-          ? 0
-          : offset.value < WIDTH * 1.65
-            ? 1
-            : 3
-        : level;
-      offset.value = withTiming(next * WIDTH);
-      runOnJS(setLevel)(next);
-    });
-  const move = useAnimatedStyle(() => ({ transform: [{ translateX: -offset.value }] }));
-  const reveal = useAnimatedStyle(() => ({ width: offset.value }));
-  const actions = [
-    [
-      liked ? 'heart' : 'heart-outline',
-      liked ? 'removeFromFavorites' : 'addToFavorites',
-      'favorites',
-      onLike,
-    ],
-    ['list-outline', 'addToPlaylist', 'playlist', onPlaylist],
-    ['play-skip-forward-outline', 'playNext', 'queueNextShort', onNext],
-  ];
+    .onEnd(({ velocityX }, success) => {
+      const position = visibleTravel(drag.value, width.value, leadingCount, trailingCount);
+      const next = success ? releaseLevel(position, velocityX, leadingCount, trailingCount) : settled.value;
+      settled.value = next;
+      runOnJS(publishLevel)(next);
+      drag.value = withSpring(Math.sign(next) * restingDistance(Math.abs(next)), {
+        ...ROW_SPRING, velocity: success ? Math.max(-1200, Math.min(1200, velocityX)) : 0,
+      }, (finished) => {
+        if (finished && next === 0) runOnJS(setMounted)(false);
+      });
+    }), [enabled, leadingCount, trailingCount, drag, width, settled, start, publishLevel]);
+
+  const move = useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.value }],
+    borderRadius: 22 * Math.min(1, Math.abs(offset.value) / SWIPE_DIAMETER),
+  }));
+  const surface = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.abs(offset.value) / SWIPE_DIAMETER) }));
+
   return (
-    <View style={styles.clip}>
-      <Animated.View style={[styles.tray, reveal]}>
-        {actions.map(([icon, label, caption, action], index) => (
-          <TouchableOpacity
-            key={index}
-            accessible={index >= 3 - level}
-            disabled={index < 3 - level}
-            accessibilityRole="button"
-            accessibilityLabel={translate(label)}
-            style={[styles.action, index === 2 && styles.primary]}
-            onPress={() => {
-              close();
-              action();
-            }}
-          >
-            <Ionicons name={icon} size={21} color={index === 2 ? '#ffdbbe' : '#fff'} />
-            <Text style={styles.caption} numberOfLines={1} adjustsFontSizeToFit>
-              {translate(caption)}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </Animated.View>
-      <GestureDetector gesture={gesture}>
-        <Animated.View style={move}>{children}</Animated.View>
-      </GestureDetector>
-    </View>
+    <GestureDetector gesture={gesture}>
+      <View style={styles.clip} onLayout={(event) => { width.value = event.nativeEvent.layout.width; }}>
+        {mounted && leadingCount > 0 && (
+          <ActionTray actions={leading} side={1} offset={offset} width={width} level={level} close={close} />
+        )}
+        {mounted && trailingCount > 0 && (
+          <ActionTray actions={trailing} side={-1} offset={offset} width={width} level={level} close={close} />
+        )}
+        <Animated.View style={[styles.foreground, move]}>
+          <Animated.View pointerEvents="none" style={[styles.surface, surface]} />
+          {children}
+        </Animated.View>
+      </View>
+    </GestureDetector>
   );
 });
+
 const styles = StyleSheet.create({
-  clip: { overflow: 'hidden', borderRadius: 12 },
-  tray: {
-    position: 'absolute',
-    top: 0,
-    bottom: 2,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
-  },
-  action: { width: WIDTH, alignItems: 'center', justifyContent: 'center', backgroundColor: '#323235' },
-  caption: { fontSize: 11, marginTop: 3, color: '#fff' },
-  primary: { backgroundColor: '#43352d' },
+  clip: { overflow: 'hidden' },
+  tray: { position: 'absolute', top: 0, bottom: 0, overflow: 'hidden' },
+  left: { left: 0 },
+  right: { right: 0 },
+  foreground: { zIndex: 2, overflow: 'hidden', borderCurve: 'continuous' },
+  surface: { ...StyleSheet.absoluteFillObject, bottom: 2, backgroundColor: '#121212', borderRadius: 22, borderCurve: 'continuous' },
+  buttonSlot: { position: 'absolute', top: 0, bottom: 2, width: SWIPE_DIAMETER, justifyContent: 'center' },
+  button: { height: 66, justifyContent: 'flex-start', paddingTop: 3 },
+  pressed: { opacity: 0.7 },
+  circle: { position: 'absolute', top: 3, height: SWIPE_DIAMETER, borderRadius: SWIPE_DIAMETER / 2 },
+  glyph: { width: SWIPE_DIAMETER, height: SWIPE_DIAMETER, alignItems: 'center', justifyContent: 'center' },
+  caption: { width: SWIPE_PITCH, marginLeft: (SWIPE_DIAMETER - SWIPE_PITCH) / 2, marginTop: 3 },
+  label: { color: '#aaaab0', fontSize: 11, lineHeight: 14, textAlign: 'center', fontWeight: '500' },
 });
