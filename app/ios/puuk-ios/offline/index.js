@@ -72,6 +72,7 @@ export function displayTrack(track) {
     loudness_status,
     normalization_gain_db,
     explicit,
+    playlist_entry_id,
   } = track;
   return {
     id,
@@ -89,6 +90,7 @@ export function displayTrack(track) {
     loudness_status,
     normalization_gain_db,
     explicit,
+    ...(Number.isSafeInteger(playlist_entry_id) ? { playlist_entry_id } : {}),
   };
 }
 

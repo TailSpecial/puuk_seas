@@ -2,10 +2,10 @@ import React from 'react';
 import { ActionSheetIOS, Alert, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MenuView } from '@react-native-menu/menu';
-import { hasNativePreviewMenu } from '../../shared/components/EntityPreviewMenu';
-import { useTranslation } from '../../shared/localization/useLanguage';
+import { hasNativePreviewMenu } from './EntityPreviewMenu';
+import { useTranslation } from '../localization/useLanguage';
 
-export default function PlaylistOptions({ title, actions, onSelect }) {
+export default function CollectionOptions({ title, actions, onSelect }) {
   const translate = useTranslation();
   if (!actions.length) return null;
   const label = translate('actionsFor', { title });

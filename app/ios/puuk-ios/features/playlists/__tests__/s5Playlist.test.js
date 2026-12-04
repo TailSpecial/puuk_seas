@@ -6,8 +6,8 @@ import { authFetch } from '../../../shared/api/api';
 import { readPlayableIds } from '../../../offline';
 import { isCollectionSaved, removeOfflineCollection, saveOfflineCollection } from '../../../offline/collections';
 import { TrackCardContext } from '../../../shared/components/TrackCard';
-import PlaylistDownloadIcon from '../PlaylistDownloadIcon';
-import PlaylistOptions from '../PlaylistOptions';
+import CollectionDownloadIcon from '../../../shared/components/CollectionDownloadIcon';
+import CollectionOptions from '../../../shared/components/CollectionOptions';
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
@@ -97,7 +97,7 @@ test('favorites download the entire list and only highlight when all tracks are 
       expect(button(`Download ${title}`)).toBeUndefined();
     }
     expect(button('Remove from Favorites')).toBeUndefined();
-    const icon = () => renderer.root.findByType(PlaylistDownloadIcon);
+    const icon = () => renderer.root.findByType(CollectionDownloadIcon);
     expect(icon().props.complete).toBe(false);
     expect(button('Download playlist').props.disabled).toBe(false);
     await act(async () => button('Download playlist').props.onPress());
@@ -152,7 +152,7 @@ test('ordinary playlists expose download removal in the header menu after saving
   try {
     const button = (label) => renderer.root.findAllByType(TouchableOpacity)
       .find(({ props }) => props.accessibilityLabel === label);
-    const options = () => renderer.root.findByType(PlaylistOptions).props;
+    const options = () => renderer.root.findByType(CollectionOptions).props;
     await act(async () => button('Download playlist').props.onPress());
     const key = { kind: 'playlist', collectionId: 'saved' };
     expect(saveOfflineCollection).toHaveBeenLastCalledWith(
@@ -162,8 +162,8 @@ test('ordinary playlists expose download removal in the header menu after saving
       },
       { includeExcluded: true },
     );
-    expect(options().actions.map(({ id }) => id)).toEqual(['rename', 'delete', 'remove_download']);
-    expect(renderer.root.findByType(PlaylistDownloadIcon).props.complete).toBe(false);
+    expect(options().actions.map(({ id }) => id)).toEqual(['edit', 'delete', 'remove_download']);
+    expect(renderer.root.findByType(CollectionDownloadIcon).props.complete).toBe(false);
     readPlayableIds.mockResolvedValueOnce(new Set(['1', '2']));
     await act(async () => {
       mockListeners.forEach((listener) => listener({ type: 'published', session: mockSession, trackId: '2' }));

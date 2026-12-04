@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Path } from 'react-native-svg';
 
-export default function PlaylistDownloadIcon({ complete, color }) {
+export default function CollectionDownloadIcon({ complete, color }) {
   return (
     <Svg
       width={23}

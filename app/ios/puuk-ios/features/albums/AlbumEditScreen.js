@@ -1,6 +1,6 @@
 import { localizedErrorMessage } from '../../shared/localization/errorMessage';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,10 @@ import CoverImage from '../../shared/media/CoverImage';
 import { authFetch, parseApiErrorMessage } from '../../shared/api/api';
 import { normalizeAlbum } from '../../shared/domain/artistCredits';
 import ArtistCreditsEditor from '../../shared/components/ArtistCreditsEditor';
+import TrackOrderEditor, { TrackOrderButton } from '../../shared/components/TrackOrderEditor';
+import { getTrackId } from '../../shared/domain/trackAdapter';
+import { getOfflineSession } from '../../offline';
+import { refreshSavedCollection } from '../../offline/collections';
 
 export default function AlbumEditScreen({ route, navigation }) {
   const language = useLanguage();
@@ -38,22 +42,58 @@ export default function AlbumEditScreen({ route, navigation }) {
   const [coverBase64, setCoverBase64] = useState(null);
 
   const [trackCount, setTrackCount] = useState(initialAlbum?.track_count || 0);
+  const [tracks, setTracks] = useState([]);
+  const [canReorder, setCanReorder] = useState(false);
+  const [editingOrder, setEditingOrder] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => {
-    authFetch(`/api/albums/${albumId}`)
+  const loadAlbum = useCallback((signal) => {
+    return authFetch(`/api/albums/${albumId}`, { signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!data || !data.album) return;
+        if (signal?.aborted || !data?.album) return;
         const a = data.album;
         if (!edited.current.title) setTitle(a.title || '');
         if (!edited.current.credits) setCredits(normalizeAlbum(a));
         if (!edited.current.year) setYear(a.year ? String(a.year) : '');
         if (!edited.current.cover) setCoverPreview(a.coverArt || null);
         setTrackCount(a.track_count || (data.tracks ? data.tracks.length : 0));
+        setTracks(Array.isArray(data.tracks) ? data.tracks.filter((track) => getTrackId(track) !== null) : []);
+        setCanReorder(Boolean(a.can_reorder));
       })
       .catch(() => {});
   }, [albumId]);
+  useEffect(() => {
+    const request = new AbortController();
+    void loadAlbum(request.signal);
+    return () => request.abort();
+  }, [loadAlbum]);
+
+  const saveAlbumOrder = async (draft, original, signal) => {
+    const ids = (items) => items.map((track) => String(getTrackId(track)));
+    const response = await authFetch(`/api/albums/${encodeURIComponent(String(albumId))}/track-order`, {
+      method: 'PUT',
+      signal,
+      body: { track_ids: ids(draft), expected_track_ids: ids(original) },
+    });
+    if (response.status === 409) return null;
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const result = await response.json();
+    if (!result.album || !Array.isArray(result.tracks)) throw new Error('Invalid album response');
+    return result;
+  };
+  const applySavedOrder = ({ album, tracks: orderedTracks }) => {
+    setTracks(orderedTracks);
+    setEditingOrder(false);
+    DeviceEventEmitter.emit('PUUK_ALBUM_UPDATED', { previousAlbumId: albumId, album, tracks: orderedTracks });
+    const session = getOfflineSession();
+    if (session) {
+      void refreshSavedCollection(session, { kind: 'album', collectionId: albumId }, {
+        title: album.title,
+        tracks: orderedTracks,
+      }).catch(() => {});
+    }
+  };
 
   const handlePickCover = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -132,6 +172,21 @@ export default function AlbumEditScreen({ route, navigation }) {
     }
   };
 
+  if (editingOrder) {
+    return (
+      <TrackOrderEditor
+        tracks={tracks}
+        saveOrder={saveAlbumOrder}
+        onCancel={() => setEditingOrder(false)}
+        onSaved={applySavedOrder}
+        onConflict={() => {
+          setEditingOrder(false);
+          void loadAlbum();
+        }}
+      />
+    );
+  }
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -172,7 +227,7 @@ export default function AlbumEditScreen({ route, navigation }) {
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('editArtists')} style={styles.input} onPress={() => { edited.current.credits = true; setCreditsOpen(true); }}>
             <Text style={{ color: '#fff' }}>{translate('editCreditsFrom', { artists: credits?.artists?.map((a) => a.name).join(', ') || translate('addArtists') })}</Text>
           </TouchableOpacity>
-          <ArtistCreditsEditor visible={creditsOpen} onClose={() => setCreditsOpen(false)} entity={credits} entityId={albumId} scope="album" onSaved={(dto) => { edited.current.credits = true; setCredits(normalizeAlbum(dto)); Alert.alert(translate('saved'), translate('creditsAlreadySaved')); }} />
+          <ArtistCreditsEditor visible={creditsOpen} onClose={() => setCreditsOpen(false)} entity={{ ...credits, title }} entityId={albumId} scope="album" onSaved={(dto) => { edited.current.credits = true; setCredits(normalizeAlbum(dto)); Alert.alert(translate('saved'), translate('creditsAlreadySaved')); }} />
         </View>
 
         <View style={styles.fieldGroup}>
@@ -186,6 +241,10 @@ export default function AlbumEditScreen({ route, navigation }) {
             keyboardType="numbers-and-punctuation"
           />
         </View>
+
+        {canReorder && tracks.length > 1 && !isSaving && (
+          <TrackOrderButton onPress={() => setEditingOrder(true)} />
+        )}
 
         <View style={styles.coverSection}>
           <TouchableOpacity style={styles.coverWrapper} activeOpacity={0.85} onPress={handlePickCover}>

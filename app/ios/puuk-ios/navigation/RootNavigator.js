@@ -5,6 +5,7 @@ import MainTabsScreen from './MainTabs';
 import AlbumScreen from '../features/albums/AlbumScreen';
 import AlbumEditScreen from '../features/albums/AlbumEditScreen';
 import PlaylistScreen from '../features/playlists/PlaylistScreen';
+import PlaylistEditScreen from '../features/playlists/PlaylistEditScreen';
 import DownloadedScreen from '../features/downloads/DownloadedScreen';
 import TrackEditScreen from '../features/library/TrackEditScreen';
 import ListeningHistoryScreen from '../features/library/ListeningHistoryScreen';
@@ -120,6 +121,9 @@ const RootNavigator = React.memo(function RootNavigator({
         )}
       </Stack.Screen>
       <Stack.Screen name="AlbumEdit" component={AlbumEditScreen} />
+      <Stack.Screen name="PlaylistEdit">
+        {(props) => <PlaylistEditScreen {...props} currentUser={currentUser} />}
+      </Stack.Screen>
       <Stack.Screen name="Playlist">
         {(props) => (
           <PlaylistScreen
@@ -152,7 +156,11 @@ const RootNavigator = React.memo(function RootNavigator({
           />
         )}
       </Stack.Screen>
-      <Stack.Screen name="TrackEdit" component={TrackEditScreen} />
+      <Stack.Screen
+        name="TrackEdit"
+        component={TrackEditScreen}
+        options={{ presentation: 'fullScreenModal' }}
+      />
       <Stack.Screen name="SearchTracks" options={{
         headerShown: true,
         title: translate('searchAllTracks'),

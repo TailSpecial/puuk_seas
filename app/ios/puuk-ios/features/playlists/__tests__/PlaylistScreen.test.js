@@ -1,14 +1,18 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { FlatList, Alert, TouchableOpacity } from 'react-native';
+import { FlatList, Alert, TextInput, TouchableOpacity } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { MenuView } from '@react-native-menu/menu';
 import PlaylistScreen from '../PlaylistScreen';
+import PlaylistEditScreen from '../PlaylistEditScreen';
+import CollectionOptions from '../../../shared/components/CollectionOptions';
 import { authFetch } from '../../../shared/api/api';
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
   authFetch: jest.fn(),
+  getAuthSessionGeneration: () => 1,
 }));
 
 jest.mock('../../../shared/storage/settings', () => ({
@@ -17,6 +21,23 @@ jest.mock('../../../shared/storage/settings', () => ({
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('react-native-reanimated', () => {
+  const { View } = require('react-native');
+  const React = require('react');
+  return {
+    __esModule: true,
+    default: { View, createAnimatedComponent: (component) => component },
+    ReduceMotion: { System: 'system' },
+    useSharedValue: (value) => React.useRef({ value }).current,
+    useAnimatedStyle: (style) => style(),
+    withSpring: (value) => value,
+    runOnJS: (callback) => callback,
+  };
+});
+jest.mock('react-native-gesture-handler', () => ({
+  ...jest.requireActual('react-native-gesture-handler'),
+  GestureDetector: ({ children }) => children,
+}));
 jest.mock('@react-native-menu/menu', () => ({ MenuView: 'MenuView' }));
 jest.mock('../../../utils/shareLinks', () => ({ SHARE_LINKS_ENABLED: false }));
 jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
@@ -24,6 +45,7 @@ jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
 describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () => {
   const mockNavigation = {
     goBack: jest.fn(),
+    navigate: jest.fn(),
   };
 
   beforeEach(() => {
@@ -41,7 +63,7 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
     const onPlayTrackList = jest.fn();
     const tracks = [{ id: 'third', title: 'Z', cover_color: '#d39226' }, { id: 'first', title: 'A' }, { id: 'second', title: 'M' }];
     authFetch.mockResolvedValue({
-      ok: true, json: async () => ({ tracks, playlist: { name: 'Night drive', user_id: 7 } }),
+      ok: true, json: async () => ({ tracks, playlist: { name: 'Night drive', user_id: 7, can_save: true, is_saved: false } }),
     });
     let renderer;
     await act(async () => {
@@ -57,13 +79,14 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
     const button = (label) => renderer.root.findAllByType(TouchableOpacity).find(
       (node) => node.props.accessibilityLabel === label,
     );
-    const gradient = renderer.root.findAllByProps({ testID: 'playlist-cover-gradient' })[0];
+    const gradient = renderer.root.findAllByProps({ testID: 'playlist-cover-gradient' })
+      .find(({ props }) => props.colors);
     expect(gradient.props.colors[0]).not.toBe('#202024');
     expect(gradient.props.colors.at(-1)).toBe('#000');
     const artwork = renderer.root.findAllByType('CoverImage').find(({ props }) => props.style.width === 180);
     expect(artwork.props.source).toBe('https://puuk.app/api/cover/third');
     expect(renderer.root.findAllByType(MenuView).some(({ props }) => (
-      props.actions.map(({ id }) => id).join() === 'rename,delete'
+      props.actions.map(({ id }) => id).join() === 'edit,delete'
     ))).toBe(true);
 
     await act(async () => { button('Play A').props.onPress(); });
@@ -74,7 +97,83 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
     expect(onPlayTrackList).toHaveBeenLastCalledWith(collection, 0);
     button('Shuffle').props.onPress();
     expect(onPlayTrackList).toHaveBeenLastCalledWith(collection, 0, { shuffle: true });
+    await act(async () => button('Add to library').props.onPress());
+    expect(authFetch).toHaveBeenCalledWith('/api/playlists/pl-1/library', expect.objectContaining({ method: 'PUT' }));
+    expect(button('In library').props.disabled).toBe(true);
     await act(async () => { renderer.unmount(); });
+  });
+
+  test('the playlist edit page can reorder duplicate playlist entries', async () => {
+    const tracks = [
+      { id: 'song', title: 'Same Song', playlist_entry_id: 17 },
+      { id: 'other', title: 'Another Song', playlist_entry_id: 18 },
+      { id: 'song', title: 'Same Song', playlist_entry_id: 19 },
+    ];
+    authFetch.mockResolvedValue({
+      ok: true, json: async () => ({ tracks, playlist: { name: 'Night drive', user_id: 7 } }),
+    });
+    const onPlayTrackList = jest.fn();
+    let renderer;
+    let editor;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <PlaylistScreen
+          route={{ params: { playlistId: '4' } }}
+          navigation={mockNavigation}
+          currentUser={{ id: 7 }}
+          onPlayTrackList={onPlayTrackList}
+        />,
+      );
+    });
+    try {
+      const screenButtons = () => renderer.root.findAllByType(TouchableOpacity);
+      expect(screenButtons().some(({ props }) => props.accessibilityLabel === 'Track Order')).toBe(false);
+      await act(async () => renderer.root.findByType(CollectionOptions).props.onSelect('edit'));
+      const [page, params] = mockNavigation.navigate.mock.calls.at(-1);
+      expect(page).toBe('PlaylistEdit');
+      await act(async () => {
+        editor = TestRenderer.create(
+          <PlaylistEditScreen route={{ params }} navigation={mockNavigation} currentUser={{ id: 7 }} />,
+        );
+      });
+      const buttons = () => editor.root.findAllByType(TouchableOpacity);
+      const button = (label) => buttons().find(({ props }) => props.accessibilityLabel === label);
+      await act(async () => button('Track Order').props.onPress());
+      const gesture = editor.root.findAllByType(GestureDetector)
+        .map(({ props }) => props.gesture.handlers).find((handlers) => handlers.onUpdate);
+      const { length: rowHeight } = editor.root.findByType(FlatList).props.getItemLayout(null, 0);
+      const offset = rowHeight * 2;
+      await act(async () => {
+        gesture.onTouchesDown({ changedTouches: [{ x: 300, y: rowHeight / 2 }] }, { fail: jest.fn() });
+        gesture.onStart();
+        gesture.onUpdate({ translationY: offset });
+        gesture.onFinalize({ translationY: offset }, false);
+      });
+      expect(editor.root.findByType(FlatList).props.data.map(({ playlist_entry_id }) => playlist_entry_id)).toEqual([17, 18, 19]);
+      await act(async () => {
+        gesture.onTouchesDown({ changedTouches: [{ x: 300, y: rowHeight / 2 }] }, { fail: jest.fn() });
+        gesture.onStart();
+        gesture.onUpdate({ translationY: offset });
+        gesture.onFinalize({ translationY: offset }, true);
+      });
+      await act(async () => buttons().find(({ props }) => props.children?.props?.children === 'Save').props.onPress());
+      expect(authFetch).toHaveBeenCalledWith('/api/playlists/4/tracks/order', expect.objectContaining({
+        method: 'PUT',
+        body: { entry_ids: [18, 19, 17] },
+      }));
+      const list = renderer.root.findByType(FlatList).props.data;
+      expect(list.map(({ playlist_entry_id }) => playlist_entry_id)).toEqual([18, 19, 17]);
+      screenButtons().find(({ props }) => props.accessibilityLabel === 'Play').props.onPress();
+      expect(onPlayTrackList).toHaveBeenLastCalledWith(list, 0);
+      await act(async () => editor.root.findByType(TextInput).props.onChangeText('After dark'));
+      await act(async () => buttons().find(({ props }) => props.children?.props?.children === 'Save').props.onPress());
+      expect(authFetch).toHaveBeenCalledWith('/api/playlists/4', {
+        method: 'PATCH', body: { name: 'After dark' },
+      });
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => { editor?.unmount(); renderer.unmount(); });
+    }
   });
 
   test.each([0, 1, 2])('favorites playback buttons with %i tracks', async (count) => {

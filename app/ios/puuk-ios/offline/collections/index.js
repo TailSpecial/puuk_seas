@@ -5,6 +5,7 @@ import {
   displayTrack,
   excludedDownloads,
   isOfflineSessionCurrent,
+  readCollection,
   readMediaKey,
   readPlayableIds,
   listDownloadJobs,
@@ -249,6 +250,16 @@ export function removeOfflineCollection(session, key) {
     notifyOfflineIndex({ type: 'collection', session, kind, collectionId: id });
     await reconcile(session, db, owner, new Set(old));
     return isOfflineSessionCurrent(session);
+  });
+}
+
+export async function refreshSavedCollection(session, key, collection) {
+  const snapshot = await readCollection(session, key);
+  if (!snapshot) return false;
+  return saveOfflineCollection(session, key, collection, {
+    requireSaved: true,
+    replaceSnapshot: true,
+    expectedUpdatedAt: snapshot.updatedAt,
   });
 }
 
