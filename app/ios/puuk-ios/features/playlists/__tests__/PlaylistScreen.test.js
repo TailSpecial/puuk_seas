@@ -39,18 +39,73 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
 
   test('starts the complete ordered collection at the selected index', async () => {
     const onPlayTrackList = jest.fn();
-    const tracks = [{ id: 'third', title: 'Z' }, { id: 'first', title: 'A' }, { id: 'second', title: 'M' }];
-    authFetch.mockResolvedValue({ ok: true, json: async () => ({ tracks }) });
+    const tracks = [{ id: 'third', title: 'Z', cover_color: '#d39226' }, { id: 'first', title: 'A' }, { id: 'second', title: 'M' }];
+    authFetch.mockResolvedValue({
+      ok: true, json: async () => ({ tracks, playlist: { name: 'Night drive', user_id: 7 } }),
+    });
     let renderer;
     await act(async () => {
-      renderer = TestRenderer.create(<PlaylistScreen route={{ params: { playlistId: 'pl-1', playlistName: 'Playlist' } }} navigation={mockNavigation} onPlayTrackList={onPlayTrackList} />);
+      renderer = TestRenderer.create(
+        <PlaylistScreen
+          route={{ params: { playlistId: 'pl-1', playlistName: 'Playlist' } }}
+          navigation={mockNavigation}
+          currentUser={{ id: 7 }}
+          onPlayTrackList={onPlayTrackList}
+        />,
+      );
     });
-    const playButton = renderer.root.findAllByType(TouchableOpacity).find(
-      (button) => button.props.accessibilityLabel === 'Play A',
+    const button = (label) => renderer.root.findAllByType(TouchableOpacity).find(
+      (node) => node.props.accessibilityLabel === label,
     );
-    await act(async () => { playButton.props.onPress(); });
+    const gradient = renderer.root.findAllByProps({ testID: 'playlist-cover-gradient' })[0];
+    expect(gradient.props.colors[0]).not.toBe('#202024');
+    expect(gradient.props.colors.at(-1)).toBe('#000');
+    const artwork = renderer.root.findAllByType('CoverImage').find(({ props }) => props.style.width === 180);
+    expect(artwork.props.source).toBe('https://puuk.app/api/cover/third');
+    expect(renderer.root.findAllByType(MenuView).some(({ props }) => (
+      props.actions.map(({ id }) => id).join() === 'rename,delete'
+    ))).toBe(true);
+
+    await act(async () => { button('Play A').props.onPress(); });
     expect(onPlayTrackList.mock.calls[0][0].map((track) => track.id)).toEqual(['third', 'first', 'second']);
     expect(onPlayTrackList.mock.calls[0][1]).toBe(1);
+    const collection = renderer.root.findByType(FlatList).props.data;
+    button('Play').props.onPress();
+    expect(onPlayTrackList).toHaveBeenLastCalledWith(collection, 0);
+    button('Shuffle').props.onPress();
+    expect(onPlayTrackList).toHaveBeenLastCalledWith(collection, 0, { shuffle: true });
+    await act(async () => { renderer.unmount(); });
+  });
+
+  test.each([0, 1, 2])('favorites playback buttons with %i tracks', async (count) => {
+    const tracks = Array.from({ length: count }, (_, id) => ({ id, title: `Track ${id}` }));
+    authFetch.mockResolvedValue({ ok: true, json: async () => tracks });
+    const onPlayTrackList = jest.fn();
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <PlaylistScreen
+          route={{ params: { playlistId: 'favorites' } }}
+          navigation={mockNavigation}
+          onPlayTrackList={onPlayTrackList}
+        />,
+      );
+    });
+    const buttons = renderer.root.findAllByType(TouchableOpacity);
+    const play = buttons.find((button) => button.props.accessibilityLabel === 'Play');
+    const shuffle = buttons.find((button) => button.props.accessibilityLabel === 'Shuffle');
+    const collection = renderer.root.findByType(FlatList).props.data;
+
+    expect(play.props.disabled).toBe(count === 0);
+    expect(shuffle.props.disabled).toBe(count < 2);
+    if (count > 0) {
+      play.props.onPress();
+      expect(onPlayTrackList).toHaveBeenLastCalledWith(collection, 0);
+    }
+    if (count > 1) {
+      shuffle.props.onPress();
+      expect(onPlayTrackList).toHaveBeenLastCalledWith(collection, 0, { shuffle: true });
+    }
     await act(async () => { renderer.unmount(); });
   });
 
@@ -226,6 +281,15 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
 
     expect(authFetch).toHaveBeenCalledWith('/api/favorites');
 
+    const covers = () => renderer.root.findAllByType('CoverImage');
+    const compactCover = covers().find(({ props }) => props.style.width === 82);
+    expect(compactCover?.props.source).toBe('https://puuk.app/api/cover/0');
+    const titles = renderer.root.findAllByType('Text').filter(
+      (node) => node.children.includes('Favorites'),
+    );
+    expect(titles).toHaveLength(1);
+    expect(titles[0].props.accessibilityRole).toBe('header');
+
     const [longPressMenu, menu] = renderer.root.findAllByType(MenuView);
     expect(longPressMenu.props.shouldOpenOnLongPress).toBe(true);
     expect(menu.props.shouldOpenOnLongPress).toBe(false);
@@ -263,6 +327,8 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
 
     const flatListAfter = renderer.root.findByType(FlatList);
     expect(flatListAfter.props.data).toHaveLength(0);
+    expect(covers()).toHaveLength(0);
+    expect(renderer.root.findAllByType(Ionicons).some(({ props }) => props.name === 'heart')).toBe(true);
   });
 
   test('поддерживает переданные готовые треки без запроса к API и без пункта удаления', async () => {

@@ -68,6 +68,7 @@ export function displayTrack(track) {
     album_id,
     album_artists,
     duration,
+    cover_color,
     loudness_status,
     normalization_gain_db,
     explicit,
@@ -82,6 +83,9 @@ export function displayTrack(track) {
     album_id,
     album_artists,
     duration,
+    ...(typeof cover_color === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(cover_color)
+      ? { cover_color }
+      : {}),
     loudness_status,
     normalization_gain_db,
     explicit,
@@ -165,7 +169,56 @@ export function confirmDesiredVersion(session, trackId, expected, version) {
   });
 }
 
+const exclusion = (db, owner, id) => db.getFirstSync(
+  'SELECT cleanup_after FROM download_exclusion WHERE owner=? AND track_id=?', owner, String(id),
+);
+
+const cleanupTimers = new WeakMap();
+function scheduleDownloadCleanup(session, deadline) {
+  const pending = cleanupTimers.get(session);
+  if (pending && pending.deadline <= deadline) return;
+  if (pending) clearTimeout(pending.timer);
+  const timer = setTimeout(() => {
+    cleanupTimers.delete(session);
+    void retryMediaCleanup(session).catch(() => {});
+  }, Math.max(0, deadline - Date.now()));
+  cleanupTimers.set(session, { deadline, timer });
+}
+
+export function excludedDownloads(session) {
+  return useIndex(session, new Set(), (db, owner) => new Set(db.getAllSync(
+    'SELECT track_id FROM download_exclusion WHERE owner=?', owner,
+  ).map(row => row.track_id)));
+}
+
+export function removeDownloadedTrack(session, trackId) {
+  return useIndex(session, null, (db, owner) => {
+    const id = String(trackId);
+    if (!findMedia(db, owner, id)) return null;
+    // Keep the bytes through the notice so Undo works in airplane mode, too.
+    const deadline = Date.now() + 6500;
+    db.withTransactionSync(() => {
+      db.runSync('INSERT OR REPLACE INTO download_exclusion VALUES (?,?,?)', owner, id, deadline);
+      db.runSync('CREATE TABLE IF NOT EXISTS media_cleanup_pending (owner TEXT NOT NULL, track_id TEXT NOT NULL, PRIMARY KEY(owner,track_id))');
+      db.runSync('INSERT OR IGNORE INTO media_cleanup_pending VALUES (?,?)', owner, id);
+    });
+    notifyOfflineIndex({ type: 'download-excluded', session, trackId: id });
+    scheduleDownloadCleanup(session, deadline);
+    return () => useIndex(session, false, (currentDb, currentOwner) => {
+      const undone = currentDb.runSync(
+        'DELETE FROM download_exclusion WHERE owner=? AND track_id=? AND cleanup_after=?', currentOwner, id, deadline,
+      ).changes;
+      if (undone) {
+        currentDb.runSync('DELETE FROM media_cleanup_pending WHERE owner=? AND track_id=?', currentOwner, id);
+        notifyOfflineIndex({ type: 'download-restored', session, trackId: id });
+      }
+      return !!undone;
+    });
+  });
+}
+
 function findMedia(db, owner, trackId, contentVersion) {
+  if (exclusion(db, owner, trackId)) return null;
   if (contentVersion)
     return db.getFirstSync(
       'SELECT * FROM media WHERE owner=? AND track_id=? AND version=?',
@@ -271,6 +324,7 @@ export async function readPlayableIds(session, trackIds) {
         `SELECT m.track_id, m.owner, m.path, m.version, m.bytes FROM media m
          LEFT JOIN track_version USING (owner, track_id)
          WHERE m.owner=? AND m.track_id IN (${batch.map(() => '?').join(',')})
+           AND NOT EXISTS (SELECT 1 FROM download_exclusion e WHERE e.owner=m.owner AND e.track_id=m.track_id)
            AND (desired_version IS NULL OR m.version=desired_version)
          ORDER BY m.verified_at DESC`, owner, ...batch,
       );
@@ -290,6 +344,7 @@ export function listPlayableTracks(session) {
     const rows = await db.getAllAsync(
       `SELECT m.* FROM media m JOIN track_version v ON v.owner=m.owner AND
        v.track_id=m.track_id AND v.desired_version=m.version WHERE m.owner=?
+       AND NOT EXISTS (SELECT 1 FROM download_exclusion e WHERE e.owner=m.owner AND e.track_id=m.track_id)
        ORDER BY m.verified_at DESC, m.track_id`, owner,
     );
     const tracks = [];
@@ -370,6 +425,10 @@ export function queueDownload(session, trackId, reason, track) {
     const id = String(trackId);
     const transport =
       reason === 'foreground-favorites' ? 'foreground' : 'background';
+    if (transport === 'foreground') {
+      const restored = db.runSync('DELETE FROM download_exclusion WHERE owner=? AND track_id=?', owner, id).changes;
+      if (restored) notifyOfflineIndex({ type: 'download-restored', session, trackId: id });
+    } else if (exclusion(db, owner, id)) return null;
     db.runSync(
       `INSERT OR IGNORE INTO job (id, owner, activation_id, track_id, reason, transport)
       VALUES (?, ?, ?, ?, ?, ?)`,
@@ -422,7 +481,7 @@ export function reserveTransfer(session, jobId, descriptor, { localCopy = false 
   const owner = session && ownerKey(session.owner);
   const eligible = (db) => {
     const job = findJob(db, session, owner, jobId);
-    return job?.track_id === String(trackId) &&
+    return job?.track_id === String(trackId) && !exclusion(db, owner, trackId) &&
       ['queued', 'ready'].includes(job.state) && job.schedule_state !== 'cancelled';
   };
   const inspect = (db) => {
@@ -778,10 +837,15 @@ export function cleanupUnretainedMedia(session, trackId) {
     let allowed = false;
     db.withTransactionSync(() => {
       const exists = (name) => db.getFirstSync("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", name);
-      if (exists('retention_reason') && db.getFirstSync('SELECT 1 FROM retention_reason WHERE owner=? AND track_id=? LIMIT 1', owner, String(trackId))) return;
-      if (exists('outbox_rating') && db.getFirstSync("SELECT 1 FROM outbox_rating WHERE owner=? AND track_id=? AND rating='like' AND state='pending'", owner, String(trackId))) return;
+      const removed = exclusion(db, owner, trackId);
+      if (removed && removed.cleanup_after > Date.now()) {
+        scheduleDownloadCleanup(session, removed.cleanup_after);
+        return;
+      }
+      if (!removed && exists('retention_reason') && db.getFirstSync('SELECT 1 FROM retention_reason WHERE owner=? AND track_id=? LIMIT 1', owner, String(trackId))) return;
+      if (!removed && exists('outbox_rating') && db.getFirstSync("SELECT 1 FROM outbox_rating WHERE owner=? AND track_id=? AND rating='like' AND state='pending'", owner, String(trackId))) return;
       // A foreground save and any in-flight publisher independently own their files.
-      if (db.getFirstSync("SELECT 1 FROM job WHERE owner=? AND track_id=? AND (transport='foreground' OR state IN ('transferring','verifying')) LIMIT 1", owner, String(trackId))) return;
+      if (db.getFirstSync("SELECT 1 FROM job WHERE owner=? AND track_id=? AND ((transport='foreground' AND state='queued') OR state IN ('transferring','verifying')) LIMIT 1", owner, String(trackId))) return;
       const rows = db.getAllSync('SELECT path FROM media WHERE owner=? AND track_id=?', owner, String(trackId));
       if (rows.some((row) => leases.has(offlineFile(row.path).uri))) return;
       for (const row of rows) db.runSync('INSERT OR IGNORE INTO media_cleanup VALUES (?,?)', row.path, owner);

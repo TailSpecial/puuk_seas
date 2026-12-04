@@ -7,7 +7,7 @@ from pydantic import BaseModel, field_validator
 import db
 from auth import get_current_user
 from config import get_base_url
-from repositories.playlists import remove_playlist_entry
+from repositories.playlists import add_playlist_entry, remove_playlist_entry
 from serializers import serialize_track
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
@@ -126,10 +126,10 @@ def delete_playlist(playlist_id: int, current_user: dict = Depends(get_current_u
 @router.post("/{playlist_id}/tracks")
 def add_track_to_playlist(playlist_id: int, payload: TrackAdd, current_user: dict = Depends(get_current_user)):
     _require_owned_playlist(playlist_id, current_user, "Вы можете изменять только свои плейлисты")
-    success = db.add_track_to_playlist(playlist_id, payload.track_id)
-    if not success:
+    entry_id = add_playlist_entry(playlist_id, payload.track_id)
+    if entry_id is None:
         return {"status": "already_exists"}
-    return {"status": "added"}
+    return {"status": "added", "playlist_entry_id": entry_id}
 
 
 @router.put("/{playlist_id}/tracks/order")

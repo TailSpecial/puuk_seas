@@ -79,7 +79,9 @@ export default function useCollectionProgress(session, key, tracks, enabled) {
       } else if (
         event.type === 'published' ||
         event.type === 'missing' ||
-        event.type === 'version'
+        event.type === 'version' ||
+        event.type === 'download-excluded' ||
+        event.type === 'download-restored'
       ) {
         const trackId = event.mediaKey?.trackId ?? event.trackId;
         if (trackId == null || trackIds.has(String(trackId))) void refresh();

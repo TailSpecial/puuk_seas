@@ -10,6 +10,7 @@ import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import TabContentPlaceholder from '../../shared/components/TabContentPlaceholder';
 import TrackCard from '../../shared/components/TrackCard';
 import useDownloaded from '../downloads/useDownloaded';
+import { playlistManagementActions, presentPlaylistManagement } from '../playlists/playlistManagement';
 import { overlayFavorites } from '../../offline/collections/runtime';
 import {
   getRatingOverlay,
@@ -56,15 +57,6 @@ import {
   normalizeTrack,
 } from '../../shared/domain/trackAdapter';
 
-const playlistManagementActions = [
-  { id: 'rename', label: 'rename', image: 'pencil' },
-  {
-    id: 'delete',
-    label: 'deletePlaylist',
-    image: 'trash',
-    attributes: { destructive: true },
-  },
-];
 const playlistActions = [
   { id: 'open', label: 'openPlaylist', image: 'arrow.up.right' },
   ...playlistManagementActions,
@@ -401,7 +393,20 @@ export default function LibraryScreen({
     fetchLibraryData(true);
   }, [fetchLibraryData]);
 
-  // Create new playlist
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('PUUK_HISTORY_CHANGED', change => {
+      if (change.userId === userId) fetchLibraryData(true);
+    });
+    return () => sub.remove();
+  }, [fetchLibraryData, userId]);
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('PUUK_PLAYLIST_METADATA_CHANGED', () => {
+      if (userId != null) fetchLibraryData(true);
+    });
+    return () => sub.remove();
+  }, [fetchLibraryData, userId]);
+
   const handleCreatePlaylist = useCallback(() => {
     Alert.prompt(
       translate('newPlaylist'),
@@ -521,75 +526,12 @@ export default function LibraryScreen({
     );
   };
 
-  const selectPlaylistAction = (playlist, action) => {
-    if (action === 'rename') {
-      Alert.prompt(
-        translate('rename'),
-        translate('renamePlaylistPrompt'),
-        [
-          { text: translate('cancel'), style: 'cancel' },
-          {
-            text: translate('save'),
-            onPress: async (newName) => {
-              const trimmed = newName?.trim();
-              if (!trimmed) return;
-              try {
-                const res = await authFetch(
-                  `/api/playlists/${playlist.id}`,
-                  {
-                    method: 'PATCH',
-                    body: { name: trimmed },
-                  },
-                );
-                if (res.ok) {
-                  await removeCachedCatalog('playlists', {
-                    userId: currentUser?.id,
-                    serverUrl: SERVER_URL,
-                  });
-                  fetchLibraryData(true);
-                }
-              } catch (e) {
-                Alert.alert(translate('error'), translate('updatePlaylistFailed'));
-              }
-            },
-          },
-        ],
-        'plain-text',
-        playlist.name,
-      );
-    } else if (action === 'delete') {
-      Alert.alert(
-        translate('deletePlaylistQuestion'),
-        translate('deletePlaylistPrompt', { name: playlist.name }),
-        [
-          { text: translate('cancel'), style: 'cancel' },
-          {
-            text: translate('delete'),
-            style: 'destructive',
-            onPress: async () => {
-              try {
-                const res = await authFetch(
-                  `/api/playlists/${playlist.id}`,
-                  {
-                    method: 'DELETE',
-                  },
-                );
-                if (res.ok) {
-                  await removeCachedCatalog('playlists', {
-                    userId: currentUser?.id,
-                    serverUrl: SERVER_URL,
-                  });
-                  fetchLibraryData(true);
-                }
-              } catch (e) {
-                Alert.alert(translate('error'), translate('deletePlaylistFailed'));
-              }
-            },
-          },
-        ],
-      );
-    }
-  };
+  const selectPlaylistAction = (playlist, action) =>
+    presentPlaylistManagement(playlist, action, {
+      translate,
+      userId,
+      onChange: () => fetchLibraryData(true),
+    });
 
   const renderAlbumCard = (album) => (
     <AlbumPreviewMenu

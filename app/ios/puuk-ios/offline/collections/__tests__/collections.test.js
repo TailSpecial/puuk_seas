@@ -25,6 +25,7 @@ jest.mock('../../downloads/runtime', () => ({
   cancelBackgroundDownload: jest.fn(async () => true),
 }));
 jest.mock('../..', () => ({
+  excludedDownloads: async () => new Set(),
   isOfflineSessionCurrent: () => mockCurrent,
   displayTrack: (track) =>
     track && track.id != null ? { id: track.id, title: track.title } : null,
@@ -192,4 +193,17 @@ test('restores a large collection in batches and preserves repeated entries acro
   expect(JSON.parse(retained.find(row => row.track_id === '0').track).title).toBe('Updated');
   expect(JSON.parse(mockDb.getFirstSync('SELECT tracks FROM collection').tracks)).toEqual(tracks);
   expect(write.mock.calls.filter(([sql]) => sql.startsWith('INSERT OR REPLACE INTO retention_reason'))).toHaveLength(3);
+});
+
+test('an explicit download can seed a missing snapshot without overwriting a newer one', async () => {
+  const options = { replaceSnapshot: false, initializeSnapshot: true, snapshotTracks: [one] };
+  await saveOfflineCollection(session, a, { title: 'Favorites', tracks: [one, two] }, options);
+  const read = () => mockDb.getFirstSync('SELECT tracks, updated_at FROM collection');
+  expect(JSON.parse(read().tracks)).toEqual([one]);
+  expect(enqueueBackgroundDownload).toHaveBeenCalledWith(session, two, 'playlist:a');
+
+  await saveOfflineCollection(session, a, { title: 'Updated', tracks: [two] });
+  const newer = read();
+  await saveOfflineCollection(session, a, { title: 'Favorites', tracks: [one, two] }, options);
+  expect(read()).toEqual(newer);
 });

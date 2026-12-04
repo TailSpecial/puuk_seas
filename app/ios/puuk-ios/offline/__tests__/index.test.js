@@ -15,6 +15,8 @@ import { saveFavoriteOffline } from '../foreground';
 import { PlaybackCoordinator } from '../../utils/playbackCoordinator';
 import {
   acquirePlayable,
+  excludedDownloads,
+  removeDownloadedTrack,
   cleanupUnretainedMedia,
   attachNativeTask,
   FAVORITES_COLLECTION,
@@ -861,6 +863,31 @@ async function publishTrack(session, dto, bytes = 512, reason) {
     receipt: { status: 200, stagingPath: transfer.stagingPath, bytes, sha256: version },
   });
 }
+
+test('removing a retained track and undoing offline restores the same bytes across collections', async () => {
+  const session = await login('remove-download');
+  const dto = { id: 'shared-download' };
+  await publishTrack(session, dto);
+  const reasons = [FAVORITES_COLLECTION, { kind: 'playlist', collectionId: 'road' }];
+  for (const reason of reasons) await setRetentionReason(session, dto, reason, true);
+  const original = await readMediaKey(session, dto.id);
+  jest.useFakeTimers();
+  try {
+    const undo = await removeDownloadedTrack(session, dto.id);
+    expect(await readPlayableIds(session, [dto.id])).toEqual(new Set());
+    expect(await queueDownload(session, dto.id, 'background-retry')).toBeNull();
+    await retryMediaCleanup(session);
+    expect(await undo()).toBe(true);
+    expect(await readMediaKey(session, dto.id)).toEqual(original);
+    expect(await listRetentionReasons(session, dto.id)).toEqual(reasons);
+    await removeDownloadedTrack(session, dto.id);
+    await jest.advanceTimersByTimeAsync(7000);
+    expect(await excludedDownloads(session)).toEqual(new Set([dto.id]));
+    expect(await readMediaKey(session, dto.id)).toBeNull();
+    const db = await offlineDatabase();
+    expect(db.getFirstSync('SELECT count(*) AS total FROM media WHERE track_id=?', dto.id).total).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
 
 test('aggregate admission serializes two requests for the last bytes and counts partial progress once', async () => {
   const { resetTransfer } = require('..');

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useContext, useMemo, useState } from 'react';
 import {
   Alert,
   SectionList,
@@ -9,11 +9,11 @@ import {
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import TrackCard from '../../shared/components/TrackCard';
+import TrackCard, { TrackCardContext } from '../../shared/components/TrackCard';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import { getOfflineCoverUri } from '../../offline/artwork';
 import { removeOfflineCollection } from '../../offline/collections';
-import { isOfflineSessionCurrent } from '../../offline';
+import { isOfflineSessionCurrent, removeDownloadedTrack } from '../../offline';
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import useDownloaded from './useDownloaded';
@@ -52,6 +52,7 @@ export default function DownloadedScreen({
   onPlayTrackList,
   isCovered = false,
 }) {
+  const player = useContext(TrackCardContext);
   const focused = useIsFocused();
   const data = useDownloaded(focused && !isCovered);
   const [busy, setBusy] = useState(null);
@@ -247,6 +248,15 @@ export default function DownloadedScreen({
             text('Status unavailable', 'Статус недоступен');
           return (
             <TrackCard track={track} meta={status} disabled={state !== 'ready'}
+              swipeRemove={{
+                icon: 'trash', color: '#b10620', label: translate('removeDownload'), caption: translate('remove'),
+                onPress: async () => {
+                  try {
+                    const undo = await removeDownloadedTrack(data.session, track.id ?? track.track_id);
+                    if (undo) player?.showUndo('downloadRemoved', undo);
+                  } catch { Alert.alert(translate('removeFailed')); }
+                },
+              }}
               menuProps={{ previewArtwork: getOfflineCoverUri(track.coverArt) }}
               accessibilityLabel={state === 'ready'
                 ? `${text('Play', 'Воспроизвести')} ${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}`

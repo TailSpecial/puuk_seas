@@ -150,7 +150,7 @@ export default function AlbumScreen({
       await saveOfflineCollection(session, key, {
         title: album?.title || albumTitle,
         tracks,
-      });
+      }, { includeExcluded: true });
     if (isOfflineSessionCurrent(session)) setSaved(!saved);
   };
 

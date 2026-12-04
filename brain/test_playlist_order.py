@@ -86,6 +86,9 @@ class TestPlaylistOrder(unittest.TestCase):
             add_resp = self._add_track(track_id)
             self.assertEqual(add_resp.status_code, 200)
             self.assertEqual(add_resp.json()["status"], "added")
+            added_id = add_resp.json()["playlist_entry_id"]
+            detail = self.client.get(f"/api/playlists/{self.playlist_id}", headers=self.headers_owner)
+            self.assertEqual(detail.json()["tracks"][-1]["playlist_entry_id"], added_id)
         self.assertEqual(self._track_order(), order)
 
     def test_02_reorder_full_list_persists(self):

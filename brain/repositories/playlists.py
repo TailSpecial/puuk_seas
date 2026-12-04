@@ -74,6 +74,10 @@ def get_playlist_tracks(playlist_id: int):
     return tracks
 
 def add_track_to_playlist(playlist_id: int, track_id: str) -> bool:
+    return add_playlist_entry(playlist_id, track_id) is not None
+
+
+def add_playlist_entry(playlist_id: int, track_id: str) -> int | None:
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -83,7 +87,7 @@ def add_track_to_playlist(playlist_id: int, track_id: str) -> bool:
                                  (playlist_id, track_id)).fetchone()
         if cursor.execute("SELECT 1 FROM playlist_tracks WHERE playlist_id=? AND track_id=?",
                           (playlist_id, track_id)).fetchone() and not removed:
-            return False
+            return None
         # Новый трек всегда в конец: position = max+1 (пустой плейлист -> 0)
         cursor.execute(
             "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlist_tracks WHERE playlist_id = ?",
@@ -94,17 +98,17 @@ def add_track_to_playlist(playlist_id: int, track_id: str) -> bool:
             "INSERT INTO playlist_tracks (playlist_id, track_id, position, import_slot) VALUES (?, ?, ?, ?)",
             (playlist_id, track_id, next_position, removed[0] if removed else None),
         )
+        entry_id = cursor.lastrowid
         if removed:
             cursor.execute("UPDATE telegram_playlist_positions SET removed=0 WHERE playlist_id=? AND slot=?",
                            (playlist_id, removed[0]))
         conn.commit()
-        success = True
+        return entry_id
     except sqlite3.IntegrityError:
         conn.rollback()
-        success = False
+        return None
     finally:
         conn.close()
-    return success
 
 def reorder_playlist_tracks(playlist_id: int, track_ids: list, *, by_entry=False) -> bool:
     """

@@ -3,6 +3,7 @@ import { getBackgroundDownloadStatus } from '../../offline/downloads/runtime';
 import { overlayFavorites } from '../../offline/collections/runtime';
 import { getRatingOverlay } from '../../offline/outbox/runtime';
 import {
+  excludedDownloads,
   FAVORITES_COLLECTION,
   getOfflineSession,
   isOfflineSessionCurrent,
@@ -44,8 +45,9 @@ export default function useDownloaded(enabled = true, { includeStorageStatus = t
       running = true;
       const current = () => alive && isOfflineSessionCurrent(session);
       try {
-        const [keys, budget] = await Promise.all([
+        const [keys, excluded, budget] = await Promise.all([
           listSavedCollections(session),
+          excludedDownloads(session),
           includeStorageStatus ? readStorageBudget(session) : null,
         ]);
         if (!current()) return;
@@ -67,7 +69,7 @@ export default function useDownloaded(enabled = true, { includeStorageStatus = t
                       await getRatingOverlay(session),
                     )
                   : snapshot.tracks;
-              return { key, ...snapshot, tracks };
+              return { key, ...snapshot, tracks: tracks.filter(track => !excluded.has(String(track.id ?? track.track_id))) };
             }),
           )
         ).filter(Boolean);

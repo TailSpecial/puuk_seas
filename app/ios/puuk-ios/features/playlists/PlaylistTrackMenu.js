@@ -14,7 +14,6 @@ export default function PlaylistTrackMenu({
   onAddToPlaylist,
   onEditTrack,
   onRemove,
-  accessory,
   ...playbackProps
 }) {
   const translate = useTranslation();
@@ -118,7 +117,7 @@ export default function PlaylistTrackMenu({
       {...playbackProps}
       track={track}
       liked={isFavorites || track.is_liked}
-      accessory={accessory}
+      showFavoriteButton={!isFavorites}
       menuControl={menuControl || undefined}
       menuProps={{ actions, onSelect: selectAction, onOpenFallback: openFallbackMenu }}
     />

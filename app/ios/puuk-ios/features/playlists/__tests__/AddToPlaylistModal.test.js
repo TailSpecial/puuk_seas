@@ -6,6 +6,7 @@ import { authFetch } from '../../../shared/api/api';
 
 jest.mock('../../../shared/api/api', () => ({
   authFetch: jest.fn(),
+  getAuthSessionGeneration: () => 1,
 }));
 
 describe('AddToPlaylistModal - Stage 8 Slice 5 payload & validation', () => {
@@ -104,7 +105,7 @@ describe('AddToPlaylistModal - Stage 8 Slice 5 payload & validation', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  test('отправляет track_id: 0 для трека с числовым ID 0', async () => {
+  test('выбор плейлиста добавляет трек с ID 0 и отменяет только добавленную запись', async () => {
     authFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -113,11 +114,12 @@ describe('AddToPlaylistModal - Stage 8 Slice 5 payload & validation', () => {
     authFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
-      json: async () => ({ status: 'added' }),
+      json: async () => ({ status: 'added', playlist_entry_id: 42 }),
     });
 
     const onClose = jest.fn();
     const zeroTrack = { id: 0, title: 'Zero Track' };
+    const onAdded = jest.fn();
 
     let renderer;
     await act(async () => {
@@ -125,6 +127,7 @@ describe('AddToPlaylistModal - Stage 8 Slice 5 payload & validation', () => {
         <AddToPlaylistModal
           visible={true}
           track={zeroTrack}
+          onAdded={onAdded}
           onClose={onClose}
         />,
       );
@@ -149,6 +152,10 @@ describe('AddToPlaylistModal - Stage 8 Slice 5 payload & validation', () => {
         body: JSON.stringify({ track_id: 0 }),
       }),
     );
+    expect(onAdded).toHaveBeenCalledWith('trackAdded', expect.any(Function));
+    authFetch.mockResolvedValueOnce({ ok: true });
+    await onAdded.mock.calls[0][1]();
+    expect(authFetch).toHaveBeenLastCalledWith('/api/playlists/101/entries/42', { method: 'DELETE' });
   });
 
   test('отклоняет добавление невалидного трека без отправки сетевого запроса', async () => {

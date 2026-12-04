@@ -5,6 +5,7 @@ let mockSession = { activationId: 'a' },
   mockListener,
   mockStatus = 'available';
 jest.mock('../../../offline', () => ({
+  excludedDownloads: async () => new Set(),
   FAVORITES_COLLECTION: { kind: 'favorites', collectionId: 'favorites' },
   getOfflineSession: () => mockSession,
   isOfflineSessionCurrent: (s) => s === mockSession,

@@ -4,7 +4,10 @@ import { FlatList, Alert, TouchableOpacity } from 'react-native';
 import PlaylistScreen from '../PlaylistScreen';
 import { authFetch } from '../../../shared/api/api';
 import { readPlayableIds } from '../../../offline';
-import CoverImage from '../../../shared/media/CoverImage';
+import { isCollectionSaved, removeOfflineCollection, saveOfflineCollection } from '../../../offline/collections';
+import { TrackCardContext } from '../../../shared/components/TrackCard';
+import PlaylistDownloadIcon from '../PlaylistDownloadIcon';
+import PlaylistOptions from '../PlaylistOptions';
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
@@ -33,10 +36,9 @@ jest.mock('../../../offline', () => ({
   },
 }));
 jest.mock('../../../offline/collections', () => ({
-  isCollectionSaved: async () => true,
-}));
-jest.mock('../../../offline/foreground', () => ({
-  saveFavoriteOffline: async () => {},
+  isCollectionSaved: jest.fn(async () => true),
+  saveOfflineCollection: jest.fn(async () => true),
+  removeOfflineCollection: jest.fn(async () => true),
 }));
 
 test('mounted playlist reflects a newly committed offline snapshot when connectivity returns', async () => {
@@ -61,26 +63,28 @@ test('mounted playlist reflects a newly committed offline snapshot when connecti
   }
 });
 
-test('favorites check only listed track IDs and use the same result for the count and buttons', async () => {
+test('favorites download the entire list and only highlight when all tracks are playable', async () => {
   readPlayableIds.mockClear();
   readPlayableIds.mockResolvedValueOnce(new Set(['0']));
   let renderer;
   await act(async () => {
     renderer = TestRenderer.create(
-      <PlaylistScreen
-        route={{
-          params: {
-            playlistId: 'favorites',
-            playlistName: 'Favorites',
-            tracks: [
-              { id: 0, title: 'Ready', coverArt: 'ready-cover' },
-              { id: 1, title: 'Pending', coverArt: 'pending-cover' },
-              { id: 2, title: 'Unchanged', coverArt: 'unchanged-cover' },
-            ],
-          },
-        }}
-        navigation={{ goBack() {} }}
-      />,
+      <TrackCardContext.Provider value={{ toggleLike: jest.fn() }}>
+        <PlaylistScreen
+          route={{
+            params: {
+              playlistId: 'favorites',
+              playlistName: 'Favorites',
+              tracks: [
+                { id: 0, title: 'Ready', coverArt: 'ready-cover' },
+                { id: 1, title: 'Pending', coverArt: 'pending-cover' },
+                { id: 2, title: 'Unchanged', coverArt: 'unchanged-cover' },
+              ],
+            },
+          }}
+          navigation={{ goBack() {} }}
+        />
+      </TrackCardContext.Provider>,
     );
   });
   try {
@@ -88,28 +92,88 @@ test('favorites check only listed track IDs and use the same result for the coun
       .find((node) => node.props.accessibilityLabel === label);
     expect(readPlayableIds).toHaveBeenCalledTimes(1);
     expect(readPlayableIds).toHaveBeenCalledWith(mockSession, ['0', '1', '2']);
-    expect(button('Ready downloaded').props.disabled).toBe(true);
-    expect(button('Download Pending').props.disabled).toBe(false);
-    expect(renderer.root.findAll(({ props }) =>
-      props.children === 'Downloaded 1 of 3',
-    ).length).toBeGreaterThan(0);
+    for (const title of ['Ready', 'Pending', 'Unchanged']) {
+      expect(button(`${title} downloaded`)).toBeUndefined();
+      expect(button(`Download ${title}`)).toBeUndefined();
+    }
+    expect(button('Remove from Favorites')).toBeUndefined();
+    const icon = () => renderer.root.findByType(PlaylistDownloadIcon);
+    expect(icon().props.complete).toBe(false);
+    expect(button('Download playlist').props.disabled).toBe(false);
+    await act(async () => button('Download playlist').props.onPress());
+    expect(saveOfflineCollection).toHaveBeenCalledWith(
+      mockSession,
+      { kind: 'favorites', collectionId: 'favorites' },
+      expect.objectContaining({ tracks: renderer.root.findByType(FlatList).props.data }),
+      expect.objectContaining({ includeExcluded: true, replaceSnapshot: false }),
+    );
+    expect(icon().props.complete).toBe(false);
 
-    // The count stays at one, but the saved marker moves to the other track.
-    CoverImage.mockClear();
-    readPlayableIds.mockResolvedValueOnce(new Set(['1']));
+    readPlayableIds.mockResolvedValueOnce(new Set(['0', '1', '2']));
     await act(async () => {
       mockListeners.forEach((listener) =>
-        listener({ type: 'version', session: mockSession, trackId: '0' }),
+        listener({ type: 'published', session: mockSession, trackId: '2' }),
       );
     });
-    expect(button('Download Ready').props.disabled).toBe(false);
-    expect(button('Pending downloaded').props.disabled).toBe(true);
-    const rowCovers = CoverImage.mock.calls
-      .map(([props]) => props)
-      .filter(({ style }) => style.width === 50)
-      .map(({ source }) => source);
-    expect(rowCovers.sort()).toEqual(['pending-cover', 'ready-cover']);
+    expect(icon().props.complete).toBe(true);
+    expect(button('Playlist downloaded').props.disabled).toBe(true);
+
+    readPlayableIds.mockResolvedValueOnce(new Set(['1', '2']));
+    await act(async () => {
+      mockListeners.forEach((listener) =>
+        listener({ type: 'download-excluded', session: mockSession, trackId: '0' }),
+      );
+    });
+    expect(icon().props.complete).toBe(false);
+    expect(button('Download playlist').props.disabled).toBe(false);
   } finally {
     await act(async () => renderer.unmount());
+  }
+});
+
+test('ordinary playlists expose download removal in the header menu after saving', async () => {
+  mockSnapshot = null;
+  isCollectionSaved.mockResolvedValue(false);
+  const tracks = [{ id: '1', cover_color: '#123456' }, { id: '2' }];
+  authFetch.mockResolvedValue({
+    ok: true,
+    json: async () => ({ playlist: { user_id: 7, name: 'Road trip' }, tracks }),
+  });
+  let renderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <PlaylistScreen
+        route={{ params: { playlistId: 'saved' } }}
+        currentUser={{ id: 7 }}
+        navigation={{ goBack() {} }}
+      />,
+    );
+  });
+  try {
+    const button = (label) => renderer.root.findAllByType(TouchableOpacity)
+      .find(({ props }) => props.accessibilityLabel === label);
+    const options = () => renderer.root.findByType(PlaylistOptions).props;
+    await act(async () => button('Download playlist').props.onPress());
+    const key = { kind: 'playlist', collectionId: 'saved' };
+    expect(saveOfflineCollection).toHaveBeenLastCalledWith(
+      mockSession, key, {
+        title: 'Road trip',
+        tracks: renderer.root.findByType(FlatList).props.data,
+      },
+      { includeExcluded: true },
+    );
+    expect(options().actions.map(({ id }) => id)).toEqual(['rename', 'delete', 'remove_download']);
+    expect(renderer.root.findByType(PlaylistDownloadIcon).props.complete).toBe(false);
+    readPlayableIds.mockResolvedValueOnce(new Set(['1', '2']));
+    await act(async () => {
+      mockListeners.forEach((listener) => listener({ type: 'published', session: mockSession, trackId: '2' }));
+    });
+    expect(button('Playlist downloaded').props.disabled).toBe(true);
+    await act(async () => options().onSelect('remove_download'));
+    expect(removeOfflineCollection).toHaveBeenCalledWith(mockSession, key);
+    expect(button('Download playlist').props.disabled).toBe(false);
+  } finally {
+    await act(async () => renderer.unmount());
+    isCollectionSaved.mockResolvedValue(true);
   }
 });
