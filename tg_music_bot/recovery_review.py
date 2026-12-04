@@ -159,9 +159,10 @@ class RecoveryReview:
         manual = 'Исходная ссылка VK' if json.loads(row['source']).get('type') == 'vk' else 'Файл или ссылка'
         footer = [(manual, 'revfile'), ('К загрузке', 'revback')]
         if not current.options:
-            reason = (row['error'] or '').casefold()
-            transient = row['run_after'] or unavailable or 'временно' in reason or 'каталог недоступен' in reason
-            text += '\n\n' + ('Площадка временно недоступна.' if transient else 'Подходящих версий пока нет.')
+            reason = row['error'] or (
+                'Площадка временно недоступна.' if row['run_after'] or unavailable else 'Подходящих версий пока нет.'
+            )
+            text += '\n\n' + escape(reason[:400])
             if row['run_after']:
                 text += '\nБот повторит попытку автоматически.'
             rows = [[('Повторить', 'revretry')]] if row['run_after'] == 0 else []

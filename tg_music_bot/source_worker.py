@@ -111,8 +111,12 @@ def find_soundcloud_candidates(song, *, observed=None):
                'playlistend': 10}
     title = credited_title(song['name'], song['artists'])
     queries = [' '.join([*song['artists'], title])]
-    if len(song['artists']) > 1 and song.get('require_audio_match'):
-        queries.append(f"{song['artists'][0]} {title}")
+    if song.get('require_audio_match'):
+        if len(song['artists']) > 1:
+            queries.append(f"{song['artists'][0]} {title}")
+        # A Latin artist credit can hide Cyrillic releases from SoundCloud search.
+        if re.search(r'[а-яё]', title, re.I) and re.search(r'[a-z]', song['artists'][0], re.I):
+            queries.append(title)
     with yt_dlp.YoutubeDL(options) as ydl:
         register(ydl)
         candidates = []
@@ -245,6 +249,8 @@ def _download_failure(exc):
     details = message.casefold()
     if 'drm protected' in details:
         return 'запись защищена DRM'
+    if 'sign in to confirm your age' in details:
+        return 'требуется подтверждение возраста'
     if 'not made this video available in your country' in details:
         return 'запись недоступна в регионе сервера'
     if 'video unavailable' in details:

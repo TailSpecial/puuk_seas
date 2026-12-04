@@ -175,6 +175,41 @@ def test_soundcloud_skips_unavailable_results(monkeypatch):
     assert len(found) == 1
 
 
+def test_soundcloud_retries_cyrillic_title_without_latin_credit_for_verified_import(monkeypatch):
+    import yt_dlp
+    from source_worker import find_soundcloud_candidates
+
+    queries = []
+
+    class Search:
+        def __init__(self, _): pass
+        def add_info_extractor(self, _): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+
+        def extract_info(self, query, *, download):
+            assert download is False
+            queries.append(query)
+            if query != 'scsearch10:Ебашь, Альбина':
+                return {'entries': []}
+            return {'entries': [
+                {'id': '123', 'track': 'Ебашь, Альбина', 'artists': ['Wrong Artist'],
+                 'duration': 167, 'webpage_url': 'https://soundcloud.com/other/albina'},
+                {'id': '456', 'track': 'Ебашь, Альбина', 'artists': ['Валентин Стрыкало'],
+                 'duration': 168, 'webpage_url': 'https://soundcloud.com/artist/albina'},
+            ]}
+
+    monkeypatch.setattr(yt_dlp, 'YoutubeDL', Search)
+    requested = song('Ебашь, Альбина', ['Valentin Strykalo'], 166.449)
+    assert not find_soundcloud_candidates(requested)[0]
+    assert queries == ['scsearch10:Valentin Strykalo Ебашь, Альбина']
+
+    queries.clear()
+    found, _ = find_soundcloud_candidates({**requested, 'require_audio_match': True})
+    assert queries == ['scsearch10:Valentin Strykalo Ебашь, Альбина', 'scsearch10:Ебашь, Альбина']
+    assert [item.video_id for item in found] == ['456']
+
+
 def test_feature_credit_spelling_does_not_change_recording_identity():
     s = song('CRUSH (with Travis Scott)', ['Playboi Carti', 'Travis Scott'],173.32)
     c = candidate('CRUSH', ('Playboi Carti', 'Travis Scott'), 174)
