@@ -143,7 +143,7 @@ export default React.memo(function TrackCard({
   const TrackCardSwipe = require('./TrackCardSwipe').default;
   if (upcoming) {
     return (
-      <TrackCardSwipe ref={swipeRef} enabled={swipeEnabled} trailing={[swipeRemove]}>
+      <TrackCardSwipe ref={swipeRef} enabled={swipeEnabled} dismissOnAction trailing={[swipeRemove]}>
         {row}
       </TrackCardSwipe>
     );

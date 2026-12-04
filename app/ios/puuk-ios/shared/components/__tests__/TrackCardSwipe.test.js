@@ -1,11 +1,11 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import TrackCardSwipe from '../TrackCardSwipe';
 import TrackCard, { TrackCardContext } from '../TrackCard';
 import QueueItem from '../../../components/QueueItem';
 import { TrackMenuContext } from '../TrackRowMenu';
-import { withSpring } from 'react-native-reanimated';
+import { withSpring, withTiming } from 'react-native-reanimated';
 import { actionGeometry, expandedDistance, releaseLevel, restingDistance, swipeIntent, SWIPE_DIAMETER, SWIPE_INSET } from '../trackSwipeMotion';
 import 'react-native-gesture-handler/jestSetup';
 
@@ -23,9 +23,10 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: (style) => style(),
     useDerivedValue: (compute) => ({ get value() { return compute(); } }),
     useAnimatedReaction: jest.fn(),
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { System: 'system', Never: 'never' },
     runOnJS: (callback) => callback,
     cancelAnimation: jest.fn(),
+    withTiming: jest.fn(),
     withSpring: jest.fn((target, config, done) => { done?.(true); return target; }),
   };
 });
@@ -73,6 +74,28 @@ it('offers only remove on the trailing edge of an actual queue row', () => {
   expect(trailing.map(action => action.label)).toEqual(['Remove from Queue']);
   trailing[0].onPress();
   expect(remove).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+});
+
+it.each([false, true])('fades the mounted row and completes on the animation callback, fade only %s', fadeOnly => {
+  const item = { id: 'song', title: 'Song' };
+  const exit = { item, fadeOnly };
+  const finish = jest.fn();
+  const row = height => <QueueItem item={item} exit={exit} onExitEnd={finish} rowHeight={height} />;
+  let renderer;
+  withTiming.mockReturnValueOnce(0.5);
+  act(() => { renderer = TestRenderer.create(row(70)); });
+  act(() => renderer.update(row(72)));
+  const node = renderer.root.findAllByType(View).find(view => view.props.accessibilityElementsHidden && view.props.pointerEvents === 'none');
+  const style = StyleSheet.flatten(node.props.style);
+  expect(style.opacity).toBeGreaterThan(0);
+  expect(style.opacity).toBeLessThan(1);
+  if (fadeOnly) expect(style.height).toBe(72);
+  else expect(style.height).toBeLessThan(72);
+  expect(finish).not.toHaveBeenCalled();
+  const complete = withTiming.mock.calls.at(-1)[2];
+  act(() => complete(true));
+  expect(finish).toHaveBeenCalledWith(exit);
   act(() => renderer.unmount());
 });
 
@@ -137,7 +160,7 @@ async function renderSwipe(queue = false) {
   let tree;
   await act(async () => {
     tree = TestRenderer.create(
-      <TrackCardSwipe ref={ref} leading={queue ? [] : [like, playlist]} trailing={queue ? [remove] : [next, playlist, like]}>
+      <TrackCardSwipe ref={ref} dismissOnAction={queue} leading={queue ? [] : [like, playlist]} trailing={queue ? [remove] : [next, playlist, like]}>
         <Text>Track</Text>
       </TrackCardSwipe>,
     );
@@ -227,7 +250,9 @@ it('commits queue removal only for a full swipe toward its available action', as
   expect(row.remove.onPress).not.toHaveBeenCalled();
   await row.begin();
   await row.move(-150);
+  withSpring.mockClear();
   await row.end(-150);
   expect(row.remove.onPress).toHaveBeenCalledTimes(1);
+  expect(withSpring).not.toHaveBeenCalled();
   await row.unmount();
 });

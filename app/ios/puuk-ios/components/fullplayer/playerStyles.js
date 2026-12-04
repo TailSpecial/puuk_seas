@@ -1,10 +1,8 @@
 import { Dimensions, StyleSheet } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
-const PLAYER_SIDE_INSET = 30;
 
 export const QUEUE_COVER_SIZE = 54;
-export const QUEUE_CONTENT_EXPANSION = PLAYER_SIDE_INSET - 16;
 export const PLAYER_HEADER_CONTENT_GAP = 12;
 
 const styles = StyleSheet.create({
@@ -14,7 +12,7 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     alignItems: 'center',
-    paddingHorizontal: PLAYER_SIDE_INSET,
+    paddingHorizontal: 30,
     justifyContent: 'space-between',
     paddingTop: 10,
     paddingBottom: 20,

@@ -17,6 +17,7 @@ jest.mock('../../../navigation/MainTabs', () => () => null);
 jest.mock('../../../features/albums/AlbumScreen', () => () => null);
 jest.mock('../../../features/albums/AlbumEditScreen', () => () => null);
 jest.mock('../../../features/playlists/PlaylistScreen', () => () => null);
+jest.mock('../../../features/playlists/PlaylistEditScreen', () => () => null);
 jest.mock('../../../features/library/TrackEditScreen', () => () => null);
 jest.mock('../ArtistScreen', () => () => null);
 

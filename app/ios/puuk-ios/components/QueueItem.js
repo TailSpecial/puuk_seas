@@ -1,6 +1,6 @@
 import { musicLabel } from '../shared/localization/musicLabel';
 import { useTranslation } from '../shared/localization/useLanguage';
-import React, { useMemo, useContext } from 'react';
+import React, { useMemo, useContext, useLayoutEffect } from 'react';
 import {
   StyleSheet,
   TouchableOpacity,
@@ -11,6 +11,8 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
+  cancelAnimation,
   runOnJS,
   ReduceMotion,
 } from 'react-native-reanimated';
@@ -26,6 +28,8 @@ import {
 export default function QueueItem({
   item,
   rowHeight,
+  exit,
+  onExitEnd,
   onPress,
   onRemove,
   onMove,
@@ -44,6 +48,30 @@ export default function QueueItem({
   const menus = useContext(TrackMenuContext);
   const translation = useSharedValue(0);
   const lift = useSharedValue(0);
+  const exitProgress = useSharedValue(0);
+  const fadeOnly = Boolean(exit?.fadeOnly);
+  useLayoutEffect(() => {
+    if (!exit) {
+      exitProgress.value = 0;
+      return;
+    }
+    let active = true;
+    const finish = () => {
+      if (!active) return;
+      active = false;
+      onExitEnd(exit);
+    };
+    exitProgress.value = withTiming(1, {
+      duration: fadeOnly ? 150 : 280,
+      reduceMotion: fadeOnly ? ReduceMotion.Never : ReduceMotion.System,
+    }, finished => {
+      if (finished) runOnJS(finish)();
+    });
+    return () => {
+      cancelAnimation(exitProgress);
+      finish();
+    };
+  }, [exit, exitProgress, fadeOnly, onExitEnd]);
   const drag = useMemo(
     () =>
       Gesture.Pan()
@@ -69,6 +97,8 @@ export default function QueueItem({
     [item, lift, translation, onDragStart, onDragUpdate, onDragEnd],
   );
   const animatedStyle = useAnimatedStyle(() => ({
+    height: fadeOnly ? rowHeight : rowHeight * (1 - Math.max(0, (exitProgress.value - 0.18) / 0.82)),
+    opacity: 1 - Math.min(1, exitProgress.value / (fadeOnly ? 1 : 0.8)),
     transform: [
       {
         translateY: dragging
@@ -126,13 +156,15 @@ export default function QueueItem({
   };
   return (
     <Animated.View
+      pointerEvents={exit ? 'none' : 'auto'}
+      accessibilityElementsHidden={Boolean(exit)}
       style={[
         styles.row,
-        { height: rowHeight, zIndex: dragging ? 100 : 0 },
+        { overflow: exit ? 'hidden' : 'visible', zIndex: dragging ? 100 : 0 },
         animatedStyle,
       ]}
     >
-      <TrackCard track={item} upcoming swipeEnabled={!dragging} onPress={onPress}
+      <TrackCard track={item} upcoming style={styles.card} swipeEnabled={!dragging && !exit} onPress={onPress}
           swipeRemove={{
             icon: 'trash', color: '#b10620',
             label: translate('removeFromQueue'), caption: translate('remove'), onPress: onRemove,
@@ -163,6 +195,7 @@ export default function QueueItem({
 
 const styles = StyleSheet.create({
   row: { borderRadius: 12 },
+  card: { paddingLeft: 0, paddingRight: 0 },
   handle: {
     width: 44,
     height: 48,

@@ -93,7 +93,7 @@ function ActionTray({ actions, side, offset, expansion, level, close }) {
 }
 
 export default forwardRef(function TrackCardSwipe({
-  leading = NO_ACTIONS, trailing = NO_ACTIONS, enabled = true, children,
+  leading = NO_ACTIONS, trailing = NO_ACTIONS, enabled = true, dismissOnAction = false, children,
 }, ref) {
   const drag = useSharedValue(0);
   const start = useSharedValue(0);
@@ -111,13 +111,15 @@ export default forwardRef(function TrackCardSwipe({
   const leadingCount = leading.length;
   const trailingCount = trailing.length;
   const primary = useRef(null);
+  const heldForRemoval = useRef(false);
   useLayoutEffect(() => {
     primary.current = { leading: leading[0]?.onPress, trailing: trailing[0]?.onPress };
   }, [leading, trailing]);
   const performPrimary = useCallback((side) => {
     const action = side > 0 ? primary.current.leading : primary.current.trailing;
+    heldForRemoval.current = dismissOnAction;
     action?.();
-  }, []);
+  }, [dismissOnAction]);
   const offset = useDerivedValue(() => {
     const progress = expansion.value;
     const count = progress > 0 ? leadingCount : trailingCount;
@@ -134,6 +136,25 @@ export default forwardRef(function TrackCardSwipe({
     return true;
   }, [drag, settled, publishLevel]);
   useImperativeHandle(ref, () => ({ close }), [close]);
+
+  const closeForAction = useCallback(() => {
+    if (!dismissOnAction) return close();
+    if (!openLevel.current) return false;
+    heldForRemoval.current = true;
+    publishLevel(0);
+    return true;
+  }, [close, dismissOnAction, publishLevel]);
+
+  // Undo can restore the same mounted cell before its exit has finished.
+  useLayoutEffect(() => {
+    if (!enabled || !heldForRemoval.current) return;
+    heldForRemoval.current = false;
+    drag.value = 0;
+    expansion.value = 0;
+    settled.value = 0;
+    publishLevel(0);
+    setMounted(false);
+  }, [enabled, drag, expansion, settled, publishLevel]);
 
   const gesture = useMemo(() => Gesture.Pan()
     .enabled(enabled)
@@ -156,7 +177,13 @@ export default forwardRef(function TrackCardSwipe({
     .onEnd(({ translationX, velocityX }, success) => {
       const release = swipeIntent(start.value + translationX, width.value, leadingCount, trailingCount, armed.value);
       const commit = success && armed.value !== 0 && release.armed === armed.value;
-      if (commit) runOnJS(performPrimary)(armed.value);
+      if (commit) {
+        runOnJS(performPrimary)(armed.value);
+        if (dismissOnAction) {
+          armed.value = 0;
+          return;
+        }
+      }
       armed.value = 0;
       expansion.value = withSpring(0, CAPSULE_SPRING);
       let next = settled.value;
@@ -168,7 +195,7 @@ export default forwardRef(function TrackCardSwipe({
       }, (finished) => {
         if (finished && next === 0) runOnJS(setMounted)(false);
       });
-    }), [enabled, leadingCount, trailingCount, armed, expansion, drag, width, settled, start, publishLevel, performPrimary]);
+    }), [enabled, dismissOnAction, leadingCount, trailingCount, armed, expansion, drag, width, settled, start, publishLevel, performPrimary]);
 
   const move = useAnimatedStyle(() => ({
     transform: [{ translateX: offset.value }],
@@ -180,10 +207,10 @@ export default forwardRef(function TrackCardSwipe({
     <GestureDetector gesture={gesture}>
       <View style={styles.clip} onLayout={(event) => { width.value = event.nativeEvent.layout.width; }}>
         {mounted && leadingCount > 0 && (
-          <ActionTray actions={leading} side={1} offset={offset} expansion={expansion} level={level} close={close} />
+          <ActionTray actions={leading} side={1} offset={offset} expansion={expansion} level={level} close={closeForAction} />
         )}
         {mounted && trailingCount > 0 && (
-          <ActionTray actions={trailing} side={-1} offset={offset} expansion={expansion} level={level} close={close} />
+          <ActionTray actions={trailing} side={-1} offset={offset} expansion={expansion} level={level} close={closeForAction} />
         )}
         <Animated.View style={[styles.foreground, move]}>
           <Animated.View pointerEvents="none" style={[styles.surface, surface]} />

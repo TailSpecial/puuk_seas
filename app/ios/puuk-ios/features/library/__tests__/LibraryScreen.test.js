@@ -4,11 +4,11 @@ import {
   DeviceEventEmitter,
   RefreshControl,
   ScrollView,
-  ActionSheetIOS,
   FlatList,
   StyleSheet,
   TextInput,
   TouchableOpacity,
+  UIManager,
   View,
 } from 'react-native';
 import TabContentPlaceholder from '../../../shared/components/TabContentPlaceholder';
@@ -27,6 +27,7 @@ import { authFetch } from '../../../shared/api/api';
 import { MenuView } from '@react-native-menu/menu';
 
 jest.mock('@react-native-menu/menu', () => ({ MenuView: 'MenuView' }));
+jest.mock('@react-native-segmented-control/segmented-control', () => 'SegmentedControl');
 jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
 jest.mock('../../downloads/useDownloaded', () => ({ __esModule: true, default: jest.fn() }));
 
@@ -164,6 +165,8 @@ describe('LibraryScreen', () => {
   });
 
   it('filters the two-column collection and sorts it by date or name', async () => {
+    const nativeControl = jest.spyOn(UIManager, 'hasViewManagerConfig')
+      .mockImplementation(name => name === 'RNCSegmentedControl');
     authFetch.mockResolvedValue({
       ok: true,
       json: async () => [
@@ -176,8 +179,6 @@ describe('LibraryScreen', () => {
         ? [{ ...samplePlaylists[0], created_at: '2026-12-01 20:00:00' }]
         : []);
     });
-    const sortSheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
-      .mockImplementation((_, onSelect) => onSelect(1));
     try {
       let renderer;
       await act(async () => {
@@ -193,19 +194,31 @@ describe('LibraryScreen', () => {
       expect(keys()).toEqual(['playlist-pl-1', 'album-pl-1', 'album-2']);
       expect(favoritesCard()).toBeDefined();
 
-      const buttons = () => renderer.root.findAllByType(TouchableOpacity);
-      act(() => buttons().find(({ props }) => props.accessibilityLabel === 'Sort library, By date').props.onPress());
+      const sortMenu = () => renderer.root.findAllByType(MenuView)
+        .find(({ props }) => props.actions?.some(({ id }) => id === 'librarySortByDate'));
+      expect(sortMenu().props.shouldOpenOnLongPress).toBe(false);
+      expect(sortMenu().props.actions.map(({ title, state }) => [title, state]))
+        .toEqual([['By date', 'on'], ['By name', 'off']]);
+      act(() => sortMenu().props.onPressAction({ nativeEvent: { event: 'librarySortByName' } }));
       expect(keys()).toEqual(['album-pl-1', 'album-2', 'playlist-pl-1']);
+      expect(sortMenu().props.actions.map(({ state }) => state)).toEqual(['off', 'on']);
+      expect(sortMenu().findAllByType(View).some(({ props }) => props.accessibilityLabel === 'Sort library, By name')).toBe(true);
 
-      act(() => buttons().find(({ props }) => props.children?.props?.children === 'Albums').props.onPress());
+      const segments = () => renderer.root.findByType('SegmentedControl').props;
+      expect(segments().values).toEqual(['All', 'Albums', 'Playlists']);
+      expect(segments().selectedIndex).toBe(0);
+      act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 1 } }));
       expect(keys()).toEqual(['album-pl-1', 'album-2']);
+      expect(segments().selectedIndex).toBe(1);
+      act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 2 } }));
+      expect(keys()).toEqual(['playlist-pl-1']);
       favoritesCard().props.onPressAction({ nativeEvent: { event: 'open' } });
       expect(mockNavigation.navigate).toHaveBeenCalledWith('Playlist', {
         playlistId: 'favorites',
         playlistName: 'Favorites',
       });
     } finally {
-      sortSheet.mockRestore();
+      nativeControl.mockRestore();
     }
   });
 
@@ -394,11 +407,16 @@ describe('LibraryScreen', () => {
     expect(playlistMenu.props.puukPreview.subtitle).toBe('5 tracks');
     expect(playlistMenu.props.actions.map(({ id }) => id)).toEqual([
       'open',
-      'rename',
+      'edit',
       'delete',
     ]);
     playlistMenu.props.onPressAction({ nativeEvent: { event: 'open' } });
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Playlist', {
+      playlistId: 'pl-1',
+      playlistName: 'Chill Vibes',
+    });
+    playlistMenu.props.onPressAction({ nativeEvent: { event: 'edit' } });
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('PlaylistEdit', {
       playlistId: 'pl-1',
       playlistName: 'Chill Vibes',
     });

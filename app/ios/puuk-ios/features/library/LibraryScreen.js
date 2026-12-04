@@ -6,11 +6,11 @@ import { useLibraryListening } from './LibraryListeningContext';
 import LibrarySearchResults from './LibrarySearchResults';
 import { libraryColors, useLibraryAccent } from './libraryTheme';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
-import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
+import EntityPreviewMenu, { hasNativePreviewMenu } from '../../shared/components/EntityPreviewMenu';
 import TabContentPlaceholder from '../../shared/components/TabContentPlaceholder';
 import TrackCard from '../../shared/components/TrackCard';
 import useDownloaded from '../downloads/useDownloaded';
-import { playlistManagementActions, presentPlaylistManagement } from '../playlists/playlistManagement';
+import { confirmDeletePlaylist, playlistManagementActions } from '../playlists/playlistManagement';
 import { overlayFavorites } from '../../offline/collections/runtime';
 import {
   getRatingOverlay,
@@ -30,6 +30,7 @@ import {
   StyleSheet,
   Platform,
   PlatformColor,
+  UIManager,
   TouchableOpacity,
   FlatList,
   ScrollView,
@@ -42,6 +43,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SymbolView } from 'expo-symbols';
 import { BlurView } from 'expo-blur';
+import { MenuView } from '@react-native-menu/menu';
+import SegmentedControl from '@react-native-segmented-control/segmented-control';
 
 import CoverImage from '../../shared/media/CoverImage';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
@@ -203,9 +206,11 @@ export default function LibraryScreen({
       title: playlist.name,
       date: libraryDate(playlist.created_at),
     }));
-    return [...albums, ...lists].sort(sortIndex === 1
+    const sort = sortIndex === 1
       ? (a, b) => (a.title ?? '').localeCompare(b.title ?? '', language, { sensitivity: 'base' })
-      : (a, b) => b.date - a.date);
+      : (a, b) => b.date - a.date;
+    return [...albums, ...lists].sort((a, b) =>
+      Number(a.entity.is_saved === false) - Number(b.entity.is_saved === false) || sort(a, b));
   }, [savedAlbums, playlists, sortIndex, language]);
   const gridItems = useMemo(() => filter === 'all' ? collections
     : collections.filter((item) => item.type === filter), [collections, filter]);
@@ -401,10 +406,12 @@ export default function LibraryScreen({
   }, [fetchLibraryData, userId]);
 
   useEffect(() => {
-    const sub = DeviceEventEmitter.addListener('PUUK_PLAYLIST_METADATA_CHANGED', () => {
+    const refresh = () => {
       if (userId != null) fetchLibraryData(true);
-    });
-    return () => sub.remove();
+    };
+    const metadata = DeviceEventEmitter.addListener('PUUK_PLAYLIST_METADATA_CHANGED', refresh);
+    const saved = DeviceEventEmitter.addListener('PUUK_LIBRARY_COLLECTION_CHANGED', refresh);
+    return () => { metadata.remove(); saved.remove(); };
   }, [fetchLibraryData, userId]);
 
   const handleCreatePlaylist = useCallback(() => {
@@ -506,7 +513,6 @@ export default function LibraryScreen({
     return () => sub.remove();
   }, [currentUser?.id, setFavorites, setHistory]);
 
-  // Playlist management menu (rename, delete)
   const handlePlaylistLongPress = (playlist) => {
     ActionSheetIOS.showActionSheetWithOptions(
       {
@@ -526,12 +532,13 @@ export default function LibraryScreen({
     );
   };
 
-  const selectPlaylistAction = (playlist, action) =>
-    presentPlaylistManagement(playlist, action, {
-      translate,
-      userId,
-      onChange: () => fetchLibraryData(true),
-    });
+  const selectPlaylistAction = (playlist, action) => {
+    if (action === 'edit') {
+      navigation.navigate('PlaylistEdit', { playlistId: playlist.id, playlistName: playlist.name });
+    } else if (action === 'delete') {
+      confirmDeletePlaylist(playlist, { translate, userId, onDeleted: () => fetchLibraryData(true) });
+    }
+  };
 
   const renderAlbumCard = (album) => (
     <AlbumPreviewMenu
@@ -579,18 +586,30 @@ export default function LibraryScreen({
         {playlist.name}
       </Text>
       <Text style={styles.playlistCardSubtitle} numberOfLines={1}>
-        {translate('libraryPlaylistDetail', {
+        {translate(playlist.is_saved === false ? 'libraryPublicPlaylistDetail' : 'libraryPlaylistDetail', {
           count: translate('trackCount', { count: playlist.track_count ?? 0 }),
         })}
       </Text>
     </EntityPreviewMenu>
   );
 
+  const sortActions = librarySortLabels.map((id, index) => ({
+    id,
+    title: translate(id),
+    state: index === sortIndex ? 'on' : 'off',
+  }));
+  const sortLabel = `${translate('librarySort')}, ${sortActions[sortIndex].title}`;
+  const sortButtonContent = (
+    <>
+      <LibrarySymbol name="arrow.up.arrow.down" fallback="swap-vertical" size={15} color={secondaryControlLabel} />
+      <Text style={styles.sortText}>{sortActions[sortIndex].title}</Text>
+    </>
+  );
   const openSortOptions = () => {
     ActionSheetIOS.showActionSheetWithOptions({
       title: translate('librarySort'),
-      options: [...librarySortLabels.map((label) => translate(label)), translate('cancel')],
-      cancelButtonIndex: librarySortLabels.length,
+      options: [...sortActions.map(({ title }) => title), translate('cancel')],
+      cancelButtonIndex: sortActions.length,
     }, (index) => {
       if (librarySortLabels[index]) setSortIndex(index);
     });
@@ -631,33 +650,61 @@ export default function LibraryScreen({
   );
   const savedFilters = (
     <View style={styles.filters}>
-      <SavedControlSurface style={styles.segments}>
-        {libraryFilters.map(({ value, label }) => (
-          <TouchableOpacity
-            key={value}
-            accessibilityRole="button"
-            accessibilityState={{ selected: filter === value }}
-            activeOpacity={0.65}
-            onPress={() => setFilter(value)}
-            style={[styles.filterButton, filter === value && styles.filterSelected]}
-          >
-            <Text style={[styles.filterText, filter === value && styles.filterSelectedText]}>
-              {translate(label)}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </SavedControlSurface>
+      {Platform.OS === 'ios' && UIManager.hasViewManagerConfig('RNCSegmentedControl') ? (
+        <SegmentedControl
+          style={styles.nativeSegments}
+          appearance="dark"
+          values={libraryFilters.map(({ label }) => translate(label))}
+          selectedIndex={libraryFilters.findIndex(({ value }) => value === filter)}
+          onChange={({ nativeEvent }) => {
+            const selected = libraryFilters[nativeEvent.selectedSegmentIndex];
+            if (selected) setFilter(selected.value);
+          }}
+        />
+      ) : (
+        <SavedControlSurface style={styles.segments}>
+          {libraryFilters.map(({ value, label }) => (
+            <TouchableOpacity
+              key={value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filter === value }}
+              activeOpacity={0.65}
+              onPress={() => setFilter(value)}
+              style={[styles.filterButton, filter === value && styles.filterSelected]}
+            >
+              <Text style={[styles.filterText, filter === value && styles.filterSelectedText]}>
+                {translate(label)}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </SavedControlSurface>
+      )}
       <SavedControlSurface style={styles.sortSurface}>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={`${translate('librarySort')}, ${translate(librarySortLabels[sortIndex])}`}
-          activeOpacity={0.65}
-          style={styles.sortButton}
-          onPress={openSortOptions}
-        >
-          <LibrarySymbol name="arrow.up.arrow.down" fallback="swap-vertical" size={15} color={secondaryControlLabel} />
-          <Text style={styles.sortText}>{translate(librarySortLabels[sortIndex])}</Text>
-        </TouchableOpacity>
+        {hasNativePreviewMenu() ? (
+          <MenuView
+            actions={sortActions}
+            themeVariant="dark"
+            shouldOpenOnLongPress={false}
+            onPressAction={({ nativeEvent }) => {
+              const index = librarySortLabels.indexOf(nativeEvent.event);
+              if (index !== -1) setSortIndex(index);
+            }}
+          >
+            <View style={styles.sortButton} accessibilityRole="button" accessibilityLabel={sortLabel}>
+              {sortButtonContent}
+            </View>
+          </MenuView>
+        ) : (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={sortLabel}
+            activeOpacity={0.65}
+            style={styles.sortButton}
+            onPress={openSortOptions}
+          >
+            {sortButtonContent}
+          </TouchableOpacity>
+        )}
       </SavedControlSurface>
     </View>
   );
@@ -868,6 +915,12 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderCurve: 'continuous',
     overflow: 'hidden',
+  },
+  nativeSegments: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 216,
+    height: 44,
   },
   segments: {
     flexDirection: 'row',

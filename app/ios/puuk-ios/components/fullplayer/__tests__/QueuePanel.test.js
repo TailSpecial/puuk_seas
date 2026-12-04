@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { LayoutAnimation, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import MaskedView from '@react-native-masked-view/masked-view';
 import QueuePanel from '../QueuePanel';
@@ -75,7 +75,7 @@ describe('QueuePanel interactions', () => {
     await act(async () => renderer.update(<QueuePanel {...props} onCoverLayout={onCoverLayout} />));
     const header = renderer.root.find((node) => typeof node.props.onLayout === 'function' && StyleSheet.flatten(node.props.style)?.flexDirection === 'row');
     expect(StyleSheet.flatten(header.props.style).marginHorizontal ?? 0).toBe(0);
-    expect(StyleSheet.flatten(renderer.root.findByType(MaskedView).props.style).marginHorizontal).toBe(-14);
+    expect(StyleSheet.flatten(renderer.root.findByType(MaskedView).props.style).marginHorizontal ?? 0).toBe(0);
     await act(async () => header.props.onLayout({ nativeEvent: { layout: { x: 0, y: 23, width: 320, height: 60 } } }));
     expect(onCoverLayout).toHaveBeenCalledWith({ x: 0, y: 26, width: 54, height: 54 });
     expect(renderer.root.findAllByType('CoverImage')).toHaveLength(0);
@@ -107,8 +107,7 @@ describe('QueuePanel interactions', () => {
     });
   });
 
-  test.each([false, true])('removal targets the selected occurrence with reduced motion set to %s', async reduced => {
-    const configure = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => {});
+  test.each([false, true])('retains the selected occurrence until its exit finishes, reduced motion %s', async reduced => {
     try {
       useReducedMotion.mockReturnValue(reduced);
       const duplicate = { ...tracks[0] };
@@ -116,15 +115,31 @@ describe('QueuePanel interactions', () => {
       await act(async () => rows()[1].props.onRemove());
       expect(controls.remove).toHaveBeenCalledWith(queueKey(duplicate));
       expect(controls.remove).not.toHaveBeenCalledWith(queueKey(tracks[0]));
-      if (reduced) expect(configure).not.toHaveBeenCalled();
-      else expect(configure).toHaveBeenCalledWith(expect.objectContaining({
-        delete: expect.objectContaining({ property: 'opacity' }),
-        update: expect.any(Object),
-      }));
+      await act(async () => renderer.update(<QueuePanel {...props} upNextQueue={[tracks[0]]} />));
+      expect(rows().map(row => row.props.item)).toEqual([tracks[0], duplicate]);
+      const { exit, onExitEnd } = rows()[1].props;
+      expect(exit).toMatchObject({ key: queueKey(duplicate), fadeOnly: reduced });
+      await act(async () => onExitEnd(exit));
+      expect(rows().map(row => row.props.item)).toEqual([tracks[0]]);
     } finally {
       useReducedMotion.mockReturnValue(false);
-      configure.mockRestore();
     }
+  });
+
+  test('a second removal and immediate Undo keep playback indices and restore the right row', async () => {
+    await act(async () => rows()[0].props.onRemove());
+    await act(async () => renderer.update(<QueuePanel {...props} upNextQueue={tracks.slice(1)} />));
+    await act(async () => rows()[1].props.onRemove());
+    await act(async () => renderer.update(<QueuePanel {...props} upNextQueue={tracks.slice(2)} />));
+    expect(rows().map(row => row.props.item)).toEqual(tracks);
+    const first = rows()[0].props;
+    const second = rows()[1].props;
+    await act(async () => rows()[2].props.onPress());
+    expect(playTrack).toHaveBeenCalledWith(tracks[2], { source: 'queue', queueIndex: 0 });
+    await act(async () => renderer.update(<QueuePanel {...props} upNextQueue={tracks.slice(1)} />));
+    expect(rows()[1].props.exit).toBeNull();
+    await act(async () => { second.onExitEnd(second.exit); first.onExitEnd(first.exit); });
+    expect(rows().map(row => row.props.item)).toEqual(tracks.slice(1));
   });
 
   test('shows changed playback speed beside the current artist and hides it at 1×', async () => {

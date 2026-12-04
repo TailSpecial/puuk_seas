@@ -1,7 +1,12 @@
 import { localizedErrorMessage } from '../../shared/localization/errorMessage';
-import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
+import {
+  useLanguage,
+  useTranslation,
+} from '../../shared/localization/useLanguage';
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  ActionSheetIOS,
+  Keyboard,
   View,
   Text,
   TextInput,
@@ -12,7 +17,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   DeviceEventEmitter,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import CoverImage from '../../shared/media/CoverImage';
@@ -26,13 +33,17 @@ import {
   addSettingsListener,
 } from '../../shared/storage/settings';
 import { getTrackId, normalizeTrack } from '../../shared/domain/trackAdapter';
-import styles from './trackEditScreenStyles';
+import styles, { colors } from './trackEditScreenStyles';
+import TrackEditSearchSheet from './TrackEditSearchSheet';
 import ArtistCreditsEditor from '../../shared/components/ArtistCreditsEditor';
 
 export default function TrackEditScreen({ route, navigation }) {
+  const insets = useSafeAreaInsets();
+  const { fontScale, width } = useWindowDimensions();
   const language = useLanguage();
   const translate = useTranslation();
-  const errorCopy = (message, key) => localizedErrorMessage(message, translate(key), language);
+  const errorCopy = (message, key) =>
+    localizedErrorMessage(message, translate(key), language);
   const routeTrack = route?.params?.track;
   const track =
     normalizeTrack(routeTrack, { serverUrl: SERVER_URL }) || routeTrack || {};
@@ -43,7 +54,10 @@ export default function TrackEditScreen({ route, navigation }) {
   );
 
   const edited = useRef({});
-  const mark = (field, setter) => (value) => { edited.current[field] = true; setter(value); };
+  const mark = (field, setter) => (value) => {
+    edited.current[field] = true;
+    setter(value);
+  };
 
   // Track field states
   const [title, setTitle] = useState(track.title || '');
@@ -52,11 +66,14 @@ export default function TrackEditScreen({ route, navigation }) {
   const artist = credits.artist || '';
   const [album, setAlbum] = useState(track.album || '');
   const initialPosition =
-    track.track_number !== undefined && track.track_number !== null && track.track_number !== ''
+    track.track_number !== undefined &&
+    track.track_number !== null &&
+    track.track_number !== ''
       ? String(track.track_number)
-      : (track.album_track_position !== undefined && track.album_track_position !== null
-          ? String(track.album_track_position)
-          : '');
+      : track.album_track_position !== undefined &&
+          track.album_track_position !== null
+        ? String(track.album_track_position)
+        : '';
   const [albumPosition, setAlbumPosition] = useState(initialPosition);
   const [lyrics, setLyrics] = useState('');
 
@@ -71,19 +88,9 @@ export default function TrackEditScreen({ route, navigation }) {
   const [coverBase64, setCoverBase64] = useState(null);
   const [coverAction, setCoverAction] = useState('keep');
 
-  // Internet metadata search states
-  const [metadataQuery, setMetadataQuery] = useState(
-    `${track.artist || ''} ${track.title || ''}`.trim(),
-  );
-  const [isSearchingMetadata, setIsSearchingMetadata] = useState(false);
-  const [metadataResults, setMetadataResults] = useState([]);
-
-  // Lyrics search states
-  const [lyricsQuery, setLyricsQuery] = useState(
-    `${track.artist || ''} ${track.title || ''}`.trim(),
-  );
-  const [isSearchingLyrics, setIsSearchingLyrics] = useState(false);
-  const [lyricsResults, setLyricsResults] = useState([]);
+  const [section, setSection] = useState('metadata');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQueries, setSearchQueries] = useState({});
 
   // Saving state
   const [isSaving, setIsSaving] = useState(false);
@@ -104,16 +111,24 @@ export default function TrackEditScreen({ route, navigation }) {
       .then((data) => {
         if (data) {
           if (data.title && !edited.current.title) setTitle(data.title);
-          if (!edited.current.credits) setCredits(normalizeTrack(data, { serverUrl: SERVER_URL }) || data);
-          if (!edited.current.album && data.album && data.album !== 'Unknown Album')
+          if (!edited.current.credits)
+            setCredits(normalizeTrack(data, { serverUrl: SERVER_URL }) || data);
+          if (
+            !edited.current.album &&
+            data.album &&
+            data.album !== 'Unknown Album'
+          )
             setAlbum(data.album);
           if (!edited.current.albumPosition) {
             const fetchedPos =
-              data.track_number !== undefined && data.track_number !== null && data.track_number !== ''
+              data.track_number !== undefined &&
+              data.track_number !== null &&
+              data.track_number !== ''
                 ? String(data.track_number)
-                : (data.album_track_position !== undefined && data.album_track_position !== null
-                    ? String(data.album_track_position)
-                    : '');
+                : data.album_track_position !== undefined &&
+                    data.album_track_position !== null
+                  ? String(data.album_track_position)
+                  : '';
             if (fetchedPos) setAlbumPosition(fetchedPos);
           }
           if (data.lyrics && !edited.current.lyrics) setLyrics(data.lyrics);
@@ -181,41 +196,6 @@ export default function TrackEditScreen({ route, navigation }) {
     setCoverAction(coverAction === 'remove' ? 'keep' : 'remove');
   };
 
-  // Search metadata from internet (iTunes / Deezer)
-  const handleSearchMetadata = async () => {
-    const q = metadataQuery.trim();
-    if (!q) {
-      Alert.alert(
-        translate('emptyQuery'),
-        translate('metadataSearchPrompt'),
-      );
-      return;
-    }
-    setIsSearchingMetadata(true);
-    try {
-      const res = await authFetch(
-        `/api/metadata/search?q=${encodeURIComponent(q)}`,
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setMetadataResults(data);
-        if (!data || data.length === 0) {
-          Alert.alert(translate('notFound'), translate('metadataNotFound'));
-        }
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        Alert.alert(
-          translate('error'),
-          errorCopy(parseApiErrorMessage(errData), 'metadataSearchFailed'),
-        );
-      }
-    } catch (e) {
-      Alert.alert(translate('error'), translate('metadataSearchNetworkError'));
-    } finally {
-      setIsSearchingMetadata(false);
-    }
-  };
-
   // Apply downloaded metadata result
   const handleApplyMetadata = (result) => {
     if (result.title) mark('title', setTitle)(result.title);
@@ -232,42 +212,14 @@ export default function TrackEditScreen({ route, navigation }) {
     }
     const combined = `${result.artist || ''} ${result.title || ''}`.trim();
     if (combined) {
-      setLyricsQuery(combined);
+      setSearchQueries((queries) => ({ ...queries, lyrics: combined }));
     }
-    setMetadataResults([]);
+    setSearchOpen(false);
   };
 
-  // Search lyrics from LRCLIB
-  const handleSearchLyrics = async () => {
-    const q = lyricsQuery.trim();
-    if (!q) return;
-    setIsSearchingLyrics(true);
-    try {
-      const res = await authFetch(
-        `/api/lyrics/search?q=${encodeURIComponent(q)}`,
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setLyricsResults(data || []);
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        Alert.alert(
-          translate('error'),
-          errorCopy(parseApiErrorMessage(errData), 'lyricsSearchFailed'),
-        );
-      }
-    } catch (e) {
-      Alert.alert(translate('error'), translate('lyricsSearchFailed'));
-    } finally {
-      setIsSearchingLyrics(false);
-    }
-  };
-
-  // Apply chosen lyric
   const handleSelectLyric = (result) => {
-    const best = result.syncedLyrics || result.plainLyrics || '';
-    mark('lyrics', setLyrics)(best);
-    setLyricsResults([]);
+    mark('lyrics', setLyrics)(result.syncedLyrics || result.plainLyrics || '');
+    setSearchOpen(false);
   };
 
   // Save all changes
@@ -277,10 +229,12 @@ export default function TrackEditScreen({ route, navigation }) {
       return;
     }
     if (!title.trim()) {
+      setSection('metadata');
       Alert.alert(translate('error'), translate('trackTitleRequired'));
       return;
     }
 
+    Keyboard.dismiss();
     setIsSaving(true);
     try {
       const rawPos = albumPosition.trim();
@@ -342,8 +296,6 @@ export default function TrackEditScreen({ route, navigation }) {
     }
   };
 
-  const hasCustomCover = coverAction !== 'keep';
-
   // Delete track from library (irreversible: Qdrant vector, audio file, DB row)
   const handleDelete = () => {
     if (trackId === null) {
@@ -382,7 +334,10 @@ export default function TrackEditScreen({ route, navigation }) {
                 (typeof e === 'string'
                   ? e
                   : parseApiErrorMessage(e, translate('deleteTrackFailed')));
-              Alert.alert(translate('error'), errorCopy(msg, 'deleteTrackFailed'));
+              Alert.alert(
+                translate('error'),
+                errorCopy(msg, 'deleteTrackFailed'),
+              );
             } finally {
               setIsDeleting(false);
             }
@@ -392,322 +347,368 @@ export default function TrackEditScreen({ route, navigation }) {
     );
   };
 
+  const showActions = (heading, actions) => {
+    Keyboard.dismiss();
+    const cancel = translate('cancel');
+    const destructiveButtonIndex = actions.findIndex(
+      ({ destructive }) => destructive,
+    );
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: heading,
+          options: [...actions.map(({ label }) => label), cancel],
+          cancelButtonIndex: actions.length,
+          ...(destructiveButtonIndex >= 0 ? { destructiveButtonIndex } : {}),
+          userInterfaceStyle: 'dark',
+        },
+        (index) => actions[index]?.onPress(),
+      );
+      return;
+    }
+    Alert.alert(
+      heading,
+      undefined,
+      [
+        ...actions.map(({ label, destructive, onPress }) => ({
+          text: label,
+          style: destructive ? 'destructive' : 'default',
+          onPress,
+        })),
+        { text: cancel, style: 'cancel' },
+      ],
+      { cancelable: true },
+    );
+  };
+
+  const showCoverActions = () => {
+    const actions = [
+      { label: translate('choosePhoto'), onPress: handlePickImage },
+    ];
+    if (coverPreview) {
+      actions.push({
+        label: translate('remove'),
+        destructive: true,
+        onPress: handleRemoveCover,
+      });
+    }
+    if (coverAction !== 'keep') {
+      actions.push({ label: translate('reset'), onPress: handleRevertCover });
+    }
+    showActions(translate('trackEditCover'), actions);
+  };
+
+  const showTrackActions = () =>
+    showActions(translate('actions'), [
+      { label: translate('choosePhoto'), onPress: handlePickImage },
+      {
+        label: translate('deleteTrack'),
+        destructive: true,
+        onPress: handleDelete,
+      },
+    ]);
+
+  const changeSection = (nextSection) => {
+    if (section !== nextSection) {
+      Keyboard.dismiss();
+      setSection(nextSection);
+    }
+  };
+
+  const editingLyrics = section === 'lyrics';
+  const busy = isSaving || isDeleting;
+  const stackAlbumFields =
+    (width - insets.left - insets.right - 68) / fontScale < 200;
+  const searchLabel = translate(
+    editingLyrics ? 'trackEditFindLyrics' : 'trackEditFindMetadata',
+  );
+  const lyricsFormat = lyrics.trim()
+    ? translate(/^\[\d+:\d+/m.test(lyrics) ? 'syncedLyrics' : 'plainLyrics')
+    : null;
+
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[
+        styles.container,
+        {
+          paddingTop: insets.top,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
-          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={translate('back')}
+          style={styles.iconButton}
           onPress={() => navigation.goBack()}
         >
-          <Ionicons name="chevron-back" size={28} color="#fff" />
+          <Ionicons name="chevron-back" size={23} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{translate('editTrack')}</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>
+          {translate('editTrack')}
+        </Text>
         <TouchableOpacity
-          style={styles.deleteButton}
-          onPress={handleDelete}
-          disabled={isDeleting || isSaving}
-          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={translate('actions')}
+          style={styles.iconButton}
+          onPress={showTrackActions}
+          disabled={busy}
         >
           {isDeleting ? (
-            <ActivityIndicator size="small" color="#FF453A" />
+            <ActivityIndicator color={accentColor} />
           ) : (
-            <Ionicons name="trash-outline" size={22} color="#FF453A" />
+            <Ionicons
+              name="ellipsis-horizontal"
+              size={23}
+              color={colors.text}
+            />
           )}
         </TouchableOpacity>
       </View>
 
       <ScrollView
+        key={section}
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       >
-        {/* ─── Cover Art Section ─── */}
-        <View style={styles.coverSection}>
-          <TouchableOpacity
-            style={styles.coverImageWrapper}
-            activeOpacity={0.85}
-            onPress={handlePickImage}
-          >
-            {coverPreview ? (
-              <CoverImage source={coverPreview} style={styles.coverImage} />
-            ) : (
-              <View
-                style={{
-                  flex: 1,
-                  justifyContent: 'center',
-                  alignItems: 'center',
+        {editingLyrics ? (
+          <View style={styles.lyricsEditor}>
+            <View style={styles.lyricsHeader}>
+              <Text style={styles.lyricsTitle}>{translate('lyrics')}</Text>
+              {lyricsFormat && <Text style={styles.label}>{lyricsFormat}</Text>}
+            </View>
+            <TextInput
+              accessibilityLabel={translate('lyricsInput')}
+              style={styles.lyricsInput}
+              value={lyrics}
+              onChangeText={mark('lyrics', setLyrics)}
+              multiline
+              placeholder={translate('lyricsEmpty')}
+              placeholderTextColor={colors.secondary}
+              textAlignVertical="top"
+            />
+          </View>
+        ) : (
+          <>
+            <View style={styles.coverRow}>
+              <TouchableOpacity
+                accessible={false}
+                importantForAccessibility="no"
+                style={styles.coverButton}
+                onPress={showCoverActions}
+              >
+                {coverPreview ? (
+                  <CoverImage source={coverPreview} style={styles.coverImage} />
+                ) : (
+                  <Ionicons
+                    name="image-outline"
+                    size={24}
+                    color={colors.secondary}
+                  />
+                )}
+              </TouchableOpacity>
+              <View style={styles.coverDetails}>
+                <Text style={styles.coverTitle}>
+                  {translate('trackEditCover')}
+                </Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={translate('trackEditCoverAction')}
+                  style={styles.coverAction}
+                  onPress={showCoverActions}
+                >
+                  <Ionicons
+                    name="image-outline"
+                    size={16}
+                    color={accentColor}
+                  />
+                  <Text
+                    style={[styles.coverActionText, { color: accentColor }]}
+                  >
+                    {translate('trackEditChangeCover')}
+                  </Text>
+                </TouchableOpacity>
+                {coverAction !== 'keep' && (
+                  <Text accessibilityLiveRegion="polite" style={styles.label}>
+                    {translate(
+                      coverAction === 'replace'
+                        ? 'newCoverReady'
+                        : 'coverWillBeRemoved',
+                    )}
+                  </Text>
+                )}
+              </View>
+            </View>
+            <View style={styles.fields}>
+              <View style={styles.field}>
+                <Text style={styles.label}>{translate('trackTitleLabel')}</Text>
+                <TextInput
+                  accessibilityLabel={translate('trackTitleLabel')}
+                  style={styles.fieldInput}
+                  value={title}
+                  onChangeText={mark('title', setTitle)}
+                  placeholder={translate('trackTitle')}
+                  placeholderTextColor={colors.secondary}
+                />
+              </View>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={translate('editArtists')}
+                accessibilityValue={artist ? { text: artist } : undefined}
+                style={styles.artistField}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  edited.current.credits = true;
+                  setCreditsOpen(true);
                 }}
               >
-                <Ionicons name="image-outline" size={40} color="#555" />
-              </View>
-            )}
-            <View style={styles.coverOverlayBadge}>
-              <Ionicons name="camera" size={18} color="#fff" />
-            </View>
-          </TouchableOpacity>
-
-          <View style={styles.coverActionsRow}>
-            <TouchableOpacity
-              style={[styles.coverActionButton, { borderColor: accentColor }]}
-              onPress={handlePickImage}
-              activeOpacity={0.7}
-            >
-              <Ionicons
-                name="image-outline"
-                size={16}
-                color={accentColor}
-                style={{ marginRight: 6 }}
-              />
-              <Text style={[styles.coverActionText, { color: accentColor }]}>{translate('choosePhoto')}</Text>
-            </TouchableOpacity>
-
-            {coverPreview && (
-              <TouchableOpacity
-                style={styles.coverRevertButton}
-                onPress={handleRemoveCover}
-                activeOpacity={0.7}
-              >
+                <View style={styles.artistValue}>
+                  <Text style={styles.label}>{translate('artists')}</Text>
+                  <Text style={styles.fieldInput}>
+                    {artist || translate('addArtists')}
+                  </Text>
+                </View>
                 <Ionicons
-                  name="trash-outline"
+                  name="chevron-forward"
                   size={16}
-                  color="#ff6b6b"
-                  style={{ marginRight: 4 }}
+                  color={colors.secondary}
                 />
-                <Text style={[styles.coverRevertText, { color: '#ff6b6b' }]}>{translate('remove')}</Text>
               </TouchableOpacity>
-            )}
-
-            {hasCustomCover && (
-              <TouchableOpacity
-                style={styles.coverRevertButton}
-                onPress={handleRevertCover}
-                activeOpacity={0.7}
+              <View
+                style={[
+                  styles.albumRow,
+                  stackAlbumFields && styles.stackedAlbumRow,
+                ]}
               >
-                <Ionicons
-                  name="reload-outline"
-                  size={16}
-                  color="#8E8E93"
-                  style={{ marginRight: 4 }}
-                />
-                <Text style={styles.coverRevertText}>{translate('reset')}</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {coverAction === 'replace' && (
-            <Text style={[styles.coverStatusText, { color: accentColor }]}>{translate('newCoverReady')}</Text>
-          )}
-          {coverAction === 'remove' && (
-            <Text style={[styles.coverStatusText, { color: '#ff6b6b' }]}>{translate('coverWillBeRemoved')}</Text>
-          )}
-        </View>
-
-        {/* ─── Auto-fill Metadata from Internet ─── */}
-        <View style={styles.cardSection}>
-          <View style={styles.sectionHeaderRow}>
-            <Ionicons
-              name="globe-outline"
-              size={18}
-              color={accentColor}
-              style={{ marginRight: 6 }}
-            />
-            <Text style={styles.sectionTitle}>{translate('metadataAutofill')}</Text>
-          </View>
-          <Text style={styles.sectionSubtitle}>{translate('metadataAutofillDescription')}</Text>
-
-          <View style={styles.searchRow}>
-            <TextInput
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
-              value={metadataQuery}
-              onChangeText={setMetadataQuery}
-              placeholder={translate('metadataPlaceholder')}
-              placeholderTextColor="#666"
-              autoCorrect={false}
-            />
-            <TouchableOpacity
-              style={[styles.searchButton, { backgroundColor: accentColor }]}
-              onPress={handleSearchMetadata}
-              disabled={isSearchingMetadata}
-              activeOpacity={0.8}
-            >
-              {isSearchingMetadata ? (
-                <ActivityIndicator color="#1c1c1e" size="small" />
-              ) : (
-                <Ionicons name="search" size={20} color="#1c1c1e" />
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {metadataResults.length > 0 && (
-            <View style={styles.resultsContainer}>
-              <View style={styles.resultsHeader}>
-                <Text style={styles.resultsCountText}>
-                  {translate('metadataMatches', { count: metadataResults.length })}
-                </Text>
-                <TouchableOpacity onPress={() => setMetadataResults([])}>
-                  <Text style={styles.closeResultsText}>{translate('close')}</Text>
-                </TouchableOpacity>
-              </View>
-
-              {metadataResults.map((res, idx) => (
-                <TouchableOpacity
-                  key={`meta-${idx}`}
-                  style={styles.metadataResultItem}
-                  activeOpacity={0.7}
-                  onPress={() => handleApplyMetadata(res)}
-                >
-                  <CoverImage
-                    source={res.cover_url}
-                    style={styles.resultThumb}
+                <View style={[styles.field, styles.albumField]}>
+                  <Text style={styles.label}>{translate('album')}</Text>
+                  <TextInput
+                    accessibilityLabel={translate('album')}
+                    style={styles.fieldInput}
+                    value={album}
+                    onChangeText={mark('album', setAlbum)}
+                    placeholder={translate('albumName')}
+                    placeholderTextColor={colors.secondary}
                   />
-                  <View style={styles.resultInfo}>
-                    <Text style={styles.resultTitle} numberOfLines={1}>
-                      {res.title}
-                    </Text>
-                    <Text style={styles.resultMeta} numberOfLines={1}>
-                      {res.artist} {res.album ? `• ${res.album}` : ''}{' '}
-                      {res.year ? `(${res.year})` : ''}
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.applyBadge,
-                      { backgroundColor: accentColor },
-                    ]}
-                  >
-                    <Text style={styles.applyBadgeText}>{translate('apply')}</Text>
-                  </View>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-        </View>
-
-        {/* ─── Track Fields ─── */}
-        <View style={styles.fieldsContainer}>
-          <Text style={styles.label}>{translate('trackTitleLabel')}</Text>
-          <TextInput
-            style={styles.input}
-            value={title}
-            onChangeText={mark('title', setTitle)}
-            placeholder={translate('trackTitle')}
-            placeholderTextColor="#666"
-          />
-
-          <Text style={styles.label}>{translate('artist')}</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('editArtists')} onPress={() => { edited.current.credits = true; setCreditsOpen(true); }} style={styles.input}>
-            <Text style={{ color: '#fff' }}>{translate('editCreditsFrom', { artists: artist || translate('addArtists') })}</Text>
-          </TouchableOpacity>
-          <ArtistCreditsEditor visible={creditsOpen} onClose={() => setCreditsOpen(false)} entity={credits} entityId={trackId} scope="track" onSaved={(dto) => { edited.current.credits = true; setCredits(dto); Alert.alert(translate('saved'), translate('creditsAlreadySaved')); }} />
-
-          <Text style={styles.label}>{translate('album')}</Text>
-          <TextInput
-            style={styles.input}
-            value={album}
-            onChangeText={mark('album', setAlbum)}
-            placeholder={translate('albumName')}
-            placeholderTextColor="#666"
-          />
-
-          <Text style={styles.label}>{translate('albumPosition')}</Text>
-          <TextInput
-            style={styles.input}
-            value={albumPosition}
-            onChangeText={mark('albumPosition', setAlbumPosition)}
-            placeholder={translate('albumPositionPlaceholder')}
-            placeholderTextColor="#666"
-            keyboardType="numbers-and-punctuation"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-        </View>
-
-        {/* ─── Lyrics Section ─── */}
-        <View style={styles.cardSection}>
-          <View style={styles.sectionHeaderRow}>
-            <Ionicons
-              name="musical-notes-outline"
-              size={18}
-              color={accentColor}
-              style={{ marginRight: 6 }}
-            />
-            <Text style={styles.sectionTitle}>{translate('lyricsSource')}</Text>
-          </View>
-
-          <View style={styles.searchRow}>
-            <TextInput
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
-              value={lyricsQuery}
-              onChangeText={setLyricsQuery}
-              placeholder={translate('lyricsSearchPlaceholder')}
-              placeholderTextColor="#666"
-              autoCorrect={false}
-            />
-            <TouchableOpacity
-              style={[styles.searchButton, { backgroundColor: accentColor }]}
-              onPress={handleSearchLyrics}
-              disabled={isSearchingLyrics}
-              activeOpacity={0.8}
-            >
-              {isSearchingLyrics ? (
-                <ActivityIndicator color="#1c1c1e" size="small" />
-              ) : (
-                <Ionicons name="search" size={20} color="#1c1c1e" />
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {lyricsResults.length > 0 && (
-            <View style={styles.resultsContainer}>
-              {lyricsResults.slice(0, 5).map((res, idx) => (
-                <TouchableOpacity
-                  key={`lyric-${idx}`}
-                  style={styles.resultItem}
-                  onPress={() => handleSelectLyric(res)}
+                </View>
+                <View
+                  style={[
+                    styles.field,
+                    styles.positionField,
+                    stackAlbumFields && styles.stackedPositionField,
+                  ]}
                 >
-                  <Text style={styles.resultTitle}>
-                    {res.trackName} - {res.artistName}
+                  <Text style={styles.label}>
+                    {translate('trackEditAlbumPosition')}
                   </Text>
-                  <Text style={styles.resultMeta}>
-                    [{res.syncedLyrics ? translate('syncedLyrics') : translate('plainLyrics')}] {res.albumName}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                  <TextInput
+                    accessibilityLabel={translate('albumPosition')}
+                    style={styles.fieldInput}
+                    value={albumPosition}
+                    onChangeText={mark('albumPosition', setAlbumPosition)}
+                    placeholder="–"
+                    placeholderTextColor={colors.secondary}
+                    keyboardType="numbers-and-punctuation"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                </View>
+              </View>
             </View>
-          )}
-
-          <Text style={[styles.label, { marginTop: 14 }]}>{translate('lyricsInput')}</Text>
-          <TextInput
-            style={styles.textArea}
-            value={lyrics}
-            onChangeText={mark('lyrics', setLyrics)}
-            multiline
-            placeholder={translate('lyricsEmpty')}
-            placeholderTextColor="#666"
-            textAlignVertical="top"
-          />
-        </View>
-
-        {/* ─── Save Button ─── */}
-        <TouchableOpacity
-          style={[styles.saveButton, { backgroundColor: accentColor }]}
-          onPress={handleSave}
-          disabled={isSaving}
-          activeOpacity={0.85}
-        >
-          {isSaving ? (
-            <ActivityIndicator color="#1c1c1e" size="small" />
-          ) : (
-            <Text style={styles.saveButtonText}>{translate('saveChanges')}</Text>
-          )}
-        </TouchableOpacity>
-
-        <View style={{ height: 50 }} />
+          </>
+        )}
       </ScrollView>
+
+      <View
+        style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 14) }]}
+      >
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          {[
+            { id: 'metadata', label: translate('trackEditMetadata') },
+            { id: 'lyrics', label: translate('lyrics') },
+          ].map(({ id, label }) => (
+            <TouchableOpacity
+              key={id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: section === id }}
+              style={[styles.tab, section === id && styles.selectedTab]}
+              onPress={() => changeSection(id)}
+            >
+              <Text
+                style={[
+                  styles.tabLabel,
+                  section === id && { color: accentColor },
+                ]}
+              >
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.dockActions}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={searchLabel}
+            style={styles.secondaryButton}
+            onPress={() => {
+              Keyboard.dismiss();
+              setSearchOpen(true);
+            }}
+            disabled={busy}
+          >
+            {fontScale <= 1.3 && (
+              <Ionicons name="search" size={17} color={colors.text} />
+            )}
+            <Text style={styles.secondaryButtonText}>{searchLabel}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={translate('saveChanges')}
+            accessibilityState={{ disabled: busy, busy: isSaving }}
+            style={[styles.saveButton, { backgroundColor: accentColor }]}
+            onPress={handleSave}
+            disabled={busy}
+          >
+            {isSaving ? (
+              <ActivityIndicator color={colors.saveText} />
+            ) : (
+              <Text style={styles.saveButtonText}>{translate('save')}</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {searchOpen && (
+        <TrackEditSearchSheet
+          kind={section}
+          accentColor={accentColor}
+          initialQuery={
+            searchQueries[section] ?? [artist, title].filter(Boolean).join(' ')
+          }
+          onQueryChange={(query) =>
+            setSearchQueries((queries) => ({ ...queries, [section]: query }))
+          }
+          onClose={() => setSearchOpen(false)}
+          onSelect={editingLyrics ? handleSelectLyric : handleApplyMetadata}
+        />
+      )}
+      <ArtistCreditsEditor
+        visible={creditsOpen}
+        onClose={() => setCreditsOpen(false)}
+        entity={{ ...credits, title }}
+        entityId={trackId}
+        scope="track"
+        onSaved={(dto) => {
+          edited.current.credits = true;
+          setCredits(dto);
+          Alert.alert(translate('saved'), translate('creditsAlreadySaved'));
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }

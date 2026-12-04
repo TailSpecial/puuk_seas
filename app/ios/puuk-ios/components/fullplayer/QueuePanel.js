@@ -9,7 +9,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  LayoutAnimation,
   View,
   Text,
   StyleSheet,
@@ -27,16 +26,11 @@ import ArtistSelector from '../../shared/components/ArtistSelector';
 import ShuffleIcon from '../../shared/components/ShuffleIcon';
 import PlayerArtistLine from './PlayerArtistLine';
 import PlayerHeader from './PlayerHeader';
-import playerStyles, { QUEUE_COVER_SIZE, QUEUE_CONTENT_EXPANSION, PLAYER_HEADER_CONTENT_GAP } from './playerStyles';
+import playerStyles, { QUEUE_COVER_SIZE, PLAYER_HEADER_CONTENT_GAP } from './playerStyles';
 import { getTrackId } from '../../shared/domain/trackAdapter';
 import { queueKey } from '../../utils/queueIdentity';
 
 const DraggedCell = createContext(null);
-const REMOVE_ROW_ANIMATION = {
-  duration: 220,
-  delete: { type: 'easeOut', property: 'opacity', duration: 155 },
-  update: { type: 'easeInEaseOut' },
-};
 const REPEAT_MODE_KEYS = { off: 'repeatOff', all: 'repeatAll', one: 'repeatOne' };
 const QUEUE_ICON_PATHS = {
   repeat:
@@ -264,11 +258,34 @@ function QueuePanel({
   }), [rowHeight]);
   const { move, remove, autoplayEnabled, repeatMode } = controls;
   const reduceMotion = useReducedMotion();
+  const [exits, setExits] = useState([]);
+  const finishExit = useCallback(exit => {
+    setExits(current => current.includes(exit) ? current.filter(row => row !== exit) : current);
+  }, []);
   const removeRow = useCallback(key => {
     if (!remove) return;
-    if (!reduceMotion) LayoutAnimation.configureNext(REMOVE_ROW_ANIMATION);
+    const queue = latest.current;
+    const index = queue.findIndex(track => queueKey(track) === key);
+    if (index < 0) return;
+    const next = queue[index + 1];
+    const exit = { item: queue[index], key, index, nextKey: next && queueKey(next), fadeOnly: reduceMotion };
+    setExits(current => [...current.filter(row => row.key !== key), exit]);
     remove(key);
   }, [remove, reduceMotion]);
+
+  // Keep the original keyed cell mounted until its visible height reaches zero.
+  // Playback, taps and dragging still address indices in the live queue.
+  const displayQueue = useMemo(() => {
+    if (!exits.length) return upNextQueue;
+    const rows = [...upNextQueue];
+    for (let i = exits.length - 1; i >= 0; i--) {
+      const exit = exits[i];
+      if (rows.some(track => queueKey(track) === exit.key)) continue;
+      const next = exit.nextKey ? rows.findIndex(track => queueKey(track) === exit.nextKey) : -1;
+      rows.splice(next < 0 ? Math.min(exit.index, rows.length) : next, 0, exit.item);
+    }
+    return rows;
+  }, [upNextQueue, exits]);
   const emptyList = useMemo(() => (
     <View style={styles.empty}>
       <Ionicons name={autoplayEnabled ? 'infinite' : 'list-outline'} size={32} color="rgba(255,255,255,0.5)" />
@@ -283,7 +300,9 @@ function QueuePanel({
     </View>
   ), [autoplayEnabled, repeatMode, translate]);
 
-  const renderItem = useCallback(({ item, index }) => {
+  const renderItem = useCallback(({ item, index: displayIndex }) => {
+    const index = exits.length ? upNextQueue.indexOf(item) : displayIndex;
+    const exit = index < 0 ? exits.find(row => row.item === item) : null;
     const from = preview?.from;
     const to = preview?.to;
     let shift = 0;
@@ -292,6 +311,8 @@ function QueuePanel({
     return (
       <QueueRow
         item={item}
+        exit={exit}
+        onExitEnd={finishExit}
         index={index}
         previous={upNextQueue[index - 1]}
         next={upNextQueue[index + 1]}
@@ -309,7 +330,7 @@ function QueuePanel({
         onDragEnd={endDrag}
       />
     );
-  }, [preview, rowHeight, upNextQueue, playTrack, move, removeRow, onArtistPress,
+  }, [preview, rowHeight, upNextQueue, exits, finishExit, playTrack, move, removeRow, onArtistPress,
     onAlbumPress, dragScroll, startDrag, updateDrag, endDrag]);
 
   return (
@@ -417,7 +438,7 @@ function QueuePanel({
           <MaskedView style={styles.list} maskElement={QUEUE_MASK}>
             <FlatList
               ref={list}
-              data={upNextQueue}
+              data={displayQueue}
               extraData={preview}
               keyExtractor={queueKey}
               CellRendererComponent={QueueCell}
@@ -426,7 +447,7 @@ function QueuePanel({
               onLayout={handleListLayout}
               onScroll={handleListScroll}
               scrollEventThrottle={16}
-              getItemLayout={getItemLayout}
+              getItemLayout={exits.length ? undefined : getItemLayout}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.listContent}
               ListEmptyComponent={emptyList}
@@ -486,7 +507,7 @@ const styles = StyleSheet.create({
   modeActive: { backgroundColor: 'rgba(255,255,255,0.85)' },
   clearQueue: { flex: 0, width: 44 },
   badge: { fontSize: 12, fontWeight: '800', color: '#242026', marginLeft: 2 },
-  list: { flex: 1, marginHorizontal: -QUEUE_CONTENT_EXPANSION },
+  list: { flex: 1 },
   listContent: { paddingBottom: 30, flexGrow: 1 },
   empty: {
     flex: 1,
