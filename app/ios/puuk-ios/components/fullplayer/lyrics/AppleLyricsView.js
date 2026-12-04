@@ -7,6 +7,7 @@ import { parseLyricsResult } from '../../../offline/lyrics/provider';
 import { useTranslation } from '../../../shared/localization/useLanguage';
 import { getTrackId } from '../../../shared/domain/trackAdapter';
 import { TopBlurOverlay, BottomBlurOverlay } from '../BlurOverlays';
+import PlayerArtistLine from '../PlayerArtistLine';
 import ReactLyricsBody, { LYRIC_LINE_STYLE } from './ReactLyricsBody';
 import SwiftLyricsBody, { hasSwiftLyrics } from './SwiftLyricsBody';
 
@@ -118,6 +119,7 @@ const AppleLyricsView = ({
   trackIsLiked,
   displayTitle,
   displayArtist,
+  playbackRate,
   insets,
   width,
   height,
@@ -218,7 +220,9 @@ const AppleLyricsView = ({
           <View style={styles.lyricsMiniArtSpacer} />
           <Animated.View style={[styles.lyricsMiniTextContainer, lyricsMiniTextAnimatedStyle]}>
             <Text style={styles.lyricsMiniTitle} numberOfLines={1}>{displayTitle}</Text>
-            <Text style={styles.lyricsMiniArtist} numberOfLines={1}>{displayArtist}</Text>
+            <PlayerArtistLine playbackRate={playbackRate}>
+              <Text style={styles.lyricsMiniArtist} numberOfLines={1}>{displayArtist}</Text>
+            </PlayerArtistLine>
           </Animated.View>
         </TouchableOpacity>
         <Animated.View style={lyricsMiniHeartAnimatedStyle}>
@@ -235,7 +239,8 @@ const AppleLyricsView = ({
     </GestureDetector>
   ), [lyricsHeaderSwipeGesture, styles, lyricsMiniHeaderAnimatedStyle,
     lyricsMiniTextAnimatedStyle, lyricsMiniHeartAnimatedStyle, insets?.top,
-    onCloseLyrics, displayTitle, displayArtist, onToggleLike, trackIsLiked, translate]);
+    onCloseLyrics, displayTitle, displayArtist, playbackRate, onToggleLike, trackIsLiked, translate]);
+  const isActive = isLyricsView && !isQueueVisible;
 
   return (
     <>
@@ -254,11 +259,9 @@ const AppleLyricsView = ({
               zIndex: 5,
             },
           ]}
-          pointerEvents={
-            !isPlayerVisible || isQueueVisible || !isLyricsView
-              ? 'none'
-              : 'auto'
-          }
+          pointerEvents={isActive ? 'auto' : 'none'}
+          accessibilityElementsHidden={!isActive}
+          importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
         >
           {/* Header changes with track/actions, never with audio position. */}
           {renderedHeader}

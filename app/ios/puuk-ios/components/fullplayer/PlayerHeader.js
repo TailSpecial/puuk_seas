@@ -48,7 +48,6 @@ export default function PlayerHeader({
   handleMenuAction,
   menuActions,
   menuOnly = false,
-  leadingActions,
   reverbControl,
   playbackRate,
   playbackTrackId,
@@ -103,7 +102,6 @@ export default function PlayerHeader({
 
   const menu = (
     <View style={styles.topHeaderRight}>
-      {leadingActions}
       <TrackLoadingBadge
         isLoading={isLoading}
         isBufferingSlow={isBufferingSlow}

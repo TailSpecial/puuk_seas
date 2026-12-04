@@ -50,10 +50,11 @@ import AppleLyricsView from './fullplayer/lyrics/AppleLyricsView';
 import usePlayerLyrics from './fullplayer/lyrics/usePlayerLyrics';
 import { PlaybackProgressClock } from './fullplayer/ProgressBar';
 import QueuePanel from './fullplayer/QueuePanel';
+import PlayerArtistLine from './fullplayer/PlayerArtistLine';
 import PlayerControls from './fullplayer/PlayerControls';
 import PlayerNetworkBanner from './fullplayer/PlayerNetworkBanner';
 import PlayerHeader from './fullplayer/PlayerHeader';
-import usePlayerCoverColors from './fullplayer/usePlayerCoverColors';
+import useTrackCoverColors from '../shared/media/useTrackCoverColors';
 import AmbientBackground from './fullplayer/AmbientBackground';
 import styles, { QUEUE_COVER_SIZE, PLAYER_HEADER_CONTENT_GAP } from './fullplayer/playerStyles';
 
@@ -343,7 +344,7 @@ const FullPlayerModal = ({
     return null;
   }, [nextTrack, upNextQueue, currentTrack]);
 
-  const [coverAccentColor, nextCoverColor, coverColorPending] = usePlayerCoverColors(
+  const [coverAccentColor, nextCoverColor, coverColorPending] = useTrackCoverColors(
     currentTrack, effectiveNextTrack, isPlayerVisible,
   );
 
@@ -1244,6 +1245,7 @@ const FullPlayerModal = ({
             trackIsLiked={trackIsLiked}
             displayTitle={displayTitle}
             displayArtist={displayArtist}
+            playbackRate={playbackRate}
             insets={insets}
             width={width}
             height={height}
@@ -1383,18 +1385,20 @@ const FullPlayerModal = ({
                           <Text style={styles.titleText} numberOfLines={1}>
                             {displayTitle}
                           </Text>
-                          <ArtistSelector
-                            entity={activeTrack}
-                            identity={getTrackId(currentTrack)}
-                            display={displayArtist}
-                            onSelect={onArtistPress}
-                            onAlbumSelect={onAlbumPress}
-                            disabled={isEffectivelyCompact}
-                            triggerTestID="player-artist-button"
-                            controlStyle={styles.artistButton}
-                            textStyle={styles.artistText}
-                            numberOfLines={1}
-                          />
+                          <PlayerArtistLine playbackRate={playbackRate}>
+                            <ArtistSelector
+                              entity={activeTrack}
+                              identity={getTrackId(currentTrack)}
+                              display={displayArtist}
+                              onSelect={onArtistPress}
+                              onAlbumSelect={onAlbumPress}
+                              disabled={isEffectivelyCompact}
+                              triggerTestID="player-artist-button"
+                              controlStyle={styles.artistButton}
+                              textStyle={styles.artistText}
+                              numberOfLines={1}
+                            />
+                          </PlayerArtistLine>
                         </Animated.View>
                         <Animated.View style={trackInfoHeartAnimatedStyle}>
                           <TouchableOpacity
@@ -1440,8 +1444,6 @@ const FullPlayerModal = ({
                 upNextQueue={upNextQueue}
                 playTrack={playTrack}
                 currentTrack={activeTrack}
-                isLiked={trackIsLiked}
-                onToggleLike={onToggleLike}
                 onArtistPress={onArtistPress}
                 onAlbumPress={onAlbumPress}
                 onCloseQueue={closeQueue}
@@ -1449,10 +1451,7 @@ const FullPlayerModal = ({
                 menuActions={menuActions}
                 handleMenuAction={handleMenuAction}
                 controls={queueControls}
-                reverbControl={reverbControl}
                 playbackRate={playbackRate}
-                onPlaybackRateChange={onPlaybackRateChange}
-                onSpeedControlVisibilityChange={setIsSpeedControlOpen}
               />
             </View>
 

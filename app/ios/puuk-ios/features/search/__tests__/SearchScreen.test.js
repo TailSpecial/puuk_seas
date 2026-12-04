@@ -255,6 +255,9 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
       renderer.root.findAll((n) => n.props.children === 'Legacy Search Track')
         .length,
     ).toBeGreaterThan(0);
+    expect(renderer.root.findAllByType(Text).some(({ props }) =>
+      React.Children.toArray(props.children).includes('Search Album'),
+    )).toBe(false);
 
     // Verify fallback coverArt
     const coverImage = renderer.root.findByProps({

@@ -308,6 +308,7 @@ export default function SearchScreen({
       currentTrack={currentTrack}
       playing={isPlaying}
       accentColor={accentColor}
+      style={styles.trackRow}
       onPlayTrack={handleTrackPress}
       onPressEllipsis={onPressEllipsis}
     />
@@ -568,6 +569,9 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
+  },
+  trackRow: {
+    paddingLeft: 0,
   },
 
   // ── Section ──

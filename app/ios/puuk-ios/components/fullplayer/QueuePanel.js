@@ -23,16 +23,16 @@ import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import QueueItem from '../QueueItem';
 import ArtistSelector from '../../shared/components/ArtistSelector';
+import ShuffleIcon from '../../shared/components/ShuffleIcon';
+import PlayerArtistLine from './PlayerArtistLine';
 import PlayerHeader from './PlayerHeader';
-import playerStyles, { QUEUE_COVER_SIZE, PLAYER_HEADER_CONTENT_GAP } from './playerStyles';
+import playerStyles, { QUEUE_COVER_SIZE, QUEUE_CONTENT_EXPANSION, PLAYER_HEADER_CONTENT_GAP } from './playerStyles';
 import { getTrackId } from '../../shared/domain/trackAdapter';
 import { queueKey } from '../../utils/queueIdentity';
 
 const DraggedCell = createContext(null);
 const REPEAT_MODE_KEYS = { off: 'repeatOff', all: 'repeatAll', one: 'repeatOne' };
 const QUEUE_ICON_PATHS = {
-  shuffle:
-    'M2 6h4.5c5 0 6 12 11 12H22m-3-3 3 3-3 3M2 18h4.5c1.4 0 2.5-.9 3.5-2.3m4-7.4C15 6.9 16.1 6 17.5 6H22m-3-3 3 3-3 3',
   repeat:
     'M2 11V9a3 3 0 0 1 3-3h16m-3-3 3 3-3 3M22 13v2a3 3 0 0 1-3 3H3m3-3-3 3 3 3',
   autoplay:
@@ -45,13 +45,15 @@ const QUEUE_ICON_PATHS = {
 
 function QueueActionIcon({ name, active }) {
   const size = name === 'autoplay' ? 26 : 24;
+  const color = active ? '#242026' : 'rgba(255,255,255,0.9)';
+  if (name === 'shuffle') return <ShuffleIcon size={size} color={color} />;
   return (
     <Svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke={active ? '#242026' : 'rgba(255,255,255,0.9)'}
+      stroke={color}
       strokeWidth={name === 'clear' ? 1.8 : 2}
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -74,7 +76,7 @@ function QueueCell({ index, style, children, ...props }) {
 }
 
 const QueueRow = React.memo(function QueueRow({
-  item, index, previous, next, first,
+  item, index, previous, next,
   playTrack, moveTrack, removeTrack,
   ...presentation
 }) {
@@ -91,7 +93,6 @@ const QueueRow = React.memo(function QueueRow({
       onMove={move}
       canMoveUp={Boolean(previous)}
       canMoveDown={Boolean(next)}
-      onPlayNext={() => moveTrack?.(queueKey(item), queueKey(first))}
     />
   );
 });
@@ -131,18 +132,13 @@ function QueuePanel({
   upNextQueue = [],
   playTrack,
   currentTrack,
-  isLiked,
-  onToggleLike,
   onArtistPress,
   onAlbumPress,
   onCloseQueue,
   onClose,
   menuActions,
   handleMenuAction,
-  reverbControl,
   playbackRate,
-  onPlaybackRateChange,
-  onSpeedControlVisibilityChange,
   onCoverLayout,
   controls = {},
 }) {
@@ -286,7 +282,6 @@ function QueuePanel({
         index={index}
         previous={upNextQueue[index - 1]}
         next={upNextQueue[index + 1]}
-        first={upNextQueue[0]}
         playTrack={playTrack}
         moveTrack={move}
         removeTrack={remove}
@@ -320,37 +315,11 @@ function QueuePanel({
                 displayTitle={currentTrack?.title}
                 menuActions={menuActions}
                 handleMenuAction={handleMenuAction}
-                reverbControl={reverbControl}
-                playbackRate={playbackRate}
-                playbackTrackId={getTrackId(currentTrack)}
-                onPlaybackRateChange={onPlaybackRateChange}
-                onSpeedControlVisibilityChange={onSpeedControlVisibilityChange}
-                leadingActions={(
-                  <TouchableOpacity
-                    onPress={onToggleLike}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isLiked ? translate('removeFromFavorites') : translate('addFavoriteShort')
-                    }
-                    accessibilityState={{ selected: !!isLiked }}
-                    style={styles.like}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  >
-                    <Ionicons
-                      name={isLiked ? 'heart' : 'heart-outline'}
-                      size={22}
-                      color={isLiked ? '#ff2d55' : 'white'}
-                    />
-                  </TouchableOpacity>
-                )}
               />
             </View>
             <View style={{ height: 11 + PLAYER_HEADER_CONTENT_GAP }} pointerEvents="none" />
             <View
-              style={[
-                styles.nowPlaying,
-                onPlaybackRateChange && styles.nowPlayingWithEffects,
-              ]}
+              style={styles.nowPlaying}
               onLayout={(event) => {
                 const { x, y, height } = event.nativeEvent.layout;
                 onCoverLayout?.({ x, y: y + (height - QUEUE_COVER_SIZE) / 2, width: QUEUE_COVER_SIZE, height: QUEUE_COVER_SIZE });
@@ -368,17 +337,19 @@ function QueuePanel({
                 <Text numberOfLines={1} style={styles.currentTitle}>
                   {currentTrack?.title}
                 </Text>
-                <ArtistSelector
-                  entity={currentTrack}
-                  identity={getTrackId(currentTrack)}
-                  display={currentTrack?.artist}
-                  onSelect={onArtistPress}
-                  onAlbumSelect={onAlbumPress}
-                  controlStyle={playerStyles.artistButton}
-                  textStyle={styles.currentArtist}
-                  numberOfLines={1}
-                  triggerTestID="queue-artist-button"
-                />
+                <PlayerArtistLine playbackRate={playbackRate}>
+                  <ArtistSelector
+                    entity={currentTrack}
+                    identity={getTrackId(currentTrack)}
+                    display={currentTrack?.artist}
+                    onSelect={onArtistPress}
+                    onAlbumSelect={onAlbumPress}
+                    controlStyle={playerStyles.artistButton}
+                    textStyle={styles.currentArtist}
+                    numberOfLines={1}
+                    triggerTestID="queue-artist-button"
+                  />
+                </PlayerArtistLine>
               </View>
             </View>
           </Animated.View>
@@ -476,10 +447,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 14,
-    paddingRight: 140,
+    paddingRight: 44,
     gap: 12,
   },
-  nowPlayingWithEffects: { paddingRight: 172 },
   currentCover: {
     width: QUEUE_COVER_SIZE,
     height: QUEUE_COVER_SIZE,
@@ -489,12 +459,6 @@ const styles = StyleSheet.create({
   currentArtist: {
     ...playerStyles.artistText,
     fontSize: 15,
-  },
-  like: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   modes: { flexDirection: 'row', gap: 12, marginBottom: 10 },
   mode: {
@@ -509,7 +473,7 @@ const styles = StyleSheet.create({
   modeActive: { backgroundColor: 'rgba(255,255,255,0.85)' },
   clearQueue: { flex: 0, width: 44 },
   badge: { fontSize: 12, fontWeight: '800', color: '#242026', marginLeft: 2 },
-  list: { flex: 1 },
+  list: { flex: 1, marginHorizontal: -QUEUE_CONTENT_EXPANSION },
   listContent: { paddingBottom: 30, flexGrow: 1 },
   empty: {
     flex: 1,

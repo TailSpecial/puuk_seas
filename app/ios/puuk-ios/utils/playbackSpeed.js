@@ -2,6 +2,10 @@ export const MIN_PLAYBACK_RATE = 0.75;
 export const MAX_PLAYBACK_RATE = 1.5;
 export const PLAYBACK_RATE_STEP = 0.005;
 
+export function formatPlaybackRate(rate) {
+  return `${Number(rate.toFixed(3))}×`;
+}
+
 export function normalizePlaybackRate(value) {
   if (!Number.isFinite(value)) return null;
   const clamped = Math.min(

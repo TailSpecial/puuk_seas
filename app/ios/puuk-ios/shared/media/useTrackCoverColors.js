@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { authFetch } from '../../shared/api/api';
-import { getTrackId } from '../../shared/domain/trackAdapter';
+import { authFetch } from '../api/api';
+import { getTrackId } from '../domain/trackAdapter';
 
 function colorKey(track) {
   const id = getTrackId(track);
   return id === null || track.cover_color ? null : JSON.stringify([String(id), track.cover_version]);
 }
 
-export default function usePlayerCoverColors(current, next, visible) {
+export default function useTrackCoverColors(current, next, visible) {
   const currentKey = colorKey(current);
   const nextKey = colorKey(next);
   const requests = useRef(new Map());

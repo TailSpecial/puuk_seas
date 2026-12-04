@@ -1,8 +1,10 @@
 import { Dimensions, StyleSheet } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
+const PLAYER_SIDE_INSET = 30;
 
 export const QUEUE_COVER_SIZE = 54;
+export const QUEUE_CONTENT_EXPANSION = PLAYER_SIDE_INSET - 16;
 export const PLAYER_HEADER_CONTENT_GAP = 12;
 
 const styles = StyleSheet.create({
@@ -12,7 +14,7 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     alignItems: 'center',
-    paddingHorizontal: 30,
+    paddingHorizontal: PLAYER_SIDE_INSET,
     justifyContent: 'space-between',
     paddingTop: 10,
     paddingBottom: 20,
@@ -61,14 +63,11 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   topMenuButtonActive: {
     backgroundColor: 'rgba(255, 255, 255, 0.28)',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   artContainer: {
     width: width - 60,

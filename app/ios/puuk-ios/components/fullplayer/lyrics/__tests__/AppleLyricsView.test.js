@@ -311,6 +311,19 @@ describe('AppleLyricsView', () => {
     expect(renderer.root.findAllByType(Text).find(node => node.props.children === defaultProps.displayTitle).props).toBe(title);
     act(() => { renderer.update(<AppleLyricsView {...defaultProps} currentTime={2.2} displayTitle="New title" />); });
     expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'New title')).toBe(true);
+    const speedBadge = () =>
+      renderer.root.findAllByType(Text).find(
+        (node) => node.props.accessibilityLabel === 'Playback speed 0.8×',
+      );
+    expect(speedBadge()).toBeUndefined();
+    act(() => {
+      renderer.update(<AppleLyricsView {...defaultProps} playbackRate={0.8} />);
+    });
+    expect(speedBadge()?.props.children).toBe('0.8×');
+    act(() => {
+      renderer.update(<AppleLyricsView {...defaultProps} playbackRate={1} />);
+    });
+    expect(speedBadge()).toBeUndefined();
     act(() => { renderer.unmount(); });
   });
 

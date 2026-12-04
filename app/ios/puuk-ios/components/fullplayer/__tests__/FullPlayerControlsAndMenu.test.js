@@ -621,7 +621,7 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
       expect(root.findAllByProps({ testID: 'player-artist-button' })).toHaveLength(0);
     });
 
-    it('renders long artist names with ellipsis without breaking layout', async () => {
+    it('keeps long artist names on one line beside the playback rate badge', async () => {
       const longArtistTrack = {
         id: 'trk-102',
         title: 'Epic Journey',
@@ -639,6 +639,7 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
             currentTime={0}
             duration={600}
             onArtistPress={jest.fn()}
+            playbackRate={0.8}
           />,
         );
       });
@@ -649,6 +650,10 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
       const text = artistButton.findByType(Text);
       expect(text.props.numberOfLines).toBe(1);
       expect(text.props.ellipsizeMode).toBe('tail');
+      const rate = root.findAllByType(Text).find(
+        (node) => node.props.accessibilityLabel === 'Playback speed 0.8×',
+      );
+      expect(rate?.props.children).toBe('0.8×');
     });
   });
 });

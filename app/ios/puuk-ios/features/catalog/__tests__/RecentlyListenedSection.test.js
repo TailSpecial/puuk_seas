@@ -190,19 +190,20 @@ test('pressing the current track pauses or resumes it and keeps horizontal pagin
   const toggleLike = jest.fn();
   const onPlayTrack = jest.fn();
   let renderer;
-  const render = isPlaying => (
-    <TrackCardContext.Provider value={{ currentTrack: track, isPlaying, togglePlayPause, toggleLike }}>
+  const render = (isPlaying, liked = false) => (
+    <TrackCardContext.Provider value={{ currentTrack: track, isPlaying, togglePlayPause, toggleLike, getLiked: () => liked }}>
       <RecentlyListenedSection tracks={[track]} currentTrack={track} isPlaying={isPlaying} onPlayTrack={onPlayTrack} />
     </TrackCardContext.Provider>
   );
   act(() => { renderer = TestRenderer.create(render(true)); });
   const button = () => renderer.root.findByProps({ testID: 'recently-listened-card-song' });
   act(() => button().props.onPress());
-  act(() => renderer.update(render(false)));
+  expect(renderer.root.findAllByProps({ accessibilityLabel: 'Add to Favorites' })).toHaveLength(0);
+  act(() => renderer.update(render(false, true)));
   act(() => button().props.onPress());
-  act(() => renderer.root.findByProps({ accessibilityLabel: 'Add to Favorites' }).props.onPress());
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'Remove from Favorites' }).props.onPress());
   expect(togglePlayPause).toHaveBeenCalledTimes(2);
   expect(onPlayTrack).not.toHaveBeenCalled();
-  expect(toggleLike).toHaveBeenCalledWith(track, false);
+  expect(toggleLike).toHaveBeenCalledWith(track, true);
   act(() => renderer.unmount());
 });

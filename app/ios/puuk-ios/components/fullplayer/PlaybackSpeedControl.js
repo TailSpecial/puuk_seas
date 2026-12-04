@@ -23,6 +23,7 @@ import {
   MIN_PLAYBACK_RATE,
   MAX_PLAYBACK_RATE,
   PLAYBACK_RATE_STEP,
+  formatPlaybackRate,
   normalizePlaybackRate,
 } from '../../utils/playbackSpeed';
 import { normalizeReverbMix } from '../../utils/reverb';
@@ -30,8 +31,6 @@ import ReverbVisualizer, { REVERB_VISUAL_HEIGHT } from './ReverbVisualizer';
 
 const PANEL_WIDTH = 320;
 const PANEL_HEIGHT = 200 + REVERB_VISUAL_HEIGHT;
-
-const formatRate = (rate) => `${Number(rate.toFixed(3))}×`;
 
 function useLiveValue(value, normalize, onChange) {
   const [display, setDisplay] = useState(value);
@@ -233,7 +232,7 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
       <View ref={buttonRef} collapsable={false}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={translate('playbackSpeedValue', { rate: formatRate(speed.display) })}
+          accessibilityLabel={translate('playbackSpeedValue', { rate: formatPlaybackRate(speed.display) })}
           accessibilityHint={translate('audioControlsHint')}
           onPress={() => {
             onOpen?.();
@@ -258,7 +257,6 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
               strokeLinejoin="round"
             />
           </Svg>
-          <Text style={styles.buttonText}>{formatRate(speed.display)}</Text>
         </Pressable>
       </View>
       {visible && (
@@ -330,11 +328,11 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
                 step={PLAYBACK_RATE_STEP}
                 reset={1}
                 title={translate('speed')}
-                formatted={formatRate(speed.display)}
+                formatted={formatPlaybackRate(speed.display)}
                 sliderLabel={translate('playbackSpeed')}
                 decreaseLabel={translate('decreaseSpeed')}
                 increaseLabel={translate('increaseSpeed')}
-                resetLabel={translate('resetSpeed', { rate: formatRate(speed.display) })}
+                resetLabel={translate('resetSpeed', { rate: formatPlaybackRate(speed.display) })}
               />
               <AdjustmentSlider
                 control={reverb}
@@ -367,24 +365,14 @@ export default PlaybackSpeedControl;
 
 const styles = StyleSheet.create({
   button: {
-    minWidth: 44,
+    width: 44,
     minHeight: 44,
-    paddingHorizontal: 6,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
   },
   active: { backgroundColor: 'rgba(255,255,255,0.15)' },
   pressed: { opacity: 0.6 },
-  buttonText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: -0.45,
-    marginLeft: -3,
-    fontVariant: ['tabular-nums'],
-  },
   overlay: { flex: 1 },
   panel: {
     position: 'absolute',
