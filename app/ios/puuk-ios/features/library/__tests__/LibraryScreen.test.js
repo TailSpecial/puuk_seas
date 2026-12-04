@@ -17,6 +17,7 @@ import { LibraryListeningProvider } from '../LibraryListeningContext';
 import ListeningHistoryScreen from '../ListeningHistoryScreen';
 import useDownloaded from '../../downloads/useDownloaded';
 import TrackRowMenu from '../../../shared/components/TrackRowMenu';
+import { TrackCardContext } from '../../../shared/components/TrackCard';
 import {
   fetchCatalogWithCache,
   setCachedCatalog,
@@ -31,6 +32,7 @@ jest.mock('../../downloads/useDownloaded', () => ({ __esModule: true, default: j
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
+  getAuthSessionGeneration: () => 1,
   authFetch: jest.fn(),
 }));
 
@@ -597,11 +599,11 @@ describe('LibraryScreen', () => {
     expect(fetchCatalogWithCache).not.toHaveBeenCalled();
   });
 
-  it('показывает лайк из истории в медиатеке и обновляет кэш избранного', async () => {
+  it('убирает сердце в истории после снятия лайка и обновляет кэш избранного', async () => {
     authFetch.mockResolvedValue({ ok: true, json: async () => [] });
     fetchCatalogWithCache.mockImplementation(async (endpoint, options) => {
       if (endpoint === '/api/favorites' && options?.onData) {
-        options.onData(sampleFavorites);
+        options.onData([sampleHistory[0]]);
       }
       if (endpoint === '/api/history' && options?.onData) {
         options.onData(sampleHistory);
@@ -625,8 +627,9 @@ describe('LibraryScreen', () => {
 
     const like = (label) => renderer.root.findAllByType(TouchableOpacity)
       .find(({ props }) => props.accessibilityLabel === label);
-    await act(async () => { await like('Add to Favorites').props.onPress(); });
-    expect(like('Remove from Favorites')).toBeDefined();
+    await act(async () => { await like('Remove from Favorites').props.onPress(); });
+    expect(like('Remove from Favorites')).toBeUndefined();
+    expect(like('Add to Favorites')).toBeUndefined();
 
     expect(setCachedCatalog).toHaveBeenCalledWith(
       'favorites',
@@ -635,8 +638,38 @@ describe('LibraryScreen', () => {
     );
     expect(authFetch).toHaveBeenCalledWith(
       expect.stringContaining('/api/tracks/'),
-      expect.objectContaining({ method: expect.stringMatching(/POST|DELETE/) }),
+      expect.objectContaining({ method: 'DELETE' }),
     );
+  });
+
+  it('undo from a previous history screen restores only the removed play on the reopened screen', async () => {
+    const plays = [2, 1].map(history_id => ({ ...sampleHistory[0], history_id }));
+    let visible = true;
+    fetchCatalogWithCache.mockImplementation(async (endpoint, { onData }) => {
+      if (endpoint === '/api/history/plays') onData({ items: visible ? plays : plays.slice(1), next_cursor: null });
+    });
+    authFetch.mockImplementation(async (endpoint, options) => {
+      if (endpoint === '/api/history/plays/2') visible = options.body.visible;
+      return { ok: true, json: async () => [] };
+    });
+    const showUndo = jest.fn();
+    const render = opened => (
+      <TrackCardContext.Provider value={{ showUndo }}>
+        <LibraryScreen showHistory={opened} navigation={mockNavigation} currentUser={{ id: 1 }} />
+      </TrackCardContext.Provider>
+    );
+    let renderer;
+    await act(async () => { renderer = renderLibrary(render(true)); });
+    const list = () => renderer.root.findByType(ListeningHistoryScreen).findByType(FlatList).props;
+    const ids = () => list().data.map(row => row.history_id);
+    await act(async () => { await list().renderItem({ item: list().data[0] }).props.swipeRemove.onPress(); });
+    expect(ids()).toEqual([1]);
+    expect(showUndo).toHaveBeenCalledWith('historyEntryRemoved', expect.any(Function));
+    await act(async () => { renderer.update(render(false)); });
+    await act(async () => { renderer.update(render(true)); });
+    expect(ids()).toEqual([1]);
+    await act(async () => { await showUndo.mock.calls[0][1](); });
+    expect(ids()).toEqual([2, 1]);
   });
 
   it('loads older plays including repeats and retries the failed page without replacing the list', async () => {

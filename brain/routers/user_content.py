@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import db
 from auth import get_current_user
-from repositories.interactions import get_history_plays
+from repositories.interactions import get_history_plays, set_history_visibility
 
 router = APIRouter()
 
@@ -132,7 +132,7 @@ def get_history(request: Request, limit: int = 50, current_user: dict = Depends(
     base_url = get_base_url(request)
     raw_history = db.get_user_history(current_user["id"], limit=limit)
     fav_ids = db.get_favorite_track_ids(current_user["id"])
-    return [serialize_track(r, base_url, fav_ids, include_lyrics=False) for r in raw_history]
+    return [{**serialize_track(r, base_url, fav_ids, include_lyrics=False), "history_id": r["history_id"]} for r in raw_history]
 
 
 @router.get("/history/plays", summary="Все прослушивания от новых к старым")
@@ -153,6 +153,17 @@ def history_plays(request: Request, limit: int = Query(50, ge=1, le=100),
     if len(rows) > limit:
         next_cursor = {"before_time": items[-1]["played_at"], "before_id": items[-1]["history_id"]}
     return {"items": items, "next_cursor": next_cursor}
+
+class HistoryVisibility(BaseModel):
+    visible: bool
+
+
+@router.put("/history/plays/{history_id}", summary="Скрыть или вернуть одно прослушивание")
+def update_history_play(history_id: int, payload: HistoryVisibility, current_user: dict = Depends(get_current_user)):
+    if not set_history_visibility(current_user["id"], history_id, payload.visible):
+        raise HTTPException(404, detail="Прослушивание не найдено")
+    return {"visible": payload.visible}
+
 
 # --- Дизлайки (Dislikes для алгоритма волны) ---
 

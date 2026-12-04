@@ -144,19 +144,31 @@ def add_history(user_id: int, track_id: str, *, playback_id=None, occurred_at=No
         conn.close()
 
 
+def set_history_visibility(user_id: int, history_id: int, visible: bool) -> bool:
+    conn = get_connection()
+    try:
+        with conn:
+            return conn.execute(
+                "UPDATE user_history SET hidden=? WHERE user_id=? AND id=?",
+                (int(not visible), user_id, history_id),
+            ).rowcount == 1
+    finally:
+        conn.close()
+
+
 def get_user_history(user_id: int, limit: int = 50) -> list[dict]:
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(f"""
-        SELECT {TRACK_SUMMARY_COLUMNS}, a.title AS album, uh.played_at
+        SELECT {TRACK_SUMMARY_COLUMNS}, a.title AS album, uh.played_at, uh.id AS history_id
         FROM user_history uh
         JOIN tracks t ON t.id = uh.track_id
         LEFT JOIN albums a ON a.id = t.album_id
-        WHERE uh.user_id = ?
+        WHERE uh.user_id = ? AND uh.hidden = 0
           AND uh.id = (
               SELECT uh2.id
               FROM user_history uh2
-              WHERE uh2.user_id = uh.user_id AND uh2.track_id = uh.track_id
+              WHERE uh2.hidden = 0 AND uh2.user_id = uh.user_id AND uh2.track_id = uh.track_id
               ORDER BY julianday(uh2.played_at) DESC, uh2.id DESC LIMIT 1
           )
         ORDER BY julianday(uh.played_at) DESC, uh.id DESC
@@ -170,7 +182,7 @@ def get_user_history(user_id: int, limit: int = 50) -> list[dict]:
 def get_history_plays(user_id: int, limit: int, before_time: str | None, before_id: int | None):
     conn = get_connection()
     try:
-        where = "uh.user_id = ?"
+        where = "uh.user_id = ? AND uh.hidden = 0"
         params = [user_id]
         if before_time is not None:
             where += " AND (julianday(uh.played_at), uh.id) < (julianday(?), ?)"
