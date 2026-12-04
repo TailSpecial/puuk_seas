@@ -610,21 +610,6 @@ function ArtistSearch({ accent, artists, insets, onAdd, onClose }) {
             onPress={onClose}
           />
         </View>
-        <Text style={styles.muted}>{translate('artistName')}</Text>
-        <TextInput
-          accessibilityLabel={translate('searchArtists')}
-          autoFocus
-          autoCorrect={false}
-          placeholder={translate('artistName')}
-          placeholderTextColor={palette.secondary}
-          style={styles.input}
-          value={query}
-          onChangeText={(text) => {
-            if (text.trim() !== term) setResponse(null);
-            setQuery(text);
-          }}
-          returnKeyType="search"
-        />
         <ScrollView
           style={styles.results}
           contentContainerStyle={styles.resultContent}
@@ -698,6 +683,23 @@ function ArtistSearch({ accent, artists, insets, onAdd, onClose }) {
             </TouchableOpacity>
           )}
         </ScrollView>
+        <View style={styles.searchField}>
+          <Text style={styles.muted}>{translate('artistName')}</Text>
+          <TextInput
+            accessibilityLabel={translate('searchArtists')}
+            autoFocus
+            autoCorrect={false}
+            placeholder={translate('artistName')}
+            placeholderTextColor={palette.secondary}
+            style={styles.input}
+            value={query}
+            onChangeText={(text) => {
+              if (text.trim() !== term) setResponse(null);
+              setQuery(text);
+            }}
+            returnKeyType="search"
+          />
+        </View>
       </View>
     </View>
   );
@@ -875,6 +877,7 @@ const styles = StyleSheet.create({
     gap: 9,
   },
   sheetTitle: { flex: 1, color: palette.text, fontSize: 18, fontWeight: '700' },
+  searchField: { gap: 7, flexShrink: 0 },
   input: {
     minHeight: 46,
     color: palette.text,
