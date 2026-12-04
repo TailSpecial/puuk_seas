@@ -14,6 +14,8 @@ import {
   Dimensions,
   StyleSheet,
   ActivityIndicator,
+  Alert,
+  Pressable,
   DeviceEventEmitter,
 } from 'react-native';
 import {
@@ -84,6 +86,7 @@ import { startCollectionSync } from './offline/collections/runtime';
 import { prepareCachePromotion } from './offline/promoteCache';
 import { startOfflineArtwork } from './offline/artwork';
 import { createWaveJobOrder, startOfflineWave } from './offline/wave';
+import { saveRatingWithFeedback } from './features/downloads/ratingFeedback';
 import useSavedCreditsSync from './hooks/useSavedCreditsSync';
 
 const { width, height } = Dimensions.get('window');
@@ -94,9 +97,15 @@ function AppContent() {
   const [trackToAdd, setTrackToAdd] = useState(null);
   const [trackToManage, setTrackToManage] = useState(null);
   const [queueNotice, setQueueNotice] = useState(null);
+  const activeNotice = useRef(null);
   useEffect(() => {
     if (!queueNotice) return;
-    const timer = setTimeout(() => setQueueNotice(null), 2500);
+    const timer = setTimeout(() => {
+      if (activeNotice.current === queueNotice) {
+        activeNotice.current = null;
+        setQueueNotice(null);
+      }
+    }, 5000);
     return () => clearTimeout(timer);
   }, [queueNotice]);
   const [currentUser, setCurrentUser] = useState(null);
@@ -638,22 +647,35 @@ function AppContent() {
 
   const hasCurrentTrack = Boolean(currentTrack);
   const enqueueTrack = queueControls.enqueue;
+  const undoEnqueue = queueControls.undoEnqueue;
+  const showUndo = useCallback((key, undo) => {
+    const notice = { key, undo, generation: getAuthSessionGeneration() };
+    activeNotice.current = notice;
+    setQueueNotice(notice);
+  }, []);
+  const toggleRowFavorite = useCallback(async (track, liked) => {
+    const session = getOfflineSession();
+    const previousRating = dislikeIds.has(String(getTrackId(track))) ? 'dislike' : liked ? 'like' : 'neutral';
+    if (await handleToggleLike(track, liked) && isOfflineSessionCurrent(session)) {
+      showUndo(liked ? 'favoriteRemoved' : 'favoriteAdded', () =>
+        saveRatingWithFeedback(session, track, previousRating));
+    }
+  }, [handleToggleLike, dislikeIds, showUndo]);
   const playNextFromTrackMenu = useCallback(
     (track) => {
       if (!hasCurrentTrack) {
         playTrack(track);
         return;
       }
-      if (enqueueTrack(track, 'next')) {
-        setQueueNotice({ key: 'playingNext' });
-      }
+      const key = enqueueTrack(track, 'next');
+      if (key) showUndo('playingNext', () => undoEnqueue(key));
     },
-    [hasCurrentTrack, playTrack, enqueueTrack],
+    [hasCurrentTrack, playTrack, enqueueTrack, undoEnqueue, showUndo],
   );
 
   const trackCardState = useMemo(() => ({
-    currentTrack, isPlaying, accentColor, togglePlayPause, toggleLike: handleToggleLike, getLiked: getRowLike,
-  }), [currentTrack, isPlaying, accentColor, togglePlayPause, handleToggleLike, getRowLike]);
+    currentTrack, isPlaying, accentColor, togglePlayPause, toggleLike: toggleRowFavorite, getLiked: getRowLike, showUndo,
+  }), [currentTrack, isPlaying, accentColor, togglePlayPause, toggleRowFavorite, getRowLike, showUndo]);
 
   const trackMenuHandlers = useMemo(
     () => ({
@@ -826,6 +848,7 @@ function AppContent() {
         if (!user) {
           setTrackToAdd(null);
           setTrackToManage(null);
+          activeNotice.current = null;
           setQueueNotice(null);
           setRestoreError(null);
           setIsAuthChecking(false);
@@ -882,6 +905,7 @@ function AppContent() {
     <GestureHandlerRootView
       style={{ flex: 1, backgroundColor: PLAYER_BACKGROUND_COLOR }}
     >
+      <TrackMenuContext.Provider value={trackMenuHandlers}>
       <TrackCardContext.Provider value={trackCardState}>
       <StatusBar style="light" />
 
@@ -947,7 +971,6 @@ function AppContent() {
         ]}
         pointerEvents={isPlayerVisible ? 'none' : 'auto'}
       >
-        <TrackMenuContext.Provider value={trackMenuHandlers}>
           <NavigationContainer ref={navigationRef}>
             <RootNavigator
               tracks={tracks}
@@ -975,7 +998,6 @@ function AppContent() {
               onRetry={handleRetrySync}
             />
           </NavigationContainer>
-        </TrackMenuContext.Provider>
 
         {/* Светящаяся полоса-индикатор прогресса трека вдоль нижней скругленной границы */}
         <Animated.View style={glowBoundaryAnimatedStyle} pointerEvents="none">
@@ -1031,7 +1053,6 @@ function AppContent() {
 
       {queueNotice && (
         <View
-          pointerEvents="none"
           accessibilityLiveRegion="polite"
           style={{
             position: 'absolute',
@@ -1040,23 +1061,38 @@ function AppContent() {
             right: 30,
             backgroundColor: '#28252d',
             borderRadius: 16,
-            padding: 16,
+            paddingHorizontal: 16,
+            flexDirection: 'row', alignItems: 'center',
             zIndex: 100,
           }}
         >
-          <Text style={{ color: 'white', textAlign: 'center', fontSize: 15 }}>
+          <Text style={{ color: 'white', flex: 1, fontSize: 15 }}>
             {translate(queueNotice.key)}
           </Text>
+          <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}
+            onPress={async () => {
+              if (activeNotice.current !== queueNotice) return;
+              activeNotice.current = null;
+              setQueueNotice(null);
+              if (queueNotice.generation !== getAuthSessionGeneration()) return;
+              try { await queueNotice.undo(); }
+              catch { Alert.alert(translate('undoFailed')); }
+            }}>
+            <Text style={{ color: accentColor, fontWeight: '600' }}>{translate('undo')}</Text>
+          </Pressable>
         </View>
       )}
 
       <AddToPlaylistModal
+        currentUser={currentUser}
         visible={!!trackToAdd}
         track={trackToAdd}
+        onAdded={showUndo}
         onClose={handleCloseAddModal}
       />
 
       </TrackCardContext.Provider>
+      </TrackMenuContext.Provider>
     </GestureHandlerRootView>
   );
 }

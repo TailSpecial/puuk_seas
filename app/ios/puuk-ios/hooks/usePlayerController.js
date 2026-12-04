@@ -472,10 +472,11 @@ export default function usePlayerController({ setTracks }) {
       next.splice(to, 0, next.splice(from, 1)[0]);
       editQueue(next);
       const cycle = cycleTracksRef.current;
-      const currentIndex = cycle.indexOf(currentTrackRef.current);
+      const current = currentTrackRef.current;
+      const upcoming = new Set(next);
       cycleTracksRef.current = [
-        ...cycle.slice(0, Math.max(0, currentIndex)),
-        currentTrackRef.current,
+        ...cycle.filter((track) => track !== current && !upcoming.has(track)),
+        current,
         ...next,
       ].filter(Boolean);
       unshuffledRef.current = null;
@@ -496,16 +497,23 @@ export default function usePlayerController({ setTracks }) {
           : [...queueRef.current, entry];
       editQueue(next);
       const cycle = cycleTracksRef.current;
-      const currentIndex = cycle.indexOf(currentTrackRef.current);
+      const current = currentTrackRef.current;
+      const upcoming = new Set(next);
       cycleTracksRef.current = [
-        ...cycle.slice(0, Math.max(0, currentIndex)),
-        currentTrackRef.current,
+        ...cycle.filter((track) => track !== current && !upcoming.has(track)),
+        current,
         ...next,
       ];
-      return true;
+      return queueKey(entry);
     },
     [editQueue],
   );
+
+  const undoEnqueue = useCallback((key) => {
+    const before = queueRef.current;
+    const next = before.filter(entry => queueKey(entry) !== key);
+    if (next.length !== before.length) editQueue(next);
+  }, [editQueue]);
 
   const toggleShuffle = useCallback(() => {
     const original = unshuffledRef.current;
@@ -1882,9 +1890,13 @@ export default function usePlayerController({ setTracks }) {
   );
 
   const playTrackList = useCallback(
-    (trackList, startIndex = 0) => {
+    (trackList, startIndex = 0, { shuffle = false } = {}) => {
       if (!mountedRef.current || !trackList || trackList.length === 0) return;
-      const track = trackList[startIndex];
+      const shouldShuffle = shuffle && trackList.length > 1;
+      const selectedIndex = shouldShuffle
+        ? Math.floor(Math.random() * trackList.length)
+        : startIndex;
+      const track = trackList[selectedIndex];
       if (!track) return;
       const trackId = getTrackId(track);
       if (trackId === null) return;
@@ -1905,8 +1917,6 @@ export default function usePlayerController({ setTracks }) {
       cycleTracksRef.current = [];
       recommendationsRef.current.clear();
       removedQueueIdsRef.current.clear();
-      unshuffledRef.current = null;
-      setShuffleEnabled(false);
       undoRef.current = null;
       setQueueUndo(null);
       queueEpochRef.current += 1;
@@ -1919,15 +1929,21 @@ export default function usePlayerController({ setTracks }) {
       // distinct occurrence for move, remove and undo in this new queue.
       const seen = new Set();
       const occurrences = trackList.map((item, index) => {
-        if (index === startIndex) return currentTrackRef.current;
+        if (index === selectedIndex) return currentTrackRef.current;
         if (item === track || seen.has(item)) return { ...item };
         seen.add(item);
         return item;
       });
-      cycleTracksRef.current = occurrences;
+      const ordered = shouldShuffle ? projectTrackRatings(occurrences) : occurrences;
+      const upcoming = shouldShuffle
+        ? ordered.filter((_, index) => index !== selectedIndex)
+        : projectTrackRatings(ordered.slice(selectedIndex + 1));
+      cycleTracksRef.current = ordered;
       collectionTracksRef.current = occurrences;
-      setHistory(occurrences.slice(Math.max(0, startIndex - MAX_HISTORY), startIndex));
-      commitPreparedQueue(projectTrackRatings(occurrences.slice(startIndex + 1)));
+      unshuffledRef.current = shouldShuffle ? upcoming : null;
+      setShuffleEnabled(shouldShuffle);
+      setHistory(shouldShuffle ? [] : ordered.slice(Math.max(0, selectedIndex - MAX_HISTORY), selectedIndex));
+      commitPreparedQueue(shouldShuffle ? shuffledTracks(upcoming) : upcoming);
     },
     [commitPreparedQueue, loadAndPlay, projectTrackRatings, setCurrentTrack, setHistory, setWaveMode],
   );
@@ -2055,6 +2071,7 @@ export default function usePlayerController({ setTracks }) {
             console.warn('[Outbox] Could not advance the wave:', error.message);
         });
       }
+      return isOfflineSessionCurrent(session);
     } catch (error) {
       if (isOfflineSessionCurrent(session)) {
         console.warn('[Outbox] Could not save rating:', error.message);
@@ -2302,11 +2319,12 @@ export default function usePlayerController({ setTracks }) {
     clear: clearQueue,
     undo: undoQueueEdit,
     enqueue: enqueueTrack,
+    undoEnqueue,
     toggleShuffle,
     cycleRepeatMode,
     toggleAutoplay,
   }), [repeatMode, shuffleEnabled, autoplayEnabled, queueUndo?.messageKey, translate,
-    removeQueueTrack, moveQueueTrack, clearQueue, undoQueueEdit, enqueueTrack,
+    removeQueueTrack, moveQueueTrack, clearQueue, undoQueueEdit, enqueueTrack, undoEnqueue,
     toggleShuffle, cycleRepeatMode, toggleAutoplay]);
 
   return {

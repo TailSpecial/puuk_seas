@@ -409,6 +409,19 @@ describe('usePlayerController', () => {
     ).toEqual([2, 3, 4, 2]);
   });
 
+  test('playing a queued occurrence next and undoing preserves its original place', async () => {
+    await startQueue();
+    const original = controller.upNextQueue.map(queueKey);
+    const selected = controller.upNextQueue.at(-1);
+    let copyKey;
+    await act(async () => { copyKey = controller.queueControls.enqueue(selected, 'next'); });
+    expect(queueIds()).toEqual([4, 2, 3, 4]);
+    expect(copyKey).not.toBe(queueKey(selected));
+    expect(controller.upNextQueue.map(queueKey)).toEqual([copyKey, ...original]);
+    await act(async () => controller.queueControls.undoEnqueue(copyKey));
+    expect(controller.upNextQueue.map(queueKey)).toEqual(original);
+  });
+
   test('clear and undo leave the current song playing, and a new selection invalidates undo', async () => {
     await startQueue();
     await act(async () => controller.queueControls.clear());
@@ -1045,6 +1058,44 @@ describe('usePlayerController', () => {
 
     expect(controller.currentTrack).toEqual(list[0]);
     expect(controller.upNextQueue).toEqual([list[1], list[2]]);
+  });
+
+  test('a shuffled start includes the whole playlist and restores the remaining order', async () => {
+    const list = [1, 2, 3, 4].map((id) => ({ id }));
+    const random = jest.spyOn(Math, 'random').mockReturnValueOnce(0.3).mockReturnValue(0);
+    try {
+      await act(async () => controller.playTrackList(list, 0, { shuffle: true }));
+      expect(controller.currentTrack.id).toBe(2);
+      expect(controller.upNextQueue.map((track) => track.id)).toEqual([3, 4, 1]);
+      expect(controller.queueControls.shuffleEnabled).toBe(true);
+
+      await act(async () => controller.fetchNextTrack());
+      await act(async () => controller.queueControls.toggleShuffle());
+      expect(controller.currentTrack.id).toBe(3);
+      expect(controller.upNextQueue.map((track) => track.id)).toEqual([1, 4]);
+      expect(controller.queueControls.shuffleEnabled).toBe(false);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  test('adding a track after a shuffled start keeps each occurrence once in repeat all', async () => {
+    const list = [1, 2, 3].map((id) => ({ id }));
+    const random = jest.spyOn(Math, 'random').mockReturnValueOnce(0.5).mockReturnValue(0);
+    try {
+      await act(async () => controller.playTrackList(list, 0, { shuffle: true }));
+      await act(async () => controller.queueControls.enqueue({ id: 4 }));
+      await act(async () => controller.queueControls.cycleRepeatMode());
+      await act(async () => controller.queueControls.toggleShuffle());
+      for (let i = 0; i < 4; i++) {
+        await act(async () => controller.fetchNextTrack({ finished: true }));
+      }
+
+      expect([controller.currentTrack, ...controller.upNextQueue].map((track) => track.id).sort())
+        .toEqual([1, 2, 3, 4]);
+    } finally {
+      random.mockRestore();
+    }
   });
 
   test('collection starts in the middle, stays ordered, and requests similar tracks only at the end', async () => {
