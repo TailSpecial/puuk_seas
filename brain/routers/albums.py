@@ -1,11 +1,12 @@
 """Album catalog endpoints: full DTO list, detail envelope, whole-release editing."""
 from typing import Literal, Optional, Union, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from auth import get_current_user
 from config import get_base_url
+from repositories.albums import remove_album_from_library, save_album_to_library
 from services import album_service
 from routers.tracks import ArtistCreditsPayload
 
@@ -73,6 +74,32 @@ def get_album_detail(album_id: int, request: Request, current_user: dict = Depen
     """Detail-конверт {"album": AlbumDTO, "tracks": TrackDTO[]}; 404 для несуществующего альбома."""
     base_url = get_base_url(request)
     return album_service.get_album_detail(album_id, current_user, base_url)
+
+
+@router.put("/{album_id}/library")
+def save_album_in_library(album_id: int, current_user: dict = Depends(get_current_user)):
+    if not save_album_to_library(current_user["id"], album_id):
+        raise HTTPException(status_code=404, detail="Album not found")
+    return {"is_saved": True}
+
+
+@router.delete("/{album_id}/library")
+def remove_album_in_library(album_id: int, current_user: dict = Depends(get_current_user)):
+    remove_album_from_library(current_user["id"], album_id)
+    return {"is_saved": False}
+
+
+class AlbumTrackOrderPayload(BaseModel):
+    track_ids: list[str]
+    expected_track_ids: list[str]
+
+
+@router.put("/{album_id}/track-order")
+def update_album_track_order(album_id: int, payload: AlbumTrackOrderPayload, request: Request,
+                             current_user: dict = Depends(get_current_user)):
+    return album_service.update_album_track_order(
+        album_id, payload.track_ids, payload.expected_track_ids, current_user, get_base_url(request),
+    )
 
 
 @router.patch("/{album_id}")

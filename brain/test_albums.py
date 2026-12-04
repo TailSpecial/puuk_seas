@@ -388,6 +388,67 @@ class AlbumApiTest(unittest.TestCase):
         missing = self.client.get("/api/albums/999999", headers=self.user_headers)
         self.assertEqual(missing.status_code, 404)
 
+    def test_adding_and_removing_an_album_only_affects_the_current_users_library(self):
+        album_id = db.resolve_album("Saved in client", album_artist="Detail Artist")
+        self._make_track("saved_in_client", album_id, "alb_edit_1.mp3")
+        path = f"/api/albums/{album_id}"
+        self.assertFalse(self.client.get(path, headers=self.user_headers).json()["album"]["is_saved"])
+        for _ in range(2):
+            self.assertEqual(
+                self.client.put(f"{path}/library", headers=self.user_headers).json(),
+                {"is_saved": True},
+            )
+        self.assertTrue(self.client.get(path, headers=self.user_headers).json()["album"]["is_saved"])
+        self.assertFalse(self.client.get(path, headers=self.admin_headers).json()["album"]["is_saved"])
+        saved = self.client.get("/api/albums/saved", headers=self.user_headers).json()
+        self.assertEqual(sum(album["id"] == album_id for album in saved), 1)
+        self.client.put(f"{path}/library", headers=self.admin_headers).raise_for_status()
+        for _ in range(2):
+            self.assertEqual(
+                self.client.delete(f"{path}/library", headers=self.user_headers).json(),
+                {"is_saved": False},
+            )
+        self.assertFalse(self.client.get(path, headers=self.user_headers).json()["album"]["is_saved"])
+        self.assertTrue(self.client.get(path, headers=self.admin_headers).json()["album"]["is_saved"])
+        saved = self.client.get("/api/albums/saved", headers=self.user_headers).json()
+        self.assertFalse(any(album["id"] == album_id for album in saved))
+
+    def test_manual_track_order_is_atomic_and_keeps_track_tags_and_cover(self):
+        aid = db.resolve_album("Manual Order Album", album_artist="Detail Artist", year="2021-08-06")
+        original = ["custom_ord_1", "custom_ord_2", "custom_ord_3"]
+        for index, track_id in enumerate(original, 1):
+            db.add_or_update_track(
+                track_id=track_id, file_path=f"custom_ord_{index}.mp3",
+                title=track_id, artist="Detail Artist", album_id=aid, track_number=str(index),
+                added_by_user_id=self.admin_id,
+            )
+        path = f"/api/albums/{aid}"
+        requested = [original[2], original[0], original[1]]
+        payload = {"track_ids": requested, "expected_track_ids": original}
+        self.assertEqual(
+            self.client.put(f"{path}/track-order", json=payload, headers=self.user_headers).status_code, 403,
+        )
+        saved = self.client.put(f"{path}/track-order", json=payload, headers=self.admin_headers)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        detail = self.client.get(path, headers=self.admin_headers).json()
+        self.assertTrue(detail["album"]["can_reorder"])
+        self.assertTrue(detail["album"]["has_custom_order"])
+        self.assertEqual(detail["album"]["cover_id"], original[0])
+        self.assertEqual(detail["album"]["year"], "2021-08-06")
+        self.assertEqual([track["id"] for track in detail["tracks"]], requested)
+        self.assertEqual([track["track_number"] for track in detail["tracks"]], ["3", "1", "2"])
+        self.assertEqual(
+            self.client.put(f"{path}/track-order", json=payload, headers=self.admin_headers).status_code, 200,
+        )
+        for order in [original, [original[0]] * 3]:
+            stale = {"track_ids": order, "expected_track_ids": original}
+            self.assertEqual(
+                self.client.put(f"{path}/track-order", json=stale, headers=self.admin_headers).status_code, 409,
+            )
+        detail = self.client.get(path, headers=self.user_headers).json()
+        self.assertFalse(detail["album"]["can_reorder"])
+        self.assertEqual([track["id"] for track in detail["tracks"]], requested)
+
     def test_detail_preserves_track_numbers_and_source_order(self):
         aid = db.resolve_album("Detail Order Album", album_artist="Detail Artist")
         conn = db.get_connection()

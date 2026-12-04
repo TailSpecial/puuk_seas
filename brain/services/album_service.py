@@ -11,7 +11,7 @@ from repositories.artist_credits import hydrate_album_credits, hydrate_track_cre
 from fastapi import HTTPException
 
 import db
-from repositories.albums import UNCHANGED
+from repositories.albums import UNCHANGED, album_playback_order, reorder_album_tracks
 from serializers import serialize_track, artist_shares
 from services.artist_credit_lock import serialize_artist_credit_mutation
 from services.track_metadata_service import (
@@ -76,8 +76,40 @@ def get_album_detail(album_id: int, current_user: Optional[Dict[str, Any]], base
         },
         base_url,
     )
-    tracks = [serialize_track(r, base_url, fav_ids, include_lyrics=False) for r in track_rows]
+    try:
+        if current_user and len(track_rows) > 1:
+            _authorize_album_tracks(track_rows, current_user)
+            dto["can_reorder"] = True
+        else:
+            dto["can_reorder"] = False
+    except HTTPException:
+        dto["can_reorder"] = False
+    dto["has_custom_order"] = any(row["manual_position"] is not None for row in track_rows)
+    if current_user:
+        from services.telegram_import_service import is_saved
+        dto["is_saved"] = is_saved(current_user["id"], "album", album_id)
+    tracks = [
+        serialize_track(row, base_url, fav_ids, include_lyrics=False)
+        for row in album_playback_order(track_rows)
+    ]
     return {"album": dto, "tracks": tracks}
+
+
+def _authorize_album_tracks(tracks, current_user):
+    for track in tracks:
+        check_track_edit_permissions(dict(track), current_user)
+
+
+def update_album_track_order(album_id, track_ids, expected_track_ids, current_user, base_url):
+    result = reorder_album_tracks(
+        album_id, track_ids, expected_track_ids,
+        lambda tracks: _authorize_album_tracks(tracks, current_user),
+    )
+    if result == "missing":
+        raise HTTPException(404, detail="Album not found")
+    if result == "conflict":
+        raise HTTPException(409, detail="Album track list or order has changed")
+    return get_album_detail(album_id, current_user, base_url)
 
 
 def _normalize_year(value: Any) -> Optional[str]:
@@ -153,8 +185,7 @@ def update_album(album_id: int, payload, current_user: Dict[str, Any], base_url:
     conn = db.get_connection()
     try:
         permission_rows = conn.execute("SELECT id, added_by_user_id FROM tracks WHERE album_id = ?", (album_id,)).fetchall()
-        for t in permission_rows:
-            check_track_edit_permissions(dict(t), current_user)
+        _authorize_album_tracks(permission_rows, current_user)
     finally:
         conn.close()
     fs = set(getattr(payload, "model_fields_set", set()))
