@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -7,11 +7,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  actionGeometry, releaseLevel, restingDistance, SWIPE_DIAMETER, SWIPE_INSET,
-  SWIPE_PITCH, visibleTravel,
+  actionGeometry, expandedDistance, releaseLevel, restingDistance, swipeIntent,
+  SWIPE_DIAMETER, SWIPE_INSET, SWIPE_PITCH,
 } from './trackSwipeMotion';
 
-// Both springs use Reanimated's default system Reduce Motion setting.
+// The reference covers about 90% of the remaining stretch in 300 ms.
+const CAPSULE_SPRING = { mass: 1, stiffness: 169, damping: 26, overshootClamping: true };
 const ROW_SPRING = { mass: 1, stiffness: 330, damping: 34, overshootClamping: true };
 const BUTTON_SPRING = { mass: 1, stiffness: 300, damping: 24 };
 const NO_ACTIONS = [];
@@ -56,8 +57,10 @@ function SwipeButton({ action, index, side, geometry, offset, enabled, onClose }
         accessibilityRole="button" accessibilityLabel={action.label} disabled={!enabled}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]} hitSlop={{ left: 4, right: 4 }}
         onPress={() => {
-          // During the return spring the capsule can still cover this button.
-          if (!enabled || (!primary && geometry.value.secondaryOpacity < 0.85)) return;
+          if (!enabled) return;
+          // During the return spring the capsule can still cover the button's center.
+          const { extension, extra } = geometry.value;
+          if (!primary && extension - extra >= index * SWIPE_PITCH - SWIPE_DIAMETER / 2) return;
           if (onClose()) action.onPress();
         }}
       >
@@ -73,10 +76,12 @@ function SwipeButton({ action, index, side, geometry, offset, enabled, onClose }
   );
 }
 
-function ActionTray({ actions, side, offset, width, level, close }) {
+function ActionTray({ actions, side, offset, expansion, level, close }) {
   const count = actions.length;
   const visibleWidth = useAnimatedStyle(() => ({ width: Math.max(0, side * offset.value) }));
-  const geometry = useDerivedValue(() => actionGeometry(Math.max(0, side * offset.value), count, width.value));
+  const geometry = useDerivedValue(() => actionGeometry(
+    Math.max(0, side * offset.value), count, Math.max(0, side * expansion.value),
+  ));
   return (
     <Animated.View pointerEvents="box-none" style={[styles.tray, side > 0 ? styles.left : styles.right, visibleWidth]}>
       {actions.map((action, index) => (
@@ -94,6 +99,8 @@ export default forwardRef(function TrackCardSwipe({
   const start = useSharedValue(0);
   const width = useSharedValue(0);
   const settled = useSharedValue(0);
+  const armed = useSharedValue(0);
+  const expansion = useSharedValue(0);
   const [mounted, setMounted] = useState(false);
   const [level, setLevel] = useState(0);
   const openLevel = useRef(0);
@@ -103,7 +110,19 @@ export default forwardRef(function TrackCardSwipe({
   }, []);
   const leadingCount = leading.length;
   const trailingCount = trailing.length;
-  const offset = useDerivedValue(() => visibleTravel(drag.value, width.value, leadingCount, trailingCount));
+  const primary = useRef(null);
+  useLayoutEffect(() => {
+    primary.current = { leading: leading[0]?.onPress, trailing: trailing[0]?.onPress };
+  }, [leading, trailing]);
+  const performPrimary = useCallback((side) => {
+    const action = side > 0 ? primary.current.leading : primary.current.trailing;
+    action?.();
+  }, []);
+  const offset = useDerivedValue(() => {
+    const progress = expansion.value;
+    const count = progress > 0 ? leadingCount : trailingCount;
+    return drag.value * (1 - Math.abs(progress)) + expandedDistance(width.value, count) * progress;
+  });
 
   const close = useCallback(() => {
     if (!openLevel.current) return false;
@@ -127,19 +146,29 @@ export default forwardRef(function TrackCardSwipe({
       runOnJS(publishLevel)(0);
     })
     .onUpdate(({ translationX }) => {
-      drag.value = start.value + translationX;
+      const intent = swipeIntent(start.value + translationX, width.value, leadingCount, trailingCount, armed.value);
+      drag.value = intent.travel;
+      if (intent.armed !== armed.value) {
+        armed.value = intent.armed;
+        expansion.value = withSpring(intent.armed, CAPSULE_SPRING);
+      }
     })
-    .onEnd(({ velocityX }, success) => {
-      const position = visibleTravel(drag.value, width.value, leadingCount, trailingCount);
-      const next = success ? releaseLevel(position, velocityX, leadingCount, trailingCount) : settled.value;
+    .onEnd(({ translationX, velocityX }, success) => {
+      const release = swipeIntent(start.value + translationX, width.value, leadingCount, trailingCount, armed.value);
+      const commit = success && armed.value !== 0 && release.armed === armed.value;
+      if (commit) runOnJS(performPrimary)(armed.value);
+      armed.value = 0;
+      expansion.value = withSpring(0, CAPSULE_SPRING);
+      let next = settled.value;
+      if (success) next = commit ? 0 : releaseLevel(release.travel, velocityX, leadingCount, trailingCount);
       settled.value = next;
       runOnJS(publishLevel)(next);
       drag.value = withSpring(Math.sign(next) * restingDistance(Math.abs(next)), {
-        ...ROW_SPRING, velocity: success ? Math.max(-1200, Math.min(1200, velocityX)) : 0,
+        ...ROW_SPRING, velocity: success && !commit ? Math.max(-1200, Math.min(1200, velocityX)) : 0,
       }, (finished) => {
         if (finished && next === 0) runOnJS(setMounted)(false);
       });
-    }), [enabled, leadingCount, trailingCount, drag, width, settled, start, publishLevel]);
+    }), [enabled, leadingCount, trailingCount, armed, expansion, drag, width, settled, start, publishLevel, performPrimary]);
 
   const move = useAnimatedStyle(() => ({
     transform: [{ translateX: offset.value }],
@@ -151,10 +180,10 @@ export default forwardRef(function TrackCardSwipe({
     <GestureDetector gesture={gesture}>
       <View style={styles.clip} onLayout={(event) => { width.value = event.nativeEvent.layout.width; }}>
         {mounted && leadingCount > 0 && (
-          <ActionTray actions={leading} side={1} offset={offset} width={width} level={level} close={close} />
+          <ActionTray actions={leading} side={1} offset={offset} expansion={expansion} level={level} close={close} />
         )}
         {mounted && trailingCount > 0 && (
-          <ActionTray actions={trailing} side={-1} offset={offset} width={width} level={level} close={close} />
+          <ActionTray actions={trailing} side={-1} offset={offset} expansion={expansion} level={level} close={close} />
         )}
         <Animated.View style={[styles.foreground, move]}>
           <Animated.View pointerEvents="none" style={[styles.surface, surface]} />

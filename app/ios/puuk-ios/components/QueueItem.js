@@ -1,8 +1,7 @@
 import { musicLabel } from '../shared/localization/musicLabel';
 import { useTranslation } from '../shared/localization/useLanguage';
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useContext } from 'react';
 import {
-  View,
   StyleSheet,
   TouchableOpacity,
   ActionSheetIOS,
@@ -17,7 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import TrackCard from '../shared/components/TrackCard';
-import TrackCardSwipe from '../shared/components/TrackCardSwipe';
+import { TrackMenuContext } from '../shared/components/TrackRowMenu';
 import { describeWaveTrace } from '../shared/domain/waveTrace';
 import {
   getSelectableArtists,
@@ -38,12 +37,11 @@ export default function QueueItem({
   shift = 0,
   canMoveUp,
   canMoveDown,
-  onPlayNext,
   onArtistPress,
   onAlbumPress,
 }) {
   const translate = useTranslation();
-  const swipe = useRef(null);
+  const menus = useContext(TrackMenuContext);
   const translation = useSharedValue(0);
   const lift = useSharedValue(0);
   const drag = useMemo(
@@ -90,7 +88,7 @@ export default function QueueItem({
       artists: normalizeCredits(item.artists, item.artist_id, item.artist),
     });
     const actions = [
-      { title: translate('playNext'), action: onPlayNext },
+      { title: translate('playNext'), action: () => menus?.onPlayNext(item) },
       ...(canMoveUp
         ? [{ title: translate('moveUp'), action: () => onMove(-1) }]
         : []),
@@ -134,15 +132,7 @@ export default function QueueItem({
         animatedStyle,
       ]}
     >
-      <TrackCardSwipe
-        ref={swipe}
-        enabled={!dragging}
-        trailing={[{
-          icon: 'trash', color: '#b10620', label: translate('removeFromQueue'),
-          caption: translate('remove'), onPress: onRemove,
-        }]}
-      >
-        <TrackCard track={item} upcoming swipe={false} onPress={() => { if (!swipe.current?.close()) onPress(); }}
+      <TrackCard track={item} upcoming swipeEnabled={!dragging} onPress={onPress}
           meta={item.queueOrigin === 'manual' ? translate('addedByYou').replace(/^[ ·•]+/, '') : undefined}
           onPressEllipsis={openMenu} menuControl={(
           <GestureDetector gesture={drag}>
@@ -163,7 +153,6 @@ export default function QueueItem({
             </Animated.View>
           </GestureDetector>
           )} />
-      </TrackCardSwipe>
     </Animated.View>
   );
 }

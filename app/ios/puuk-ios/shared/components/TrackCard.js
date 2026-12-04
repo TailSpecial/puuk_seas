@@ -21,12 +21,15 @@ export default React.memo(function TrackCard({
   menuProps,
   style,
   swipe = true,
+  swipeRemove,
+  swipeEnabled = true,
   disabled = false,
   upcoming = false,
   current,
   playing,
   liked,
   onFavorite,
+  showFavoriteButton = true,
   accentColor,
   testID,
   playTestID,
@@ -106,17 +109,17 @@ export default React.memo(function TrackCard({
       )}
       {detail ? <Text style={styles.detail}>{detail}</Text> : null}
       {accessory}
-      {favorite && (
+      {!upcoming && showFavoriteButton && isLiked && favorite && (
         <TouchableOpacity
           style={styles.control}
           accessibilityRole="button"
-          accessibilityLabel={translate(isLiked ? 'removeFromFavorites' : 'addToFavorites')}
+          accessibilityLabel={translate('removeFromFavorites')}
           accessibilityState={{ selected: isLiked }}
           onPress={() => favorite(track, isLiked)}
         >
           <Ionicons
-            name={isLiked ? 'heart' : 'heart-outline'}
-            color={isLiked ? accent : '#aaaaaf'}
+            name="heart"
+            color={accent}
             size={20}
           />
         </TouchableOpacity>
@@ -148,15 +151,16 @@ export default React.memo(function TrackCard({
     onPress: () => favorite(track, isLiked),
   };
   const playlist = {
-    icon: 'list', color: '#ad1026',
+    icon: 'list', color: '#5a5a5a',
     label: translate('addToPlaylist'), caption: translate('playlist'),
     onPress: () => menus.onAddToPlaylist(track),
   };
   return (
     <TrackCardSwipe
       ref={swipeRef}
-      leading={[{ ...heart, color: '#5a5a5a' }, { ...playlist, color: '#196328' }]}
-      trailing={[next, playlist, heart]}
+      enabled={swipeEnabled}
+      leading={swipeRemove ? [swipeRemove, playlist] : [playlist, heart]}
+      trailing={[next]}
     >
       {row}
     </TrackCardSwipe>

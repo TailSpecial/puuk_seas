@@ -4,31 +4,31 @@ export const SWIPE_GAP = 10;
 export const SWIPE_PITCH = SWIPE_DIAMETER + SWIPE_GAP;
 export const SWIPE_INSET = 9;
 
-function unit(value) {
-  'worklet';
-  return Math.max(0, Math.min(1, value));
-}
-
 export function restingDistance(count) {
   'worklet';
   return count === 0 ? 0 : count * SWIPE_PITCH + SWIPE_INSET;
 }
 
-function travelLimit(width, count) {
+// A small return band keeps a resting finger from repeatedly rearming the action.
+const RETURN_BAND = 10;
+
+export function swipeIntent(raw, width, leadingCount, trailingCount, armed) {
   'worklet';
-  return count ? Math.min(width, Math.max(restingDistance(count), width * 0.77)) : 0;
+  const side = Math.sign(raw);
+  const count = side > 0 ? leadingCount : trailingCount;
+  if (!width || !count || !side) return { travel: 0, armed: 0 };
+  const threshold = Math.max(restingDistance(count) + 2 * SWIPE_GAP, width * 0.5);
+  const returnAt = threshold - RETURN_BAND;
+  const distance = Math.abs(raw);
+  return {
+    travel: side * Math.min(distance, threshold, width),
+    armed: distance >= (armed === side ? returnAt : threshold) ? side : 0,
+  };
 }
 
-export function visibleTravel(raw, width, leadingCount, trailingCount) {
+export function expandedDistance(width, count) {
   'worklet';
-  const count = raw > 0 ? leadingCount : trailingCount;
-  const limit = travelLimit(width, count);
-  const knee = Math.min(limit, Math.max(restingDistance(count), limit * 0.88));
-  const distance = Math.abs(raw);
-  if (distance <= knee) return raw;
-  const tail = limit - knee;
-  if (!tail) return Math.sign(raw) * knee;
-  return Math.sign(raw) * (limit - tail * Math.exp(-(distance - knee) / tail));
+  return Math.min(width, Math.max(width * 0.77, restingDistance(count) + 2 * SWIPE_GAP));
 }
 
 export function releaseLevel(offset, velocity, leadingCount, trailingCount) {
@@ -42,24 +42,19 @@ export function releaseLevel(offset, velocity, leadingCount, trailingCount) {
   return side * (projected < SWIPE_PITCH * 1.65 ? 1 : count);
 }
 
-export function actionGeometry(distance, count, width) {
+export function actionGeometry(revealed, count, progress) {
   'worklet';
-  const shelf = restingDistance(count);
-  const extra = Math.max(0, distance - shelf);
-  // First the circle stretches only by the overdrag. Then it also covers
-  // the other slots, until its inner end follows the rounded edge of the row.
-  const shoulder = SWIPE_PITCH * 0.34;
-  const start = Math.max(shelf + shoulder, width * 0.5);
-  const end = travelLimit(width, count) - SWIPE_GAP * 0.25;
-  const progress = unit((distance - start) / Math.max(1, end - start));
-  const sweep = progress + 0.2 * progress * (1 - progress);
-  const extension = extra + sweep * (shelf - 2 * SWIPE_INSET - SWIPE_DIAMETER);
+  const extra = Math.max(0, revealed - restingDistance(count));
+  // Overdrag lengthens the circle by the space the row has opened. The spring
+  // then lets it grow over the neighboring slots, keeping the outer end fixed.
+  const available = Math.max(0, revealed - 2 * SWIPE_INSET - SWIPE_DIAMETER);
+  const extension = extra + (available - extra) * progress;
+  const previewFade = Math.min(1, extra / (2 * SWIPE_GAP));
   return {
     extra,
     extension,
-    // The glyph is centered in a short capsule and hugs the inner end of a long one.
-    iconShift: extension * (0.5 + sweep * 0.5),
-    primaryCaption: 1 - sweep,
-    secondaryOpacity: (1 - 0.78 * unit(extra / shoulder)) * (1 - sweep),
+    iconShift: extension * (0.5 + 0.5 * progress),
+    primaryCaption: 1 - progress,
+    secondaryOpacity: (1 - 0.7 * previewFade) * (1 - progress) ** 2,
   };
 }
