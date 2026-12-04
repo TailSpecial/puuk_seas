@@ -69,6 +69,18 @@ def test_every_credited_artist_must_match():
     assert assess(song(artists=['тёмный принц', 'VILLIAN']), candidate())[1]
 
 
+def test_accepts_transliterated_credits_only_before_audio_verification():
+    requested = song('Ускользает', ['Valentin Strykalo', 'Guest'], 306)
+    original = candidate('Ускользает', ('Валентин Стрыкало', 'Guest'), 306)
+    verified = {**requested, 'require_audio_match': True}
+
+    assert assess(requested, original)[1] == 'Не совпадают исполнители'
+    assert assess(verified, original)[1] is None
+    assert assess(verified, replace(original, artists=('Валентин Стрыкало',)))[1]
+    assert assess(verified, replace(original, artists=('Валентин Стрекало', 'Guest')))[1]
+    assert assess(verified, replace(original, title='Ускользает (live)'))[1]
+
+
 def test_invalid_id_and_unknown_duration_are_not_downloadable():
     assert assess(song(), replace(candidate(), video_id='../bad'))[1]
     assert assess(song(), replace(candidate(), duration=0))[1]

@@ -12,8 +12,8 @@ from pathlib import Path
 import re
 
 from source_selection import (
-    Candidate, POLICY_VERSION, assess, credited_title, normalized, duration_matches, rank_candidates, version_rejection,
-    without_remaster,
+    Candidate, POLICY_VERSION, artist_credits_match, assess, credited_title, normalized, duration_matches,
+    rank_candidates, version_rejection, without_remaster,
 )
 
 RECEIPT_TAG = 'PUUK_SOURCE_V1'
@@ -70,9 +70,9 @@ def find_candidates(song, client, alternatives=None, *, observed=None):
                             if without_remaster(candidate.title) != candidate.title
                             and not assess(song, replace(candidate, title=without_remaster(candidate.title)))[1])
     if not ranked:
-        expected_artists = {normalized(a) for a in song['artists']}
         expected_title = normalized(credited_title(song['name'], song['artists']))
-        relevant = [c for c in candidates if expected_artists <= {normalized(a) for a in c.artists}
+        relevant = [c for c in candidates if artist_credits_match(
+                        song['artists'], c.artists, allow_transliteration=bool(song.get('require_audio_match')))
                     and normalized(credited_title(c.title, song['artists'])) == expected_title]
         if not relevant and candidates:
             reasons = ['Доступная запись нужного трека и исполнителей не найдена в YouTube Music']
