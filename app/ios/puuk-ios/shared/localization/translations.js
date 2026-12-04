@@ -543,7 +543,7 @@ export const TRANSLATIONS = {
     goToNamedArtist: 'К исполнителю: {name}',
     goToAlbum: 'Перейти к альбому',
     goToArtist: 'Перейти к исполнителю',
-    removeFromQueue: 'Убрать из очереди',
+    removeFromQueue: 'Удалить из очереди',
     playItemBy: 'Воспроизвести {title}, {artist}',
     addedByYou: ' · добавлено тобой',
     actionsFor: 'Действия с {title}',

@@ -138,8 +138,16 @@ export default React.memo(function TrackCard({
         ))}
     </View>
   );
-  if (!swipe || disabled || !menus?.onPlayNext || !menus?.onAddToPlaylist || !favorite) return row;
+  const canSwipe = upcoming ? swipeRemove : menus?.onPlayNext && menus?.onAddToPlaylist && favorite;
+  if (!swipe || disabled || !canSwipe) return row;
   const TrackCardSwipe = require('./TrackCardSwipe').default;
+  if (upcoming) {
+    return (
+      <TrackCardSwipe ref={swipeRef} enabled={swipeEnabled} trailing={[swipeRemove]}>
+        {row}
+      </TrackCardSwipe>
+    );
+  }
   const next = {
     icon: 'play-skip-forward', color: '#5a5a5a',
     label: translate('playNext'), caption: translate('queueNextShort'),

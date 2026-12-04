@@ -9,13 +9,14 @@ import React, {
   useState,
 } from 'react';
 import {
+  LayoutAnimation,
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   useWindowDimensions,
 } from 'react-native';
-import Animated, { useSharedValue } from 'react-native-reanimated';
+import Animated, { useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { GestureDetector, FlatList } from 'react-native-gesture-handler';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -31,6 +32,11 @@ import { getTrackId } from '../../shared/domain/trackAdapter';
 import { queueKey } from '../../utils/queueIdentity';
 
 const DraggedCell = createContext(null);
+const REMOVE_ROW_ANIMATION = {
+  duration: 220,
+  delete: { type: 'easeOut', property: 'opacity', duration: 155 },
+  update: { type: 'easeInEaseOut' },
+};
 const REPEAT_MODE_KEYS = { off: 'repeatOff', all: 'repeatAll', one: 'repeatOne' };
 const QUEUE_ICON_PATHS = {
   repeat:
@@ -68,6 +74,7 @@ function QueueCell({ index, style, children, ...props }) {
   return (
     <View
       {...props}
+      collapsable={false}
       style={[style, { zIndex: draggedIndex === index ? 10 : 0 }]}
     >
       {children}
@@ -256,6 +263,12 @@ function QueuePanel({
     index,
   }), [rowHeight]);
   const { move, remove, autoplayEnabled, repeatMode } = controls;
+  const reduceMotion = useReducedMotion();
+  const removeRow = useCallback(key => {
+    if (!remove) return;
+    if (!reduceMotion) LayoutAnimation.configureNext(REMOVE_ROW_ANIMATION);
+    remove(key);
+  }, [remove, reduceMotion]);
   const emptyList = useMemo(() => (
     <View style={styles.empty}>
       <Ionicons name={autoplayEnabled ? 'infinite' : 'list-outline'} size={32} color="rgba(255,255,255,0.5)" />
@@ -284,7 +297,7 @@ function QueuePanel({
         next={upNextQueue[index + 1]}
         playTrack={playTrack}
         moveTrack={move}
-        removeTrack={remove}
+        removeTrack={removeRow}
         onArtistPress={onArtistPress}
         onAlbumPress={onAlbumPress}
         rowHeight={rowHeight}
@@ -296,7 +309,7 @@ function QueuePanel({
         onDragEnd={endDrag}
       />
     );
-  }, [preview, rowHeight, upNextQueue, playTrack, move, remove, onArtistPress,
+  }, [preview, rowHeight, upNextQueue, playTrack, move, removeRow, onArtistPress,
     onAlbumPress, dragScroll, startDrag, updateDrag, endDrag]);
 
   return (

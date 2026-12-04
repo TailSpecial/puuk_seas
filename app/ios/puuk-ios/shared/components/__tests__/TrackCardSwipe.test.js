@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import TrackCardSwipe from '../TrackCardSwipe';
 import TrackCard, { TrackCardContext } from '../TrackCard';
+import QueueItem from '../../../components/QueueItem';
 import { TrackMenuContext } from '../TrackRowMenu';
 import { withSpring } from 'react-native-reanimated';
 import { actionGeometry, expandedDistance, releaseLevel, restingDistance, swipeIntent, SWIPE_DIAMETER, SWIPE_INSET } from '../trackSwipeMotion';
@@ -22,6 +23,7 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: (style) => style(),
     useDerivedValue: (compute) => ({ get value() { return compute(); } }),
     useAnimatedReaction: jest.fn(),
+    ReduceMotion: { System: 'system' },
     runOnJS: (callback) => callback,
     cancelAnimation: jest.fn(),
     withSpring: jest.fn((target, config, done) => { done?.(true); return target; }),
@@ -36,7 +38,7 @@ it('maps the shared row swipe directions and preserves the chooser as the second
   const render = swipeRemove => (
     <TrackMenuContext.Provider value={menus}>
       <TrackCardContext.Provider value={player}>
-        <TrackCard track={track} upcoming swipeRemove={swipeRemove} />
+        <TrackCard track={track} swipeRemove={swipeRemove} />
       </TrackCardContext.Provider>
     </TrackMenuContext.Provider>
   );
@@ -55,6 +57,22 @@ it('maps the shared row swipe directions and preserves the chooser as the second
   expect(actions().leading.map(a => a.icon)).toEqual(['trash', 'list']);
   expect(actions().leading[0]).toBe(remove);
   expect(actions().trailing).toHaveLength(1);
+  act(() => renderer.unmount());
+});
+
+it('offers only remove on the trailing edge of an actual queue row', () => {
+  const remove = jest.fn();
+  let renderer;
+  act(() => {
+    renderer = TestRenderer.create(
+      <QueueItem item={{ id: 'song', title: 'Song' }} rowHeight={70} onRemove={remove} />,
+    );
+  });
+  const { leading = [], trailing } = renderer.root.findByType(TrackCardSwipe).props;
+  expect(leading).toHaveLength(0);
+  expect(trailing.map(action => action.label)).toEqual(['Remove from Queue']);
+  trailing[0].onPress();
+  expect(remove).toHaveBeenCalledTimes(1);
   act(() => renderer.unmount());
 });
 

@@ -1,6 +1,7 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { LayoutAnimation, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import MaskedView from '@react-native-masked-view/masked-view';
 import QueuePanel from '../QueuePanel';
 import { queueKey } from '../../../utils/queueIdentity';
@@ -23,6 +24,7 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
+    useReducedMotion: jest.fn(() => false),
     useSharedValue: (value) => React.useRef({ value }).current,
   };
 });
@@ -103,6 +105,26 @@ describe('QueuePanel interactions', () => {
       source: 'queue',
       queueIndex: 1,
     });
+  });
+
+  test.each([false, true])('removal targets the selected occurrence with reduced motion set to %s', async reduced => {
+    const configure = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => {});
+    try {
+      useReducedMotion.mockReturnValue(reduced);
+      const duplicate = { ...tracks[0] };
+      await act(async () => renderer.update(<QueuePanel {...props} upNextQueue={[tracks[0], duplicate]} />));
+      await act(async () => rows()[1].props.onRemove());
+      expect(controls.remove).toHaveBeenCalledWith(queueKey(duplicate));
+      expect(controls.remove).not.toHaveBeenCalledWith(queueKey(tracks[0]));
+      if (reduced) expect(configure).not.toHaveBeenCalled();
+      else expect(configure).toHaveBeenCalledWith(expect.objectContaining({
+        delete: expect.objectContaining({ property: 'opacity' }),
+        update: expect.any(Object),
+      }));
+    } finally {
+      useReducedMotion.mockReturnValue(false);
+      configure.mockRestore();
+    }
   });
 
   test('shows changed playback speed beside the current artist and hides it at 1×', async () => {

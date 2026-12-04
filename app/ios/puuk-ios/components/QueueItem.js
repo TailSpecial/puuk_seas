@@ -133,6 +133,10 @@ export default function QueueItem({
       ]}
     >
       <TrackCard track={item} upcoming swipeEnabled={!dragging} onPress={onPress}
+          swipeRemove={{
+            icon: 'trash', color: '#b10620',
+            label: translate('removeFromQueue'), caption: translate('remove'), onPress: onRemove,
+          }}
           meta={item.queueOrigin === 'manual' ? translate('addedByYou').replace(/^[ ·•]+/, '') : undefined}
           onPressEllipsis={openMenu} menuControl={(
           <GestureDetector gesture={drag}>
