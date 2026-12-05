@@ -90,6 +90,7 @@ export default function TrackEditScreen({ route, navigation }) {
 
   const [section, setSection] = useState('metadata');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [selectedLrclib, setSelectedLrclib] = useState(null);
   const [searchQueries, setSearchQueries] = useState({});
 
   // Saving state
@@ -219,6 +220,12 @@ export default function TrackEditScreen({ route, navigation }) {
 
   const handleSelectLyric = (result) => {
     mark('lyrics', setLyrics)(result.syncedLyrics || result.plainLyrics || '');
+    const isKaraoke = Boolean(result.has_word_sync || result.hasWordSync);
+    setSelectedLrclib(
+      isKaraoke && (result.id || result.lyricsfile)
+        ? { id: result.id ?? null, lyricsfile: result.lyricsfile ?? null }
+        : null,
+    );
     setSearchOpen(false);
   };
 
@@ -267,19 +274,77 @@ export default function TrackEditScreen({ route, navigation }) {
         );
       }
 
+      const savedData = await res.json().catch(() => ({}));
+      let updatedContentVersion = savedData?.track?.content_version ?? null;
+
+      if (selectedLrclib) {
+        let importBody = {
+          ...(selectedLrclib.id ? { lrclib_id: selectedLrclib.id } : {}),
+          ...(selectedLrclib.lyricsfile
+            ? { lyricsfile: selectedLrclib.lyricsfile }
+            : {}),
+        };
+        let importRes = await authFetch(
+          `/api/tracks/${encodeURIComponent(String(trackId))}/word-lyrics/import-lrclib`,
+          {
+            method: 'POST',
+            timeout: 20000,
+            body: importBody,
+          },
+        ).catch(() => null);
+
+        if ((!importRes || !importRes.ok) && !selectedLrclib.lyricsfile && selectedLrclib.id) {
+          const directRes = await fetch(
+            `https://lrclib.net/api/get/${selectedLrclib.id}`,
+            { headers: { Accept: 'application/json' } },
+          ).catch(() => null);
+          const directJson = directRes?.ok ? await directRes.json().catch(() => null) : null;
+          if (directJson?.lyricsfile) {
+            importRes = await authFetch(
+              `/api/tracks/${encodeURIComponent(String(trackId))}/word-lyrics/import-lrclib`,
+              {
+                method: 'POST',
+                timeout: 20000,
+                body: { lrclib_id: selectedLrclib.id, lyricsfile: directJson.lyricsfile },
+              },
+            );
+          }
+        }
+
+        if (!importRes || !importRes.ok) {
+          const importErr = importRes ? await importRes.json().catch(() => ({})) : {};
+          throw new Error(
+            parseApiErrorMessage(importErr, 'Karaoke lyrics import failed'),
+          );
+        }
+        const importData = await importRes.json().catch(() => ({}));
+        if (importData?.audio_sha256) {
+          updatedContentVersion = importData.audio_sha256;
+        }
+      }
+
       // Notify rest of the app about update
       DeviceEventEmitter.emit('PUUK_TRACK_UPDATED', {
         ...track,
         ...credits,
+        ...(savedData?.track || {}),
         id: trackId,
         track_id: trackId,
         title: title.trim(),
         album: album.trim() || 'Unknown Album',
+        lyrics: lyrics || '',
+        content_version: updatedContentVersion,
         track_number: rawPos || null,
         album_track_position: parsedPos,
         coverArt:
           coverAction === 'remove' ? null : coverPreview || track.coverArt,
       });
+      if (edited.current.lyrics || selectedLrclib) {
+        DeviceEventEmitter.emit('PUUK_LYRICS_UPDATED', {
+          trackId: String(trackId),
+          contentVersion: updatedContentVersion,
+        });
+      }
 
       Alert.alert(translate('success'), translate('trackUpdated'), [
         { text: translate('ok'), onPress: () => navigation.goBack() },
@@ -422,9 +487,11 @@ export default function TrackEditScreen({ route, navigation }) {
   const searchLabel = translate(
     editingLyrics ? 'trackEditFindLyrics' : 'trackEditFindMetadata',
   );
-  const lyricsFormat = lyrics.trim()
-    ? translate(/^\[\d+:\d+/m.test(lyrics) ? 'syncedLyrics' : 'plainLyrics')
-    : null;
+  const lyricsFormat = selectedLrclib
+    ? 'KARAOKE'
+    : lyrics.trim()
+      ? translate(/^\[\d+:\d+/m.test(lyrics) ? 'syncedLyrics' : 'plainLyrics')
+      : null;
 
   return (
     <KeyboardAvoidingView
@@ -486,7 +553,10 @@ export default function TrackEditScreen({ route, navigation }) {
               accessibilityLabel={translate('lyricsInput')}
               style={styles.lyricsInput}
               value={lyrics}
-              onChangeText={mark('lyrics', setLyrics)}
+              onChangeText={(val) => {
+                setSelectedLrclib(null);
+                mark('lyrics', setLyrics)(val);
+              }}
               multiline
               placeholder={translate('lyricsEmpty')}
               placeholderTextColor={colors.secondary}

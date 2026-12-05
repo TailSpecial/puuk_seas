@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = {
   audioQuality: 'high', // 'high' (320k) | 'medium' (256k) | 'low' (128k)
   hapticsEnabled: true,
   soundCheck: true,
+  smoothLyricScroll: false,
   crossfade: false,
   allowCellularDownloads: true,
   offlineBudgetBytes: DEFAULT_OFFLINE_BUDGET_BYTES,

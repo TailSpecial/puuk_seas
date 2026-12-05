@@ -37,6 +37,9 @@ jest.mock('react-native-reanimated', () => {
     FadeIn: {
       duration: () => ({}),
     },
+    FadeOut: {
+      duration: () => ({}),
+    },
     FadeInDown: {
       duration: () => ({ delay: () => ({}) }),
       delay: () => ({ duration: () => ({}) }),
@@ -80,6 +83,8 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
     });
     try {
       expect(renderer.root.findAllByType(TextInput)).toHaveLength(1);
+      expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(0);
+      act(() => renderer.root.findByType(TextInput).props.onFocus());
       expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(1);
       await act(async () => reject(new Error('Read failed')));
       expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(0);
@@ -113,6 +118,8 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
     const input = renderer.root.findByType(TextInput);
     const hideKeyboard = jest.spyOn(Keyboard, 'dismiss');
     try {
+      expect(button('Search again for Portishead')).toBeUndefined();
+      act(() => input.props.onFocus());
       await act(async () => button('Search again for Portishead').props.onPress());
       expect(hideKeyboard).toHaveBeenCalled();
       expect(input.props.value).toBe('Portishead');
@@ -135,6 +142,18 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
       expect(storageKey).toContain('user_1');
       expect(JSON.parse(stored)).toMatchObject({
         queries: ['Portishead'], findings: [{ type: 'album', item: { id: 1 } }],
+      });
+
+      await act(async () => button('Clear search history').props.onPress());
+      expect(button('Search again for Portishead')).toBeUndefined();
+      expect(JSON.parse(Storage.setItemAsync.mock.calls.at(-1)[1])).toMatchObject({
+        queries: [], findings: [{ type: 'album', item: { id: 1 } }],
+      });
+
+      await act(async () => button('Clear recent finds').props.onPress());
+      expect(button('Clear recent finds')).toBeUndefined();
+      expect(JSON.parse(Storage.setItemAsync.mock.calls.at(-1)[1])).toEqual({
+        queries: [], findings: [],
       });
     } finally {
       hideKeyboard.mockRestore();

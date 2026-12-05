@@ -1,11 +1,12 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Switch, Text, Alert, TouchableOpacity } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, StyleSheet, Switch, Text, Alert, TouchableOpacity } from 'react-native';
 import { clearOrdinaryAudioCache } from '../../../offline/availability';
 jest.mock('../../../offline/availability', () => ({
   clearOrdinaryAudioCache: jest.fn(),
 }));
 import SettingsScreen from '../SettingsScreen';
+import AppearanceScreen from '../AppearanceScreen';
 import {
   getSettings,
   t,
@@ -46,6 +47,7 @@ describe('SettingsScreen', () => {
     for (const [label, route] of [
       ['listener', 'Account'],
       [t('offlineTitle'), 'OfflineSettings'],
+      [t('appearance'), 'Appearance'],
     ]) {
       const row = tree.root
         .findAllByType(TouchableOpacity)
@@ -110,6 +112,162 @@ describe('SettingsScreen', () => {
     await updateSetting('accentColor', original);
   });
 
+  test('Appearance shows the saved animation and switches between both choices', async () => {
+    const previous = getSettings().smoothLyricScroll;
+    await updateSetting('smoothLyricScroll', true);
+    const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+    let screen;
+    try {
+      await act(async () => {
+        screen = TestRenderer.create(<AppearanceScreen navigation={navigation} />);
+      });
+      const option = (key) => screen.root.findAllByType(TouchableOpacity)
+        .find(button => button.props.accessibilityLabel === t(key));
+      expect(option('lyricsMotionSmooth').props.accessibilityState.checked).toBe(true);
+      expect(option('lyricsMotionWave').props.accessibilityState.checked).toBe(false);
+
+      await act(async () => option('lyricsMotionWave').props.onPress());
+      expect(getSettings().smoothLyricScroll).toBe(false);
+      expect(option('lyricsMotionWave').props.accessibilityState.checked).toBe(true);
+      expect(option('lyricsMotionSmooth').props.accessibilityState.checked).toBe(false);
+      await act(async () => option('lyricsMotionSmooth').props.onPress());
+      expect(getSettings().smoothLyricScroll).toBe(true);
+      screen.root.findByProps({ accessibilityLabel: t('back') }).props.onPress();
+      expect(navigation.goBack).toHaveBeenCalled();
+    } finally {
+      await act(async () => screen?.unmount());
+      await updateSetting('smoothLyricScroll', previous);
+    }
+  });
+
+  test('Appearance uses the current palette color for the selected preview', async () => {
+    const { accentColor, smoothLyricScroll } = getSettings();
+    const appState = jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() });
+    let screen;
+    try {
+      await updateSetting('smoothLyricScroll', false);
+      await updateSetting('accentColor', '#FF7A38');
+      await act(async () => {
+        screen = TestRenderer.create(<AppearanceScreen />);
+      });
+      const title = key => screen.root.findAllByType(Text).find(node => node.props.children === t(key));
+      const styles = node => StyleSheet.flatten(node.props.style);
+      expect(styles(title('lyricsMotionWave').parent).backgroundColor).toBe('#FF7A38');
+      expect(styles(title('lyricsMotionSmooth').parent).backgroundColor).toBeUndefined();
+
+      await act(async () => updateSetting('accentColor', '#181814'));
+      expect(styles(title('lyricsMotionWave').parent).backgroundColor).toBe('#181814');
+      expect(styles(title('lyricsMotionWave')).color).toBe('#FFF');
+    } finally {
+      await act(async () => screen?.unmount());
+      appState.mockRestore();
+      await updateSetting('accentColor', accentColor);
+      await updateSetting('smoothLyricScroll', smoothLyricScroll);
+    }
+  });
+
+  test.each([false, true])('plays one step per tap and respects Reduce Motion (%s)', async (reduced) => {
+    const previous = getSettings().smoothLyricScroll;
+    const preference = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduced);
+    const animations = [];
+    const play = jest.spyOn(Animated, 'timing').mockImplementation(() => {
+      const animation = { start: jest.fn(), stop: jest.fn() };
+      animations.push(animation);
+      return animation;
+    });
+    let onBlur;
+    const unsubscribe = jest.fn();
+    const navigation = {
+      addListener: jest.fn((event, listener) => {
+        expect(event).toBe('blur');
+        onBlur = listener;
+        return unsubscribe;
+      }),
+    };
+    const appState = jest.spyOn(AppState, 'addEventListener').mockImplementation(() => ({ remove: jest.fn() }));
+    let screen;
+    try {
+      await updateSetting('smoothLyricScroll', false);
+      await act(async () => {
+        screen = TestRenderer.create(<AppearanceScreen navigation={navigation} />);
+      });
+      const option = key => screen.root.findAllByType(TouchableOpacity)
+        .find(button => button.props.accessibilityLabel === t(key));
+      const tap = key => act(async () => option(key).props.onPress());
+      const strokes = key => option(key).findAllByType(Animated.View)
+        .map(node => StyleSheet.flatten(node.props.style))
+        .filter(style => typeof style?.width === 'string');
+      const widths = key => strokes(key).map(style => style.width);
+      const visible = key => strokes(key).map(style => ({
+        width: style.width,
+        y: style.transform[0].translateY.__getValue(),
+        alpha: style.opacity.__getValue(),
+      })).filter(line => line.alpha > 0);
+      const advance = async (index, key) => {
+        const [clock, { toValue }] = play.mock.calls[index];
+        const entering = () => strokes(key).at(-1).opacity.__getValue();
+        const outgoing = () => strokes(key)[1].opacity.__getValue();
+        expect(entering()).toBe(0);
+        expect(outgoing()).toBeGreaterThan(0);
+        act(() => clock.setValue(toValue));
+        expect(entering()).toBeGreaterThan(0);
+        expect(outgoing()).toBe(0);
+        const endFrame = visible(key);
+        const interpolations = strokes(key).slice(1).map(style => style.opacity);
+        await act(async () => animations[index].start.mock.calls[0][0]({ finished: true }));
+        expect(visible(key)).toEqual(endFrame);
+        expect(strokes(key).slice(0, -1).map(style => style.opacity)).toEqual(interpolations);
+        return endFrame;
+      };
+      const wave = 'lyricsMotionWave';
+      const smooth = 'lyricsMotionSmooth';
+      const originalWave = widths(wave);
+      const originalSmooth = widths(smooth);
+      expect(originalWave).toHaveLength(8);
+      expect(originalSmooth).toHaveLength(8);
+      expect(play).not.toHaveBeenCalled();
+
+      await tap(wave);
+      await tap(wave);
+      expect(play).toHaveBeenCalledTimes(reduced ? 0 : 1);
+      if (!reduced) {
+        await advance(0, wave);
+        expect(widths(wave).slice(0, -1)).toEqual(originalWave.slice(1));
+        expect(widths(smooth)).toEqual(originalSmooth);
+        expect(play).toHaveBeenCalledTimes(1);
+      }
+
+      await tap(smooth);
+      expect(getSettings().smoothLyricScroll).toBe(true);
+      expect(play).toHaveBeenCalledTimes(reduced ? 0 : 2);
+      if (!reduced) {
+        await act(async () => onBlur());
+        expect(animations[1].stop).toHaveBeenCalledTimes(1);
+        expect(widths(smooth)).toEqual(originalSmooth);
+        await tap(smooth);
+        const onAppStateChange = appState.mock.calls.find(([event]) => event === 'change')[1];
+        await act(async () => onAppStateChange('background'));
+        expect(animations[2].stop).toHaveBeenCalledTimes(1);
+        await tap(smooth);
+        const endFrame = await advance(3, smooth);
+        expect(widths(smooth).slice(0, -1)).toEqual(originalSmooth.slice(1));
+        await tap(smooth);
+        expect(play.mock.calls[4][1].toValue).toBe(2);
+        expect(visible(smooth)).toEqual(endFrame);
+      }
+      await act(async () => screen.unmount());
+      screen = null;
+      if (!reduced) expect(animations[4].stop).toHaveBeenCalledTimes(1);
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => screen?.unmount());
+      appState.mockRestore();
+      play.mockRestore();
+      preference.mockRestore();
+      await updateSetting('smoothLyricScroll', previous);
+    }
+  });
+
   test('renders Sound Check setting in Audio & Playback section and allows toggling', async () => {
     let renderer;
     await act(async () => {
@@ -137,7 +295,7 @@ describe('SettingsScreen', () => {
     const switches = renderer.root.findAllByType(Switch);
     expect(switches.length).toBeGreaterThanOrEqual(1);
 
-    const soundCheckSwitch = switches[0];
+    const soundCheckSwitch = switches.find(node => node.props.accessibilityLabel === t('soundCheck'));
     // By default soundCheck is true
     expect(soundCheckSwitch.props.value).toBe(true);
 

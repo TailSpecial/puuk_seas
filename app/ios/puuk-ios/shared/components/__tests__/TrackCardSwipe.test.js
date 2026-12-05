@@ -2,11 +2,11 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import TrackCardSwipe from '../TrackCardSwipe';
-import TrackCard, { TrackCardContext } from '../TrackCard';
+import TrackCard, { TrackCardContext, TrackSwipeEdgesContext } from '../TrackCard';
 import QueueItem from '../../../components/QueueItem';
 import { TrackMenuContext } from '../TrackRowMenu';
 import { withSpring, withTiming } from 'react-native-reanimated';
-import { actionGeometry, expandedDistance, releaseLevel, restingDistance, swipeIntent, SWIPE_DIAMETER, SWIPE_INSET } from '../trackSwipeMotion';
+import { actionGeometry, expandedDistance, releaseLevel, restingDistance, swipeIntent, trackListBackGestureRange, SWIPE_DIAMETER, SWIPE_INSET } from '../trackSwipeMotion';
 import 'react-native-gesture-handler/jestSetup';
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
@@ -75,6 +75,39 @@ it('offers only remove on the trailing edge of an actual queue row', () => {
   trailing[0].onPress();
   expect(remove).toHaveBeenCalledTimes(1);
   act(() => renderer.unmount());
+});
+
+it('reserves the center and the system back edge on nested track lists', () => {
+  const render = (nested) => (
+    <TrackMenuContext.Provider value={{ onPlayNext: jest.fn(), onAddToPlaylist: jest.fn() }}>
+      <TrackCardContext.Provider value={{ toggleLike: jest.fn() }}>
+        <TrackSwipeEdgesContext.Provider value={nested}>
+          <TrackCard track={{ id: 'song', title: 'Song' }} />
+        </TrackSwipeEdgesContext.Provider>
+      </TrackCardContext.Provider>
+    </TrackMenuContext.Provider>
+  );
+  let tree;
+  act(() => { tree = TestRenderer.create(render(true)); });
+  const pans = () => tree.root.findByType('GestureDetector').props.gesture.toGestureArray().map(pan => pan.config);
+  const [left, right] = pans();
+  expect(pans()).toHaveLength(2);
+  expect(left).toMatchObject({ hitSlop: { left: -24, width: 48 }, activeOffsetXEnd: 8, failOffsetXStart: -8 });
+  expect(right).toMatchObject({ hitSlop: { right: 0, width: 48 }, activeOffsetXStart: -8, failOffsetXEnd: 8 });
+  for (const pan of [left, right]) expect(pan).toMatchObject({ failOffsetYStart: -10, failOffsetYEnd: 10 });
+  for (const width of [320, 393, 768]) {
+    const back = trackListBackGestureRange(width);
+    // The most inset list has a 20 pt margin on each side.
+    expect(20 - left.hitSlop.left + left.hitSlop.width).toBeLessThan(back.start);
+    expect(back.start).toBeLessThan(width / 2);
+    expect(back.end).toBeGreaterThan(width / 2);
+    expect(back.end).toBeLessThan(width - 20 - right.hitSlop.width);
+  }
+  act(() => { tree.update(render(false)); });
+  expect(pans()).toHaveLength(1);
+  expect(pans()[0].hitSlop).toBeUndefined();
+  expect(pans()[0]).toMatchObject({ activeOffsetXStart: -10, activeOffsetXEnd: 10 });
+  act(() => tree.unmount());
 });
 
 it.each([false, true])('fades the mounted row and completes on the animation callback, fade only %s', fadeOnly => {

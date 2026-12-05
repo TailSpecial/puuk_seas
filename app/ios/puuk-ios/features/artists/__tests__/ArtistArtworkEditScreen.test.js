@@ -11,7 +11,11 @@ import {
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
 jest.mock('@react-navigation/native-stack', () => ({
-  createNativeStackNavigator: () => ({ Navigator: ({ children }) => children, Screen: () => null }),
+  createNativeStackNavigator: () => ({
+    Navigator: ({ children }) => children,
+    Group: ({ children }) => children,
+    Screen: () => null,
+  }),
 }));
 jest.mock('../../../navigation/MainTabs', () => () => null);
 jest.mock('../../../features/albums/AlbumScreen', () => () => null);
@@ -20,6 +24,7 @@ jest.mock('../../../features/playlists/PlaylistScreen', () => () => null);
 jest.mock('../../../features/playlists/PlaylistEditScreen', () => () => null);
 jest.mock('../../../features/library/TrackEditScreen', () => () => null);
 jest.mock('../ArtistScreen', () => () => null);
+jest.mock('../ArtistCreditBulkScreen', () => () => null);
 
 jest.mock('expo-image-picker', () => ({
   requestMediaLibraryPermissionsAsync: jest

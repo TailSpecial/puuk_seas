@@ -8,6 +8,7 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import {
   actionGeometry, expandedDistance, releaseLevel, restingDistance, swipeIntent,
+  EDGE_PAN_THRESHOLD, LEFT_SWIPE_ZONE, RIGHT_SWIPE_ZONE,
   SWIPE_DIAMETER, SWIPE_INSET, SWIPE_PITCH,
 } from './trackSwipeMotion';
 
@@ -93,7 +94,7 @@ function ActionTray({ actions, side, offset, expansion, level, close }) {
 }
 
 export default forwardRef(function TrackCardSwipe({
-  leading = NO_ACTIONS, trailing = NO_ACTIONS, enabled = true, dismissOnAction = false, children,
+  leading = NO_ACTIONS, trailing = NO_ACTIONS, enabled = true, dismissOnAction = false, fromEdges = false, children,
 }, ref) {
   const drag = useSharedValue(0);
   const start = useSharedValue(0);
@@ -156,9 +157,8 @@ export default forwardRef(function TrackCardSwipe({
     setMounted(false);
   }, [enabled, drag, expansion, settled, publishLevel]);
 
-  const gesture = useMemo(() => Gesture.Pan()
+  const makePan = useCallback(() => Gesture.Pan()
     .enabled(enabled)
-    .activeOffsetX([-10, 10])
     .failOffsetY([-10, 10])
     .onStart(({ translationX }) => {
       cancelAnimation(drag);
@@ -196,6 +196,15 @@ export default forwardRef(function TrackCardSwipe({
         if (finished && next === 0) runOnJS(setMounted)(false);
       });
     }), [enabled, dismissOnAction, leadingCount, trailingCount, armed, expansion, drag, width, settled, start, publishLevel, performPrimary]);
+
+  const gesture = useMemo(() => {
+    if (!fromEdges) return makePan().activeOffsetX([-10, 10]);
+    // Native hit testing checks the initial touch only. A drag can then cross the whole row.
+    return Gesture.Race(
+      makePan().hitSlop(LEFT_SWIPE_ZONE).activeOffsetX(EDGE_PAN_THRESHOLD).failOffsetX(-EDGE_PAN_THRESHOLD),
+      makePan().hitSlop(RIGHT_SWIPE_ZONE).activeOffsetX(-EDGE_PAN_THRESHOLD).failOffsetX(EDGE_PAN_THRESHOLD),
+    );
+  }, [fromEdges, makePan]);
 
   const move = useAnimatedStyle(() => ({
     transform: [{ translateX: offset.value }],

@@ -55,27 +55,75 @@ export default function TrackEditSearchSheet({
       isLyrics ? 'lyricsSearchFailed' : 'metadataSearchFailed',
     );
 
+    const searchDirectLrclib = async () => {
+      const directController = new AbortController();
+      const onParentAbort = () => directController.abort();
+      signal.addEventListener('abort', onParentAbort, { once: true });
+      const timer = setTimeout(() => directController.abort(), 12000);
+      try {
+        const directRes = await fetch(
+          `https://lrclib.net/api/search?q=${encodeURIComponent(submission.term)}`,
+          {
+            signal: directController.signal,
+            headers: { Accept: 'application/json' },
+          },
+        );
+        if (!directRes.ok) return null;
+        const raw = await directRes.json();
+        if (!Array.isArray(raw)) return null;
+        return raw.map((item) => ({
+          id: item.id,
+          trackName: item.trackName || item.name || '',
+          artistName: item.artistName || '',
+          albumName: item.albumName || '',
+          duration: item.duration || 0,
+          syncedLyrics: item.syncedLyrics || '',
+          plainLyrics: item.plainLyrics || '',
+          hasWordSync: Boolean(item.hasWordSync),
+          lyricsfile: item.lyricsfile || undefined,
+        }));
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onParentAbort);
+      }
+    };
+
     const search = async () => {
+      let data = null;
+      let serverError = null;
       try {
         const res = await authFetch(
           `${endpoint}?q=${encodeURIComponent(submission.term)}`,
-          { signal },
+          { signal, timeout: isLyrics ? 8000 : 30000 },
         );
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           throw new Error(parseApiErrorMessage(errData, failure));
         }
-        const data = await res.json();
-        if (!signal.aborted) {
-          setResponse({ submission, results: Array.isArray(data) ? data : [] });
-        }
+        const parsed = await res.json();
+        data = Array.isArray(parsed) ? parsed : [];
       } catch (e) {
-        if (!signal.aborted) {
-          setResponse({
-            submission,
-            error: localizedErrorMessage(e?.message, failure, language),
-          });
+        serverError = e;
+      }
+
+      if (!signal.aborted && isLyrics && (!data || data.length === 0)) {
+        const direct = await searchDirectLrclib();
+        if (direct && (direct.length > 0 || !serverError)) {
+          data = direct;
+          serverError = null;
         }
+      }
+
+      if (signal.aborted) return;
+      if (data) {
+        setResponse({ submission, results: data });
+      } else {
+        setResponse({
+          submission,
+          error: localizedErrorMessage(serverError?.message, failure, language),
+        });
       }
     };
     void search();
@@ -176,17 +224,18 @@ export default function TrackEditSearchSheet({
                 {translate(isLyrics ? 'noSearchResults' : 'metadataNotFound')}
               </Text>
             ) : null}
-            {results
-              .slice(0, isLyrics ? 5 : results.length)
-              .map((result, index) => {
+            {results.map((result, index) => {
                 const title = isLyrics ? result.trackName : result.title;
+                const hasWordSync = Boolean(result.has_word_sync || result.hasWordSync);
                 const subtitle = isLyrics
                   ? [
                       result.artistName,
                       result.albumName,
-                      translate(
-                        result.syncedLyrics ? 'syncedLyrics' : 'plainLyrics',
-                      ),
+                      hasWordSync
+                        ? 'KARAOKE'
+                        : translate(
+                            result.syncedLyrics ? 'syncedLyrics' : 'plainLyrics',
+                          ),
                     ]
                   : [result.artist, result.album, result.year];
                 return (

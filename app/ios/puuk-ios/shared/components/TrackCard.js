@@ -8,6 +8,7 @@ import { useTranslation } from '../localization/useLanguage';
 import { musicLabel } from '../localization/musicLabel';
 
 export const TrackCardContext = createContext(null);
+export const TrackSwipeEdgesContext = createContext(false);
 
 export default React.memo(function TrackCard({
   track,
@@ -39,6 +40,7 @@ export default React.memo(function TrackCard({
 }) {
   const player = useContext(TrackCardContext);
   const menus = useContext(TrackMenuContext);
+  const swipeFromEdges = useContext(TrackSwipeEdgesContext);
   const translate = useTranslation();
   const swipeRef = useRef(null);
   const title = musicLabel(track.title, translate) || translate('unknownTrack');
@@ -167,6 +169,7 @@ export default React.memo(function TrackCard({
     <TrackCardSwipe
       ref={swipeRef}
       enabled={swipeEnabled}
+      fromEdges={swipeFromEdges}
       leading={swipeRemove ? [swipeRemove, playlist] : [playlist, heart]}
       trailing={[next]}
     >

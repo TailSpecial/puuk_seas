@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   TextInput,
   Keyboard,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import TabContentPlaceholder from '../../shared/components/TabContentPlaceholder';
@@ -21,6 +22,7 @@ import CoverImage from '../../shared/media/CoverImage';
 import Animated, {
   FadeIn,
   FadeInRight,
+  FadeOut,
 } from 'react-native-reanimated';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
 import {
@@ -36,6 +38,8 @@ const emptyResults = { tracks: [], albums: [], artists: [], bestMatch: null };
 const previewTrackCount = 3;
 const artistId = (artist) => artist.artist_id ?? artist.id;
 const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
+const historyEntering = FadeIn.duration(180);
+const historyExiting = FadeOut.duration(140);
 
 // ─── Artist Card ──────────────────────────────────────────────────────────
 const ArtistCard = ({ artist, onPress, index, accentColor, translate }) => (
@@ -164,8 +168,10 @@ export default function SearchScreen({
     () => getSettings().accentColor || '#FFDAB9',
   );
   const [searchQuery, setSearchQuery] = useState('');
+  const [inputFocused, setInputFocused] = useState(false);
   const [results, setResults] = useState(emptyResults);
-  const { history, isRestoring, save } = useSearchHistory();
+  const { history, isRestoring, save, clear } = useSearchHistory();
+  const [clearError, setClearError] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState(null);
@@ -192,12 +198,24 @@ export default function SearchScreen({
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
       searchInputRef.current?.focus();
     });
-    const unsubscribeBlur = navigation.addListener('blur', () => searchInputRef.current?.blur());
+    const unsubscribeBlur = navigation.addListener('blur', () => {
+      searchInputRef.current?.blur();
+      setInputFocused(false);
+    });
     return () => {
       unsubscribePress();
       unsubscribeBlur();
     };
   }, [navigation]);
+
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidHide', () => {
+      if (searchInputRef.current?.isFocused()) {
+        searchInputRef.current.blur();
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Cleanup timer and abort in-flight fetch on unmount
   useEffect(() => {
@@ -326,6 +344,22 @@ export default function SearchScreen({
   const heading = (label) => <Text accessibilityRole="header" style={styles.sectionTitle}>{translate(label)}</Text>;
   const hasHistory = history.queries.length > 0 || history.findings.length > 0;
   const showStart = !searchQuery.trim();
+  const showHistory = showStart && inputFocused;
+  const historyHeader = (title, label, section) => (
+    <View style={styles.historyHeader}>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, styles.historyTitle]}>
+        {translate(title)}
+      </Text>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={translate(label)}
+        onPress={async () => setClearError(!(await clear(section)))}
+        style={styles.clearHistoryButton}
+      >
+        <Text style={{ color: accentColor }}>{translate('clear')}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   return (
     <View style={styles.container}>
@@ -345,6 +379,8 @@ export default function SearchScreen({
             placeholderTextColor="#AEAEB2"
             value={searchQuery}
             onChangeText={handleSearchChange}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
             onSubmitEditing={() => submitQuery(searchQuery)}
             returnKeyType="search"
             autoCorrect={false}
@@ -353,7 +389,10 @@ export default function SearchScreen({
           />
           {searchQuery.length > 0 && (
             <TouchableOpacity
-              onPress={() => handleSearchChange('')}
+              onPress={() => {
+                handleSearchChange('');
+                searchInputRef.current?.focus();
+              }}
               style={styles.searchClearBtn}
               accessibilityRole="button"
               accessibilityLabel={translate('clearSearch')}
@@ -370,18 +409,29 @@ export default function SearchScreen({
         style={styles.scrollView}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: currentTrack ? 100 : 70 },
+          { paddingBottom: showHistory ? 16 : currentTrack ? 100 : 70 },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        alwaysBounceVertical
+        automaticallyAdjustKeyboardInsets
       >
-        {showStart && isRestoring && <TabContentPlaceholder />}
-        {showStart && !isRestoring && (hasHistory ? (
+        {showHistory && isRestoring && <TabContentPlaceholder />}
+        {showHistory && clearError && (
+          <Text accessibilityRole="alert" style={styles.historyError}>
+            {translate('searchClearHistoryFailed')}
+          </Text>
+        )}
+        {showHistory && !isRestoring && hasHistory && (
           <>
             {history.queries.length > 0 && (
-              <View style={styles.sectionBlock}>
-                {heading('searchHistory')}
+              <Animated.View
+                entering={historyEntering}
+                exiting={historyExiting}
+                style={styles.sectionBlock}
+              >
+                {historyHeader('searchHistory', 'searchClearHistory', 'queries')}
                 {history.queries.map((query) => (
                   <TouchableOpacity
                     key={query}
@@ -399,16 +449,21 @@ export default function SearchScreen({
                     <Ionicons name="chevron-forward" size={17} color="#AEAEB2" />
                   </TouchableOpacity>
                 ))}
-              </View>
+              </Animated.View>
             )}
             {history.findings.length > 0 && (
-              <View style={styles.sectionBlock}>
-                {heading('searchRecentFindings')}
+              <Animated.View
+                entering={historyEntering}
+                exiting={historyExiting}
+                style={styles.sectionBlock}
+              >
+                {historyHeader('searchRecentFindings', 'searchClearRecentFindings', 'findings')}
                 {history.findings.map(({ type, item }) => type === 'track' ? renderTrack(item) : renderEntity(type, item))}
-              </View>
+              </Animated.View>
             )}
           </>
-        ) : (
+        )}
+        {showStart && (!inputFocused || (!isRestoring && !hasHistory)) && (
           <View style={styles.initialState}>
             <View style={styles.initialIconContainer}>
               <Ionicons name="search" size={44} color="#444" />
@@ -416,7 +471,7 @@ export default function SearchScreen({
             <Text style={styles.initialTitle}>{translate('findMusic')}</Text>
             <Text style={styles.initialHint}>{translate('searchInstructions')}</Text>
           </View>
-        ))}
+        )}
 
         {/* Loading */}
         {isSearching && (
@@ -519,7 +574,7 @@ export default function SearchScreen({
         )}
 
         {/* Bottom spacer */}
-        <View style={{ height: 120 }} />
+        {!showHistory && <View style={{ height: 120 }} />}
       </ScrollView>
     </View>
   );
@@ -568,6 +623,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: 16,
   },
   trackRow: {
@@ -589,6 +645,21 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
+  historyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  historyTitle: { flexShrink: 1, marginBottom: 0 },
+  clearHistoryButton: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+  },
+  historyError: { color: '#FF9491', marginVertical: 8 },
   allTracksButton: { flexDirection: 'row', gap: 4, minHeight: 44, alignItems: 'center', paddingLeft: 8 },
   queryRow: {
     flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingVertical: 6, gap: 12,

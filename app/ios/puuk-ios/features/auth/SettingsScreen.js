@@ -23,6 +23,7 @@ const ACCENT_COLORS = [
 export default function SettingsScreen({ navigation, currentUser }) {
   const settings = usePageSettings();
   const { language: lang, accentColor: accent } = settings;
+  const motionLabel = t(settings.smoothLyricScroll === true ? 'lyricsMotionSmooth' : 'lyricsMotionWave', lang);
   const presetSelected = ACCENT_COLORS.some((color) => color.hex === accent);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draggingColor, setDraggingColor] = useState(false);
@@ -150,6 +151,21 @@ export default function SettingsScreen({ navigation, currentUser }) {
             onSave={saveAccent}
           />
         )}
+        <View style={styles.rowDivider} />
+        <TouchableOpacity
+          style={styles.rowItem}
+          accessibilityRole="button"
+          accessibilityLabel={t('appearance', lang)}
+          accessibilityValue={{ text: motionLabel }}
+          onPress={() => navigation.navigate('Appearance')}
+        >
+          <View style={[styles.rowIconBox, { backgroundColor: '#5856D6' }]}>
+            <Ionicons name="contrast-outline" size={18} color="#fff" />
+          </View>
+          <Text style={styles.rowLabel}>{t('appearance', lang)}</Text>
+          <Text numberOfLines={1} style={styles.rowValue}>{motionLabel}</Text>
+          <Ionicons name="chevron-forward" size={16} color="#8E8E93" />
+        </TouchableOpacity>
       </View>
 
       {/* ── 3. Audio & Playback Section ── */}

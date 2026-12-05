@@ -4,6 +4,18 @@ export const SWIPE_GAP = 10;
 export const SWIPE_PITCH = SWIPE_DIAMETER + SWIPE_GAP;
 export const SWIPE_INSET = 9;
 
+const BACK_EDGE = 24;
+const EDGE_WIDTH = 48;
+export const EDGE_PAN_THRESHOLD = 8;
+export const LEFT_SWIPE_ZONE = { left: -BACK_EDGE, width: EDGE_WIDTH };
+export const RIGHT_SWIPE_ZONE = { right: 0, width: EDGE_WIDTH };
+
+export function trackListBackGestureRange(screenWidth) {
+  // List margins range from 0 to 20 pt. Native-stack checks the position once the pan begins.
+  const gutter = 20 + EDGE_WIDTH + EDGE_PAN_THRESHOLD;
+  return { start: BACK_EDGE + gutter, end: screenWidth - gutter };
+}
+
 export function restingDistance(count) {
   'worklet';
   return count === 0 ? 0 : count * SWIPE_PITCH + SWIPE_INSET;
