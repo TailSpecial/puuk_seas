@@ -37,12 +37,18 @@ export const LyricsTab: React.FC<{ form: TagEditorFormApi }> = ({ form }) => {
               const artist = item.artist_name || item.artistName || '';
               const album = item.album_name || item.albumName || '';
               const hasSynced = Boolean(item.synced_lyrics || item.syncedLyrics);
+              const hasWordSync = Boolean(item.has_word_sync || item.hasWordSync);
+              const syncLabel = hasWordSync
+                ? '(Karaoke • Пословный)'
+                : hasSynced
+                  ? '(Синхронизированные LRC)'
+                  : '(Обычный текст)';
               return (
                 <div key={item.id} className={styles.searchResultItem}>
                   <div className={styles.searchResultTexts}>
                     <span className={styles.searchResultTitle}>{title}</span>
                     <span className={styles.searchResultDetails}>
-                      {artist} {album ? `• ${album}` : ''} {hasSynced ? '(Синхронизированные LRC)' : '(Обычный текст)'}
+                      {artist} {album ? `• ${album}` : ''} {syncLabel}
                     </span>
                   </div>
                   <button type="button" className={styles.applyResultBtn} onClick={() => form.applyLyricsResult(item)}>

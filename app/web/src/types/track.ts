@@ -88,11 +88,13 @@ export interface LyricsSearchResultDTO {
   duration: number;
   synced_lyrics?: string;
   plain_lyrics?: string;
+  has_word_sync?: boolean;
   trackName?: string;
   artistName?: string;
   albumName?: string;
   syncedLyrics?: string;
   plainLyrics?: string;
+  hasWordSync?: boolean;
 }
 
 export interface Album {
