@@ -211,3 +211,32 @@ def get_track_lyrics(
     if payload is None:
         raise HTTPException(status_code=404, detail="Track not found")
     return payload
+
+
+@router.post("/tracks/{track_id}/word-lyrics/import-lrclib")
+def import_track_word_lyrics_from_lrclib(
+    track_id: str,
+    body: dict,
+    current_user: dict = Depends(get_current_user),
+):
+    """Imports word-level karaoke lyrics from LRCLIB into track_word_lyrics."""
+    _validate_uuid(track_id)
+    lrclib_id = body.get("lrclib_id")
+    lyricsfile = body.get("lyricsfile")
+    has_lyricsfile = isinstance(lyricsfile, str) and bool(lyricsfile.strip())
+    has_valid_id = isinstance(lrclib_id, int) and lrclib_id > 0
+    if not has_lyricsfile and not has_valid_id:
+        raise HTTPException(status_code=400, detail="Valid lrclib_id or lyricsfile is required")
+    from import_lrclib_word_lyrics import import_from_lrclib_id, import_from_lrclib_payload
+    try:
+        if has_lyricsfile:
+            return import_from_lrclib_payload(
+                track_id,
+                {"lyricsfile": lyricsfile},
+                lrclib_id=lrclib_id if has_valid_id else None,
+            )
+        return import_from_lrclib_id(track_id, lrclib_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"LRCLIB import failed: {e}")

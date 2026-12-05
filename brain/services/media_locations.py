@@ -221,6 +221,9 @@ def ingest_music_file(file_path, *, source, expected_track_id=None, payload=None
                             return previous
                         album_id=resolve_import_album(canonical,meta.album,meta.album_artist,year=meta.year,
                             artist_source=payload_artist_source(payload,'album_artists') if payload else audio_artist_source(meta,album=True),conn=conn) if meta.album else None
+                        if album_id and conn.execute('SELECT 1 FROM telegram_album_detachments WHERE track_id=? AND album_id=?',
+                                                     (canonical, album_id)).fetchone():
+                            album_id = None
                         db.add_or_update_track(canonical,rel_path,meta.title,album_id,meta.artist,meta.lyrics,
                             duration=meta.duration,genre=meta.genre,file_size=meta.file_size,file_mtime_ns=meta.file_mtime_ns,
                             track_number=meta.track_number,disc_number=meta.disc_number,

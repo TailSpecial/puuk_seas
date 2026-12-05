@@ -1,5 +1,5 @@
 """Publish verified Telegram import artifacts using the catalog's identities."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import fields
 import hashlib
 import json
@@ -11,6 +11,7 @@ import uuid
 import db
 from metadata import AudioMetadata, clean_cover_bytes, read_audio_metadata
 from repositories import delivery
+from repositories.albums import normalize_text
 from repositories.artist_credits import CreditSource
 from repositories.base import bump_catalog_version, get_connection
 from repositories.share_entities import claim_track_identity
@@ -172,8 +173,6 @@ def update_vk_metadata(user, track_id, source_key, before, edition, cover_path, 
 
 
 def find_release_flac(source, music_dir):
-    from repositories.albums import normalize_text
-
     song = source.get('song') or {}
     if not song.get('album_name') or not song.get('preview_url'):
         return None
@@ -209,8 +208,131 @@ def _copy_artifact(source, target):
             path.unlink(missing_ok=True)
 
 
+def _album_tracks(conn, album_id):
+    return conn.execute('''SELECT id,title,disc_number,track_number,album_track_position,
+        file_path,file_size,file_mtime_ns,added_by_user_id FROM tracks WHERE album_id=? ORDER BY id''',
+                        (album_id,)).fetchall()
+
+
+def _album_revision(tracks):
+    return hashlib.sha256(json.dumps([tuple(track) for track in tracks]).encode()).hexdigest()
+
+
+def _can_replace_album(user, tracks):
+    return user.get('role') == 'admin' or all(track['added_by_user_id'] == user['id'] for track in tracks)
+
+
+def _latest_replacement(conn, album_id):
+    row = conn.execute('SELECT token FROM telegram_album_replacements WHERE album_id=? ORDER BY rowid DESC LIMIT 1',
+                       (album_id,)).fetchone()
+    return row['token'] if row else None
+
+
+def existing_album(sources, user):
+    for source in sources:
+        meta, song = source.get('metadata') or {}, source.get('song') or {}
+        title = meta.get('album') or source.get('album') or song.get('album_name')
+        if title:
+            break
+    else:
+        return None
+    artist = meta.get('album_artist') or source.get('album_artist') or song.get('album_artist')
+    with closing(get_connection()) as conn, conn:
+        conn.execute('BEGIN')
+        album = conn.execute('SELECT id,title,album_artist FROM albums WHERE title_normalized=? AND album_artist_normalized=?',
+                             (normalize_text(title), normalize_text(artist))).fetchone()
+        if not album:
+            return None
+        tracks = _album_tracks(conn, album['id'])
+        if not tracks:
+            return None
+        return {**dict(album), 'revision': _album_revision(tracks), 'count': len(tracks),
+                'can_replace': _can_replace_album(user, tracks), 'last_replacement': _latest_replacement(conn, album['id'])}
+
+
+def _matching_album_track(tracks, source, position, *, title=None, disc=None, number=None):
+    meta, song = source.get('metadata') or {}, source.get('song') or {}
+    title = title or meta.get('title') or song.get('name') or source.get('music_title') or source.get('title')
+    if not normalize_text(title) or source['type'] == 'unavailable':
+        return None
+    matches = [track for track in tracks if normalize_text(track['title']) == normalize_text(title)]
+    if len(matches) == 1 and not source.get('repeated_album_title'):
+        return matches[0]
+    def tag(value):
+        return normalize_text(value).partition('/')[0].lstrip('0')
+    disc = tag(disc or meta.get('disc_number') or source.get('disc')) or '1'
+    number = tag(number or meta.get('track_number') or source.get('track') or song.get('track_number'))
+    for track in matches:
+        if number and tag(track['track_number']) == number and (tag(track['disc_number']) or '1') == disc:
+            return track
+    return next((track for track in matches if track['album_track_position'] == position), None)
+
+
+def existing_album_tracks(album_id, sources):
+    with closing(get_connection()) as conn:
+        tracks = _album_tracks(conn, album_id)
+    result = {}
+    for position, source in enumerate(sources, 1):
+        match = _matching_album_track(tracks, source, position)
+        if match:
+            result[position] = match['id']
+            tracks.remove(match)
+    return result
+
+
+class AlbumUpdateConflict(ValueError):
+    pass
+
+
+def replace_album(user, album, entries, music_dir):
+    album_id = album['id']
+    with closing(get_connection()) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        receipt = conn.execute('SELECT track_ids FROM telegram_album_replacements WHERE token=?',
+                               (album['token'],)).fetchone()
+        if receipt:
+            return json.loads(receipt['track_ids'])
+        tracks = _album_tracks(conn, album_id)
+        if (not tracks or _album_revision(tracks) != album['revision'] or not _can_replace_album(user, tracks)
+                or _latest_replacement(conn, album_id) != album.get('last_replacement')):
+            raise AlbumUpdateConflict('Альбом изменился или больше недоступен для замены. Отправьте альбом ещё раз.')
+        remaining = list(tracks)
+        track_ids = []
+        created_paths = []
+        try:
+            for position, source, artifact in entries:
+                match = _matching_album_track(remaining, source, position)
+                if match:
+                    remaining.remove(match)
+                track_id, _ = publish(user['id'], source, artifact, music_dir, position=position, album=True,
+                                      selected_album_id=album_id, album_update='replace',
+                                      replacement_track_id=match['id'] if match else None,
+                                      conn=conn, created_paths=created_paths, album_update_token=album['token'])
+                track_ids.append(track_id)
+            if len(set(track_ids)) != len(entries):
+                raise ValueError('Позиции новой версии альбома совпадают')
+            if remaining:
+                conn.executemany('INSERT OR IGNORE INTO telegram_album_detachments VALUES (?,?)',
+                                 [(track['id'], album_id) for track in remaining])
+                conn.executemany('UPDATE tracks SET album_id=NULL,album_track_position=NULL WHERE id=?',
+                                 [(track['id'],) for track in remaining])
+                conn.executemany("""UPDATE artist_credit_state SET recovery_album_id=NULL
+                    WHERE entity_type='track' AND entity_id=?""", [(track['id'],) for track in remaining])
+            conn.execute('DELETE FROM album_track_order WHERE album_id=?', (album_id,))
+            conn.execute('INSERT INTO telegram_album_replacements VALUES (?,?,?)',
+                         (album['token'], album_id, json.dumps(track_ids)))
+            bump_catalog_version(conn)
+            conn.commit()
+        except Exception:
+            for path in created_paths:
+                path.unlink(missing_ok=True)
+            raise
+        return track_ids
+
+
 def publish(owner_id, source, artifact, music_dir, *, position, playlist_id=None, album=False,
-            selected_album_id=None):
+            selected_album_id=None, album_update=None, replacement_track_id=None,
+            album_update_token=None, conn=None, created_paths=None):
     audio = Path(artifact['path'])
     checksum = artifact['sha256']
     source_key = source.get('key') or f'file:{checksum}'
@@ -248,20 +370,38 @@ def publish(owner_id, source, artifact, music_dir, *, position, playlist_id=None
         metadata.title = candidate['title']
     album_artist = metadata.album_artist or ('' if album else metadata.artist)
     artist_source = CreditSource('provider', song['artists']) if song.get('artists') else None
-    with closing(get_connection()) as conn, conn:
-        conn.execute('BEGIN IMMEDIATE')
+    owns_transaction = conn is None
+    with (closing(get_connection()) if owns_transaction else nullcontext(conn)) as conn, (conn if owns_transaction else nullcontext()):
+        if owns_transaction:
+            conn.execute('BEGIN IMMEDIATE')
+        if album_update:
+            if not conn.execute('SELECT 1 FROM albums WHERE id=?', (selected_album_id,)).fetchone():
+                raise AlbumUpdateConflict('Альбом больше недоступен. Отправьте альбом ещё раз.')
+            if album_update == 'append':
+                if _latest_replacement(conn, selected_album_id) != album_update_token:
+                    raise AlbumUpdateConflict('Альбом был заменён. Отправьте его ещё раз.')
+                match = _matching_album_track(_album_tracks(conn, selected_album_id), source, position,
+                                              title=metadata.title, disc=metadata.disc_number, number=metadata.track_number)
+                if match:
+                    return match['id'], selected_album_id
+            source_key = f'{source_key}:album:{selected_album_id}:{position}'
         recovery_album = None
-        if album and candidate:
+        if album and candidate and not album_update:
             recovery_album = selected_album_id or resolve_import_album(
                 '', metadata.album, album_artist, year=metadata.year, conn=conn,
             )
             source_key = f'{source_key}:album:{recovery_album}:{position}'
         prior = conn.execute("""SELECT i.sha256,t.id,t.file_path,t.album_id FROM telegram_track_imports i
             JOIN tracks t ON t.id=i.track_id WHERE i.source=?""", (source_key,)).fetchone()
-        if prior is None and not (album and candidate):
+        if album_update:
+            prior = conn.execute('''SELECT id,file_path,album_id,
+                CASE WHEN instr(file_path, ?) > 0 THEN ? END AS sha256 FROM tracks
+                WHERE id=? AND album_id=?''',
+                                 (f'/{checksum}', checksum, replacement_track_id, selected_album_id)).fetchone()
+        if prior is None and not album_update and not (album and candidate):
             prior = conn.execute("""SELECT i.sha256,t.id,t.file_path,t.album_id FROM telegram_track_imports i
                 JOIN tracks t ON t.id=i.track_id WHERE i.sha256=? ORDER BY t.id LIMIT 1""", (checksum,)).fetchone()
-        if prior is None and (reuse := artifact.get('reuse')):
+        if prior is None and not album_update and (reuse := artifact.get('reuse')):
             existing = conn.execute('SELECT id,file_path,album_id FROM tracks WHERE id=?',
                                     (reuse['id'],)).fetchone()
             if (not existing or (root / existing['file_path']).resolve() != audio
@@ -273,10 +413,10 @@ def publish(owner_id, source, artifact, music_dir, *, position, playlist_id=None
             target = root / rel_path
             album_id = prior['album_id']
         else:
-            expected_album = recovery_album or resolve_import_album(
+            expected_album = (selected_album_id if album_update else recovery_album) or resolve_import_album(
                 prior['id'] if prior else '', metadata.album, album_artist, year=metadata.year, conn=conn,
             )
-            if prior is None and album and song and expected_album and not candidate:
+            if prior is None and album and song and expected_album and not candidate and not album_update:
                 same = conn.execute("""SELECT t.id,t.file_path,t.album_id FROM tracks t
                     WHERE t.album_id=? AND t.title=? COLLATE NOCASE AND t.artist=? COLLATE NOCASE
                     AND (t.album_track_position=? OR
@@ -287,7 +427,10 @@ def publish(owner_id, source, artifact, music_dir, *, position, playlist_id=None
                     prior = same[0]
             # Catalog tracks have one album membership. A manually chosen album
             # variant must not move the same bytes out of an existing release.
-            placement = '-' + hashlib.sha256(source_key.encode()).hexdigest()[:20] if album and candidate else ''
+            placement = ''
+            if album_update or (album and candidate):
+                identity = f'{source_key}:{album_update_token}' if album_update == 'replace' else source_key
+                placement = '-' + hashlib.sha256(identity.encode()).hexdigest()[:20]
             rel_path = f'telegram/{checksum[:2]}/{checksum}{placement}{audio.suffix.lower()}'
             target = (root / rel_path).resolve()
             if not target.is_relative_to(root):
@@ -307,6 +450,8 @@ def publish(owner_id, source, artifact, music_dir, *, position, playlist_id=None
                 raise ValueError('Не удалось выделить запись каталога')
             if not target.is_file():
                 _copy_artifact(audio, target)
+                if created_paths is not None:
+                    created_paths.append(target)
             album_id = expected_album
         # A user file may already have been published with another placement.
         # Preserve that placement for plain playlist uses and standalone downloads.
@@ -321,6 +466,9 @@ def publish(owner_id, source, artifact, music_dir, *, position, playlist_id=None
             db.add_or_update_track(track_id, rel_path, metadata.title, album_id, metadata.artist,
                                    lyrics=metadata.lyrics, added_by_user_id=owner_id, duration=metadata.duration,
                                    artist_source=artist_source, conn=conn)
+            if album_update == 'replace':
+                metadata.disc_number = str(source.get('disc') or '1')
+                metadata.track_number = str(source.get('track') or song.get('track_number') or position)
             db.update_track_metadata_from_audio(track_id, metadata, album_id=album_id,
                                                 preserve_empty_genre=True, cover_version_inc=True,
                                                 album_track_position=position if album else None,
@@ -336,6 +484,8 @@ def publish(owner_id, source, artifact, music_dir, *, position, playlist_id=None
                     ON CONFLICT(track_id) DO UPDATE SET revision=excluded.revision,
                     refresh=MAX(telegram_import_analysis.refresh,excluded.refresh)""",
                              (track_id, revision, int(replaced)))
+        if album_update:
+            conn.execute('DELETE FROM telegram_album_detachments WHERE track_id=? AND album_id=?', (track_id, album_id))
         if source['type'] == 'vk':
             previous = conn.execute('SELECT evidence FROM telegram_track_imports WHERE source=? AND sha256=?',
                                     (source_key, checksum)).fetchone()
