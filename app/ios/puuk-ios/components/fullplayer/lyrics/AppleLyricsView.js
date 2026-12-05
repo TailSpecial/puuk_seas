@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -10,6 +10,12 @@ import { TopBlurOverlay, BottomBlurOverlay } from '../BlurOverlays';
 import PlayerArtistLine from '../PlayerArtistLine';
 import ReactLyricsBody, { LYRIC_LINE_STYLE } from './ReactLyricsBody';
 import SwiftLyricsBody, { hasSwiftLyrics } from './SwiftLyricsBody';
+
+import { getSettings, addSettingsListener } from '../../../shared/storage/settings';
+
+import { buildLyricStops } from './linerMotion';
+
+const getSmoothLyricScroll = () => getSettings().smoothLyricScroll === true;
 
 const createLyricsStyles = ({
   width,
@@ -138,9 +144,12 @@ const AppleLyricsView = ({
   onRegisterResetTimer,
   isControlsInteractionActive = false,
 }) => {
+  const smoothScroll = useSyncExternalStore(addSettingsListener, getSmoothLyricScroll);
   const translate = useTranslation();
   const trackId = getTrackId(currentTrack);
   const parsed = useMemo(() => parseLyricsResult(lyricsResult, trackId), [lyricsResult, trackId]);
+  const stops = useMemo(() => smoothScroll && parsed.isSynced ? buildLyricStops(parsed.lines) : [],
+    [parsed, smoothScroll]);
   const isLyricsCompactRef = useRef(isEffectivelyCompact);
   isLyricsCompactRef.current = isEffectivelyCompact;
   const inactivityTimerRef = useRef(null);
@@ -275,7 +284,7 @@ const AppleLyricsView = ({
           >
             {hasSwiftLyrics ? (
               <SwiftLyricsBody
-                key={trackId} parsed={parsed} loading={lyricsResult?.state === 'loading'}
+                key={trackId} stops={stops} smoothScroll={smoothScroll} parsed={parsed} loading={lyricsResult?.state === 'loading'}
                 player={player} sourceAttemptId={sourceAttemptId} fallbackTime={fallbackTime}
                 visible={isPlayerVisible && isLyricsView && !isQueueVisible}
                 compact={isEffectivelyCompact} insets={insets} seekTo={seekTo}
@@ -283,7 +292,7 @@ const AppleLyricsView = ({
                 onInteractionEnd={resetInactivityTimer}
               />
             ) : (
-              <ReactLyricsBody parsed={parsed} lyricsResult={lyricsResult} trackId={trackId}
+              <ReactLyricsBody stops={stops} smoothScroll={smoothScroll} parsed={parsed} lyricsResult={lyricsResult} trackId={trackId}
                 player={player} sourceAttemptId={sourceAttemptId} fallbackTime={fallbackTime}
                 isLyricsView={isLyricsView}
                 isPlayerVisible={isPlayerVisible} isQueueVisible={isQueueVisible} seekTo={seekTo}

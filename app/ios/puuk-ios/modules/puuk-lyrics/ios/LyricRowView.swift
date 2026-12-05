@@ -192,11 +192,13 @@ private final class LyricWord {
 
 final class LyricRowView: UIControl {
   let index: Int
+  private let restingY: CGFloat
   private let words: [LyricWord]
   private let lineFill: UIView?
 
   init(index: Int, row: LyricRow, layout: LyricLayout, width: CGFloat, synced: Bool) {
     self.index = index
+    restingY = layout.midY
     let labels = layout.pieces.map(label(for:))
     words = zip(layout.pieces, labels).compactMap { piece, label in
       piece.segment?.isWord == true ? LyricWord(piece: piece, base: label) : nil
@@ -238,14 +240,28 @@ final class LyricRowView: UIControl {
     for word in words { word.update(at: milliseconds) }
   }
 
-  func focus(active: Int, manual: Bool, positionShift: CGFloat, animate: Bool) {
+  func positionForLiner(_ offset: CGFloat, trail: CGFloat) {
+    let y = restingY + offset
+    if layer.position.y != y { layer.position.y = y }
+    let strength = Float(min(0.42, abs(trail) * 0.055))
+    if strength != layer.shadowOpacity {
+      layer.shadowOpacity = strength
+      layer.shadowColor = UIColor.white.cgColor
+      layer.shadowRadius = 0.65
+    }
+    if strength > 0 { layer.shadowOffset = CGSize(width: 0, height: trail) }
+  }
+
+  func focus(active: Int, manual: Bool, positionShift: CGFloat?, animate: Bool) {
     let appearance = LyricAppearance(row: index, active: active, manual: manual)
     let spring = LyricSpring(row: index, active: active, manual: manual)
     let previous = layer.presentation() ?? layer
-    let oldY = previous.position.y + positionShift
+    let oldY = previous.position.y + (positionShift ?? 0)
     let oldScale = previous.transform.m11
     let oldOpacity = previous.opacity
     layer.removeAllAnimations()
+    layer.position.y = restingY
+    layer.shadowOpacity = 0
     layer.setAffineTransform(CGAffineTransform(scaleX: appearance.scale, y: appearance.scale))
     layer.opacity = appearance.opacity
     if let lineFill {
@@ -276,7 +292,7 @@ final class LyricRowView: UIControl {
       animation.toValue = to
       layer.add(animation, forKey: path)
     }
-    transition("position.y", from: oldY, to: layer.position.y)
+    if positionShift != nil { transition("position.y", from: oldY, to: restingY) }
     transition("transform.scale", from: oldScale, to: appearance.scale)
     transition("opacity", from: CGFloat(oldOpacity), to: CGFloat(appearance.opacity))
   }

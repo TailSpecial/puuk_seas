@@ -70,6 +70,11 @@ jest.mock('react-native-reanimated', () => {
       Text,
     },
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
+    useDerivedValue: (read) => {
+      const getter = require('react').useRef(read);
+      getter.current = read;
+      return require('react').useRef({ get value() { return getter.current(); } }).current;
+    },
     useAnimatedStyle: (fn) => fn(),
     useAnimatedReaction: () => {},
     useReducedMotion: () => false,
@@ -169,9 +174,9 @@ describe('AppleLyricsView with wordLyrics (Contract v1)', () => {
     act(() => { renderer.unmount(); });
   });
 
-  it('keeps the measured word mounted when entering and leaving its interval', () => {
+  it.each([false, true])('keeps the karaoke sweep with smooth scrolling set to %s', (smoothScroll) => {
     const segment = { id: 'word', text: 'hello', isWord: true, startMs: 1000, endMs: 2000 };
-    const props = { text: 'hello', index: 0, activeIndex: 0, segments: [segment],
+    const props = { text: 'hello', index: 0, activeIndex: 0, segments: [segment], smoothScroll,
       hasWordTimings: true, playbackMs: { value: 1250 } };
     let renderer;
     act(() => { renderer = TestRenderer.create(<AnimatedLyricLine {...props} wordWindowSecond={0} />); });

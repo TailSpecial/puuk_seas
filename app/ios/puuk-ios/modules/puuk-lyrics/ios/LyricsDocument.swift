@@ -20,10 +20,50 @@ struct LyricRow: Decodable {
   var hasWords: Bool { segments?.contains(where: { $0.isWord }) == true }
 }
 
+struct LinerTransition: Decodable {
+  let row: Int
+  let start: Double
+  let end: Double
+
+  // Keep the displacement samples in sync with linerMotion.js.
+  private static let curves: [[Double]] = [
+    [0, 0.0, 0.005, 0.014, 0.023, 0.039, 0.055, 0.085, 0.133, 0.187, 0.288, 0.48, 0.694, 0.809, 0.877, 0.928, 0.959, 0.975, 0.986, 0.992, 1],
+    [0, 0.003, 0.014, 0.014, 0.022, 0.038, 0.053, 0.069, 0.101, 0.151, 0.219, 0.33, 0.536, 0.716, 0.821, 0.874, 0.919, 0.948, 0.963, 0.979, 1],
+    [0, 0.014, 0.014, 0.014, 0.022, 0.038, 0.053, 0.069, 0.1, 0.134, 0.186, 0.262, 0.397, 0.609, 0.761, 0.859, 0.906, 0.937, 0.963, 0.979, 1],
+  ]
+  func progress(at seconds: Double, distance: Int) -> CGFloat {
+    let p = (seconds - start) / max(0.001, end - start)
+    let positions = Self.curves[min(2, distance)]
+    let x = min(1, max(0, p)) * Double(positions.count - 1)
+    let i = min(positions.count - 2, Int(x))
+    return CGFloat(positions[i] + (positions[i + 1] - positions[i]) * (x - Double(i)))
+  }
+}
+
 struct LyricsDocument: Decodable {
   enum Mode: String, Decodable { case loading, empty, synced, plain }
   let mode: Mode
   let rows: [LyricRow]
+  var stops: [LinerTransition]?
+
+  func movingStop(at seconds: Double) -> Int {
+    guard let stops else { return -1 }
+    var low = 0, high = stops.count
+    while low < high {
+      let mid = (low + high) / 2
+      if stops[mid].start <= seconds { low = mid + 1 } else { high = mid }
+    }
+    return low - 1
+  }
+
+  func needsLinerFrames(at seconds: Double, stopIndex: Int, rate: Double, leadTime: Double) -> Bool {
+    guard let stops, rate > 0 else { return false }
+    if stops.indices.contains(stopIndex), seconds < stops[stopIndex].end { return true }
+    let next = stopIndex + 1
+    // At playback speeds above 1× the low-rate polls are farther apart in song time.
+    return stops.indices.contains(next) && stops[next].start - seconds <= leadTime * rate
+  }
+
   static let empty = LyricsDocument(mode: .empty, rows: [])
 }
 

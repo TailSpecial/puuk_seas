@@ -1,10 +1,12 @@
 import React from 'react';
 import { View, Text, AccessibilityInfo, Dimensions } from 'react-native';
+import MaskedView from '@react-native-masked-view/masked-view';
 import TestRenderer, { act } from 'react-test-renderer';
 import LyricsView from '../AppleLyricsView';
 import usePlayerLyrics from '../usePlayerLyrics';
 import { getOfflineSession, readMediaKey, readLyrics } from '../../../../offline';
 import AnimatedLyricLine from '../AnimatedLyricLine';
+import { updateSetting } from '../../../../shared/storage/settings';
 import { authFetch } from '../../../../shared/api/api';
 
 jest.mock('@expo/vector-icons', () => ({
@@ -91,6 +93,11 @@ jest.mock('react-native-reanimated', () => {
     },
     useReducedMotion: () => false,
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
+    useDerivedValue: (read) => {
+      const getter = require('react').useRef(read);
+      getter.current = read;
+      return require('react').useRef({ get value() { return getter.current(); } }).current;
+    },
     useAnimatedStyle: (fn) => {
       const style = require('react').useRef({}).current;
       Object.assign(style, fn());
@@ -196,11 +203,19 @@ describe('AppleLyricsView', () => {
     await act(async () => {
       renderer = TestRenderer.create(<AppleLyricsView {...defaultProps} currentTime={2} />);
     });
-    const activeLine = () => renderer.root.findAllByType(AnimatedLyricLine)
-      .find(row => row.props.isActive).props.text;
+    const activeRow = () => renderer.root.findAllByType(AnimatedLyricLine)
+      .find(row => row.props.isActive);
+    const activeLine = () => activeRow().props.text;
+    const waveStyle = activeRow().props.baseStyle;
     expect(activeLine()).toBe('First line');
+    await act(async () => updateSetting('smoothLyricScroll', true));
+    expect(activeRow().props.smoothScroll).toBe(true);
+    expect(activeRow().props.baseStyle).toEqual(waveStyle);
+    expect(activeRow().findAllByType(MaskedView)).toHaveLength(0);
     act(() => renderer.update(<AppleLyricsView {...defaultProps} currentTime={5} />));
     expect(activeLine()).toBe('Second line');
+    await act(async () => updateSetting('smoothLyricScroll', false));
+    expect(renderer.root.findAllByType(AnimatedLyricLine).every(row => !row.props.smoothScroll)).toBe(true);
     act(() => renderer.update(<AppleLyricsView {...defaultProps} currentTime={2} />));
     expect(activeLine()).toBe('First line');
     expect(authFetch).not.toHaveBeenCalled();

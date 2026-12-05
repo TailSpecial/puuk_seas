@@ -15,6 +15,7 @@ public final class PuukLyricsModule: Module {
       Prop("fontScale") { (view, scale: Double) in view.fontScale = CGFloat(scale) }
       Prop("topInset") { (view, top: Double) in view.topInset = CGFloat(top) }
       Prop("bottomInset") { (view, bottom: Double) in view.bottomInset = CGFloat(bottom) }
+      Prop("smoothScroll") { (view, enabled: Bool) in view.smoothScroll = enabled }
       Prop("compact") { (view, compact: Bool) in view.compact = compact }
       Prop("emptyText") { (view, text: String) in view.emptyText = text }
       Prop("seekHint") { (view, text: String) in view.seekHint = text }

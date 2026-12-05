@@ -18,12 +18,13 @@ test('drives the native view with the current player and accepted word timings',
   let view;
   act(() => {
     view = create(<SwiftLyricsBody parsed={parsed} player={player} sourceAttemptId="B"
-      fallbackTime={34} visible seekTo={seekTo} />);
+      fallbackTime={34} visible smoothScroll seekTo={seekTo} />);
   });
   const props = view.root.findByType('NativeLyrics').props;
   expect(hasSwiftLyrics).toBe(true);
   expect(props.player).toBe(player);
   expect(props.position).toBe(0);
+  expect(props.smoothScroll).toBe(true);
   const doc = JSON.parse(props.document);
   expect(doc.mode).toBe('synced');
   expect(doc.rows[2].segments.filter(segment => segment.isWord)).toEqual(
