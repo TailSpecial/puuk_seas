@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import sys
 import uuid
 from pathlib import Path
@@ -478,64 +479,74 @@ def get_loudness_tracks(
                 with_payload=True,
                 with_vectors=False,
             )
-            for r in records:
-                payload = r.payload or {}
-                status = payload.get("loudness_status")
-                analyzed_ver = payload.get("loudness_analysis_version")
-
-                # Сверяемся со SQLite, если возможно (создаем запись при отсутствии)
-                point_id = str(r.id)
-                db_track = db.get_track(point_id)
-                if not db_track:
-                    ensure_track_in_sqlite(point_id, payload)
-                    db_track = db.get_track(point_id)
-
-                payload_status = status
-                if db_track:
-                    db_status = db_track.get("loudness_status")
-                    # Qdrant is the work queue shared with the scanner/API.
-                    # Never hide an explicit queued state from it with a
-                    # stale local "analyzed" value (the worker and API may
-                    # intentionally use different SQLite files).
-                    if payload_status in ("pending", "failed", "processing"):
-                        status = payload_status
-                    elif db_status:
-                        status = db_status
-                    db_ver = db_track.get("loudness_analysis_version")
-                    if db_ver:
-                        analyzed_ver = db_ver
-
-                needs_analysis = False
-                if status in (None, "pending"):
-                    needs_analysis = True
-                elif status == "failed":
-                    if include_failed or should_retry_failed_loudness(db_track):
-                        needs_analysis = True
-                elif status == "analyzed" and analyzed_ver != version:
-                    needs_analysis = True
-
-                # Проверка изменения файла: size/mtime (по SQLite или payload)
-                if not needs_analysis:
-                    curr_size = (db_track.get("file_size") if db_track else None) or payload.get("file_size")
-                    curr_mtime = (db_track.get("file_mtime_ns") if db_track else None) or payload.get("file_mtime_ns")
-                    l_size = (db_track.get("loudness_file_size") if db_track else None) or payload.get("loudness_file_size")
-                    l_mtime = (db_track.get("loudness_file_mtime_ns") if db_track else None) or payload.get("loudness_file_mtime_ns")
-                    if curr_size is not None and l_size is not None and curr_size != l_size:
-                        needs_analysis = True
-                    elif curr_mtime is not None and l_mtime is not None and curr_mtime != l_mtime:
-                        needs_analysis = True
-
-                if needs_analysis:
-                    loudness_tracks.append(r)
-                    if limit and len(loudness_tracks) >= limit:
-                        return loudness_tracks
-
-            if next_page is None:
-                break
-            offset = next_page
         except Exception as e:
             logger.error(f"Ошибка при поиске треков для анализа громкости в Qdrant: {e}")
             raise
+
+        for r in records:
+            payload = r.payload or {}
+            status = payload.get("loudness_status")
+            analyzed_ver = payload.get("loudness_analysis_version")
+
+            if not payload.get("file_path"):
+                logger.warning(f"[Loudness] У записи {r.id} нет file_path. Пропускаем.")
+                continue
+
+            # Сверяемся со SQLite, если возможно (создаем запись при отсутствии)
+            point_id = str(r.id)
+            try:
+                db_track = db.get_track(point_id)
+                if not db_track:
+                    if not ensure_track_in_sqlite(point_id, payload, qdrant_client=client):
+                        continue
+                    db_track = db.get_track(point_id)
+            except sqlite3.Error as e:
+                logger.error(f"Ошибка SQLite при проверке трека {point_id} для анализа громкости: {e}")
+                continue
+
+            payload_status = status
+            if db_track:
+                db_status = db_track.get("loudness_status")
+                # Qdrant is the work queue shared with the scanner/API.
+                # Never hide an explicit queued state from it with a
+                # stale local "analyzed" value (the worker and API may
+                # intentionally use different SQLite files).
+                if payload_status in ("pending", "failed", "processing"):
+                    status = payload_status
+                elif db_status:
+                    status = db_status
+                db_ver = db_track.get("loudness_analysis_version")
+                if db_ver:
+                    analyzed_ver = db_ver
+
+            needs_analysis = False
+            if status in (None, "pending"):
+                needs_analysis = True
+            elif status == "failed":
+                if include_failed or should_retry_failed_loudness(db_track):
+                    needs_analysis = True
+            elif status == "analyzed" and analyzed_ver != version:
+                needs_analysis = True
+
+            # Проверка изменения файла: size/mtime (по SQLite или payload)
+            if not needs_analysis:
+                curr_size = (db_track.get("file_size") if db_track else None) or payload.get("file_size")
+                curr_mtime = (db_track.get("file_mtime_ns") if db_track else None) or payload.get("file_mtime_ns")
+                l_size = (db_track.get("loudness_file_size") if db_track else None) or payload.get("loudness_file_size")
+                l_mtime = (db_track.get("loudness_file_mtime_ns") if db_track else None) or payload.get("loudness_file_mtime_ns")
+                if curr_size is not None and l_size is not None and curr_size != l_size:
+                    needs_analysis = True
+                elif curr_mtime is not None and l_mtime is not None and curr_mtime != l_mtime:
+                    needs_analysis = True
+
+            if needs_analysis:
+                loudness_tracks.append(r)
+                if limit and len(loudness_tracks) >= limit:
+                    return loudness_tracks
+
+        if next_page is None:
+            break
+        offset = next_page
 
     return loudness_tracks
 
@@ -553,7 +564,8 @@ def process_loudness_for_track(
         logger.warning(f"[Loudness] У записи {point_id} нет file_path. Пропускаем.")
         return False
 
-    ensure_track_in_sqlite(point_id, payload)
+    if not _sync_sqlite_track_safely(point_id, payload, qdrant_client, "Loudness", file_path):
+        return False
     db.set_track_loudness_status(point_id, "processing")
 
     remote_path = audio_source_path(file_path)
@@ -748,7 +760,9 @@ def update_database_records(
     Сначала обновляет SQLite; если SQLite завершился ошибкой, прерывает операцию,
     предотвращая рассинхронизацию баз данных.
     """
-    ensure_track_in_sqlite(str(point_id), payload)
+    if not ensure_track_in_sqlite(str(point_id), payload, qdrant_client=qdrant_client):
+        from repositories.share_entities import IdentityNotClaimed
+        raise IdentityNotClaimed("identity_not_claimed")
 
     # SQLite is the durable source for pending delivery. An empty list is still
     # a completed classification and must not be confused with "not processed".
@@ -809,39 +823,230 @@ def update_database_records(
     return True
 
 
-def ensure_track_in_sqlite(track_id: str, payload: dict) -> None:
+_QDRANT_UNVERIFIED = object()
+
+
+def _lookup_qdrant_point(qdrant_client: Optional[QdrantClient], track_id: str):
+    """Возвращает точку Qdrant для track_id, None если её нет, или _QDRANT_UNVERIFIED."""
+    if qdrant_client is None:
+        return _QDRANT_UNVERIFIED
+    from services.media_locations import qdrant_point_id
+
+    point_id = qdrant_point_id(track_id)
+    if point_id is None:
+        return None
+    records = qdrant_client.retrieve(
+        collection_name=COLLECTION_NAME,
+        ids=[point_id],
+        with_payload=True,
+        with_vectors=False,
+    )
+    if not isinstance(records, (list, tuple)):
+        return _QDRANT_UNVERIFIED
+    return records[0] if records else None
+
+
+def _reconcile_stale_path_claim(
+    qdrant_client: Optional[QdrantClient],
+    existing_id: str,
+    new_track_id: str,
+    rel_path: str,
+) -> bool:
+    """Освобождает локальный path-claim, если старый владелец удалён или сменил путь в Qdrant."""
+    from repositories import share_entities
+
+    qdrant_record = _lookup_qdrant_point(qdrant_client, existing_id)
+    if qdrant_record is _QDRANT_UNVERIFIED:
+        logger.warning(
+            "Путь %s уже занят в локальной SQLite треком %s (конфликт с %s); проверить Qdrant не удалось.",
+            rel_path,
+            existing_id,
+            new_track_id,
+        )
+        return False
+
+    if qdrant_record is None:
+        logger.info(
+            "Локальный трек %s (путь %s) отсутствует в Qdrant; удаляю устаревшую запись для %s.",
+            existing_id,
+            rel_path,
+            new_track_id,
+        )
+        db.delete_track(existing_id)
+        return True
+
+    q_path = (qdrant_record.payload or {}).get("file_path")
+    try:
+        q_rel = share_entities.normalize_rel_path(q_path) if q_path else None
+    except share_entities.IdentityNotClaimed:
+        q_rel = q_path
+
+    if q_rel == rel_path:
+        logger.warning(
+            "Конфликт пути %s в Qdrant: активны и %s, и %s. Пропускаю %s.",
+            rel_path,
+            existing_id,
+            new_track_id,
+            new_track_id,
+        )
+        return False
+
+    logger.info(
+        "Путь %s освобождён в Qdrant (трек %s теперь на %s); снимаю локальный claim для %s.",
+        rel_path,
+        existing_id,
+        q_rel,
+        new_track_id,
+    )
+    conn = db.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "DELETE FROM track_path_claims WHERE rel_path = ? AND track_id = ?",
+            (rel_path, existing_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return True
+
+
+def ensure_track_in_sqlite(
+    track_id: str,
+    payload: dict,
+    qdrant_client: Optional[QdrantClient] = None,
+) -> bool:
     """Создаёт минимальную SQLite-запись для точки, пришедшей только из Qdrant.
 
     Qdrant может быть заполнен отдельным сканером раньше SQLite. Без этого
     шага UPDATE auto_genres молча затронет ноль строк, и рекомендации не
-    увидят результаты классификации.
+    увидят результаты классификации. При расхождении локальной SQLite с
+    Qdrant (удалённый или переимпортированный на сервере трек по тому же пути)
+    сверяет прежнего владельца с Qdrant и освобождает локальный path-claim,
+    никогда не воскрешая tombstone-записи.
     """
+    track_id = str(track_id)
     if db.get_track(track_id):
-        return
+        return True
 
-    file_path = str(payload.get("file_path") or "")
-    title = str(payload.get("title") or Path(file_path).stem or track_id)
-    artist = payload.get("artist") or parse_artist_from_path(file_path) or "Неизвестный исполнитель"
+    from repositories import share_entities
+    from services.media_locations import payload_artist_source, resolve_import_album
+
+    raw_file_path = str(payload.get("file_path") or "")
+    candidate_path = raw_file_path or track_id
+    try:
+        rel_path = share_entities.normalize_rel_path(candidate_path)
+    except share_entities.IdentityNotClaimed as exc:
+        logger.warning(
+            "Некорректный путь '%s' для трека %s в Qdrant (%s), пропускаю.",
+            candidate_path,
+            track_id,
+            exc,
+        )
+        return False
+
+    if not share_entities.recovery_allowed(track_id):
+        logger.warning(
+            "Трек %s (%s) помечен как удалённый в локальной SQLite, пропускаю.",
+            track_id,
+            rel_path,
+        )
+        return False
+
+    conn = db.get_connection()
+    try:
+        retired = conn.execute(
+            "SELECT 1 FROM retired_import_paths WHERE rel_path = ?",
+            (rel_path,),
+        ).fetchone()
+        claim = conn.execute(
+            "SELECT track_id FROM track_path_claims WHERE rel_path = ?",
+            (rel_path,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if retired:
+        logger.warning(
+            "Путь %s (%s) находится в retired_import_paths, пропускаю.",
+            rel_path,
+            track_id,
+        )
+        return False
+
+    if claim and claim["track_id"] != track_id:
+        if not _reconcile_stale_path_claim(qdrant_client, claim["track_id"], track_id, rel_path):
+            return False
+
+    title = str(payload.get("title") or Path(raw_file_path).stem or track_id)
+    artist = payload.get("artist") or parse_artist_from_path(raw_file_path) or "Неизвестный исполнитель"
     album_title = payload.get("album") or payload.get("album_title")
     album_artist = payload.get("album_artist") or payload.get("albumartist")
-    from services.media_locations import payload_artist_source, resolve_import_album
-    album_id = (
-        resolve_import_album(track_id, str(album_title), album_artist, artist_source=payload_artist_source(payload, "album_artists"))
-        if album_title else None
-    )
-    db.add_or_update_track(
-        track_id=track_id,
-        file_path=file_path or track_id,
-        title=title,
-        album_id=album_id,
-        artist=str(artist),
-        lyrics=payload.get("lyrics"),
-        duration=payload.get("duration"),
-        genre=payload.get("genre"),
-        file_size=payload.get("file_size"),
-        file_mtime_ns=payload.get("file_mtime_ns"),
-        artist_source=payload_artist_source(payload, "artists"),
-    )
+
+    conn = db.get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        album_id = (
+            resolve_import_album(
+                track_id,
+                str(album_title),
+                album_artist,
+                artist_source=payload_artist_source(payload, "album_artists"),
+                conn=conn,
+            )
+            if album_title else None
+        )
+        db.add_or_update_track(
+            track_id=track_id,
+            file_path=rel_path,
+            title=title,
+            album_id=album_id,
+            artist=str(artist),
+            lyrics=payload.get("lyrics"),
+            duration=payload.get("duration"),
+            genre=payload.get("genre"),
+            file_size=payload.get("file_size"),
+            file_mtime_ns=payload.get("file_mtime_ns"),
+            artist_source=payload_artist_source(payload, "artists"),
+            conn=conn,
+        )
+        conn.commit()
+        return True
+    except share_entities.IdentityNotClaimed as exc:
+        conn.rollback()
+        logger.warning(
+            "Не удалось зафиксировать идентичность трека %s (%s) в SQLite: %s",
+            track_id,
+            rel_path,
+            exc,
+        )
+        return False
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _sync_sqlite_track_safely(
+    point_id,
+    payload: dict,
+    qdrant_client: Optional[QdrantClient],
+    context: str,
+    file_path: Optional[str] = None,
+) -> bool:
+    """Синхронизирует запись в локальную SQLite, изолируя сбои на уровне одного трека."""
+    try:
+        synced = ensure_track_in_sqlite(str(point_id), payload, qdrant_client=qdrant_client)
+    except Exception as e:
+        logger.error("[%s] Ошибка синхронизации %s (%s) в SQLite: %s", context, point_id, file_path, e)
+        return False
+    if not synced:
+        logger.warning("[%s] Не удалось синхронизировать %s (%s) в SQLite. Пропускаем.", context, point_id, file_path)
+    return synced
 
 
 def resync_auto_genres_to_qdrant(client: QdrantClient) -> int:
@@ -861,7 +1066,8 @@ def resync_auto_genres_to_qdrant(client: QdrantClient) -> int:
                 continue
             point = records[0]
             payload = dict(point.payload or {})
-            ensure_track_in_sqlite(str(row["id"]), payload)
+            if not ensure_track_in_sqlite(str(row["id"]), payload, qdrant_client=client):
+                continue
             payload.update(
                 {
                     "auto_genres": json.loads(row["auto_genres"] or "[]"),
@@ -899,17 +1105,21 @@ def resync_auto_genres_from_qdrant_to_sqlite(client: QdrantClient) -> int:
             payload = record.payload or {}
             if payload.get("auto_genre_status") != "classified":
                 continue
-            local = db.get_track(str(record.id))
-            if local and local.get("auto_genre_sync_pending"):
-                continue
-            ensure_track_in_sqlite(str(record.id), payload)
-            db.update_track_auto_genres(
-                str(record.id),
-                payload.get("auto_genres") or [],
-                payload.get("auto_genre_model"),
-                payload.get("auto_genre_updated_at"),
-            )
-            synced_count += 1
+            try:
+                local = db.get_track(str(record.id))
+                if local and local.get("auto_genre_sync_pending"):
+                    continue
+                if not ensure_track_in_sqlite(str(record.id), payload, qdrant_client=client):
+                    continue
+                db.update_track_auto_genres(
+                    str(record.id),
+                    payload.get("auto_genres") or [],
+                    payload.get("auto_genre_model"),
+                    payload.get("auto_genre_updated_at"),
+                )
+                synced_count += 1
+            except Exception as e:
+                logger.error(f"Ошибка синхронизации auto_genres из Qdrant для {record.id}: {e}")
         if next_page is None:
             break
         offset = next_page
@@ -945,6 +1155,9 @@ def run_backfill(
             payload = record.payload or {}
             file_path = payload.get("file_path")
             if not file_path:
+                continue
+
+            if not _sync_sqlite_track_safely(point_id, payload, qdrant_client, "Backfill", file_path):
                 continue
 
             remote_path = audio_source_path(file_path)
@@ -1131,6 +1344,9 @@ def main():
                         parsed_artist = parse_artist_from_path(file_path)
                         if parsed_artist:
                             payload["artist"] = parsed_artist
+
+                    if not _sync_sqlite_track_safely(point_id, payload, qdrant_client, "ML", file_path):
+                        continue
 
                     remote_path = audio_source_path(file_path)
                     local_filename = Path(file_path).name

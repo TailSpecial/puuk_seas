@@ -245,6 +245,208 @@ class TestHeavyWorkerAutoGenreSync(unittest.TestCase):
             with self.assertRaises(ValueError):
                 source.stat("../outside.mp3")
 
+    def test_get_loudness_tracks_reconciles_stale_local_claim_absent_from_qdrant(self):
+        import uuid
+
+        rel_path = "telegram/bf/reimported-loudness.mp3"
+        old_id = str(uuid.uuid5(uuid.NAMESPACE_URL, rel_path))
+        new_id = str(uuid.uuid4())
+        db.add_or_update_track(old_id, rel_path, "Old Track", None, "Old Artist")
+
+        client = Mock()
+        client.retrieve.return_value = []
+        record = Mock(
+            id=new_id,
+            payload={
+                "file_path": rel_path,
+                "title": "New Track",
+                "artist": "New Artist",
+                "loudness_status": "pending",
+            },
+        )
+        client.scroll.return_value = ([record], None)
+
+        tracks = heavy_worker.get_loudness_tracks(client, limit=10)
+
+        self.assertEqual([str(t.id) for t in tracks], [new_id])
+        self.assertIsNone(db.get_track(old_id))
+        new_row = db.get_track(new_id)
+        self.assertIsNotNone(new_row)
+        self.assertEqual(new_row["file_path"], rel_path)
+        client.retrieve.assert_called_once()
+
+    def test_update_database_records_reconciles_stale_local_claim_absent_from_qdrant(self):
+        import uuid
+
+        rel_path = "telegram/7d/reimported-embed.mp3"
+        old_id = str(uuid.uuid5(uuid.NAMESPACE_URL, rel_path))
+        new_id = str(uuid.uuid4())
+        db.add_or_update_track(old_id, rel_path, "Old Track", None, "Old Artist")
+
+        client = Mock()
+        client.retrieve.return_value = []
+        payload = {
+            "file_path": rel_path,
+            "title": "Reimported Track",
+            "artist": "Artist",
+            "needs_embedding": True,
+        }
+
+        heavy_worker.update_database_records(
+            client,
+            new_id,
+            [0.2] * 400,
+            payload,
+            [{"name": "Electronic", "confidence": 0.9}],
+            "genre-model",
+            "2026-12-05T12:00:00+00:00",
+        )
+
+        self.assertIsNone(db.get_track(old_id))
+        new_row = db.get_track(new_id)
+        self.assertIsNotNone(new_row)
+        self.assertEqual(new_row["auto_genre_status"], "classified")
+        self.assertEqual(new_row["auto_genre_sync_pending"], 0)
+        client.upsert.assert_called_once()
+
+    def test_reconcile_releases_claim_without_tombstoning_if_old_track_moved_in_qdrant(self):
+        import uuid
+
+        old_rel = "telegram/moved-old.mp3"
+        new_rel = "telegram/moved-new.mp3"
+        old_id = str(uuid.uuid4())
+        new_id = str(uuid.uuid4())
+        db.add_or_update_track(old_id, old_rel, "Moved Track", None, "Artist")
+
+        client = Mock()
+        client.retrieve.return_value = [Mock(id=old_id, payload={"file_path": new_rel})]
+
+        synced = heavy_worker.ensure_track_in_sqlite(
+            new_id,
+            {"file_path": old_rel, "title": "Replacement", "artist": "Artist"},
+            qdrant_client=client,
+        )
+
+        self.assertTrue(synced)
+        self.assertIsNotNone(db.get_track(old_id))
+        self.assertIsNotNone(db.get_track(new_id))
+        from repositories.share_entities import recovery_allowed
+        self.assertTrue(recovery_allowed(old_id))
+
+    def test_live_qdrant_path_conflict_skips_record_without_deleting_or_crashing(self):
+        import uuid
+
+        rel_path = "telegram/duplicate-live.mp3"
+        old_id = str(uuid.uuid4())
+        new_id = str(uuid.uuid4())
+        valid_id = str(uuid.uuid4())
+        db.add_or_update_track(old_id, rel_path, "Live Owner", None, "Artist")
+
+        client = Mock()
+        client.retrieve.return_value = [Mock(id=old_id, payload={"file_path": rel_path})]
+        conflict_rec = Mock(
+            id=new_id,
+            payload={"file_path": rel_path, "title": "Dup", "loudness_status": "pending"},
+        )
+        valid_rec = Mock(
+            id=valid_id,
+            payload={"file_path": "telegram/valid-after-dup.mp3", "title": "Valid", "loudness_status": "pending"},
+        )
+        client.scroll.return_value = ([conflict_rec, valid_rec], None)
+
+        tracks = heavy_worker.get_loudness_tracks(client, limit=10)
+
+        self.assertEqual([str(t.id) for t in tracks], [valid_id])
+        self.assertIsNotNone(db.get_track(old_id))
+        self.assertIsNone(db.get_track(new_id))
+
+        from repositories.share_entities import IdentityNotClaimed
+        with self.assertRaises(IdentityNotClaimed):
+            heavy_worker.update_database_records(
+                client,
+                new_id,
+                [0.1] * 400,
+                {"file_path": rel_path, "title": "Dup"},
+                [],
+                "genre-model",
+            )
+        client.upsert.assert_not_called()
+
+    def test_tombstoned_and_invalid_paths_are_skipped_without_orphan_albums(self):
+        import uuid
+
+        tomb_id = str(uuid.uuid4())
+        db.add_or_update_track(tomb_id, "telegram/tomb.mp3", "Tomb", None, "Artist")
+        db.delete_track(tomb_id)
+
+        valid_id = str(uuid.uuid4())
+        tomb_rec = Mock(
+            id=tomb_id,
+            payload={"file_path": "telegram/tomb.mp3", "album": "Should Not Be Created", "loudness_status": "pending"},
+        )
+        bad_path_rec = Mock(
+            id=str(uuid.uuid4()),
+            payload={"file_path": "../escape.mp3", "album": "Orphan Escape Album", "loudness_status": "pending"},
+        )
+        valid_rec = Mock(
+            id=valid_id,
+            payload={"file_path": "telegram/healthy.mp3", "title": "Healthy", "loudness_status": "pending"},
+        )
+        client = Mock()
+        client.scroll.return_value = ([tomb_rec, bad_path_rec, valid_rec], None)
+
+        albums_before = {a["title"] for a in db.get_all_albums()}
+        tracks = heavy_worker.get_loudness_tracks(client, limit=10)
+        albums_after = {a["title"] for a in db.get_all_albums()}
+
+        self.assertEqual([str(t.id) for t in tracks], [valid_id])
+        self.assertIsNone(db.get_track(tomb_id))
+        self.assertEqual(albums_before, albums_after)
+
+    def test_get_loudness_tracks_still_raises_on_qdrant_scroll_error(self):
+        client = Mock()
+        client.scroll.side_effect = RuntimeError("connection reset by peer")
+
+        with self.assertRaises(RuntimeError):
+            heavy_worker.get_loudness_tracks(client, limit=10)
+
+    def test_process_loudness_and_resync_skip_unclaimable_tracks(self):
+        import uuid
+
+        tomb_id = str(uuid.uuid4())
+        db.add_or_update_track(tomb_id, "telegram/tomb-proc.mp3", "Tomb", None, "Artist")
+        db.delete_track(tomb_id)
+
+        valid_id = str(uuid.uuid4())
+        client = Mock()
+        tomb_record = Mock(id=tomb_id, payload={"file_path": "telegram/tomb-proc.mp3"})
+        self.assertFalse(heavy_worker.process_loudness_for_track(client, tomb_record, Mock()))
+
+        valid_record = Mock(
+            id=valid_id,
+            payload={
+                "file_path": "telegram/resync-valid.mp3",
+                "auto_genre_status": "classified",
+                "auto_genres": [{"name": "Techno", "confidence": 0.9}],
+                "auto_genre_model": "genre-model",
+                "auto_genre_updated_at": "2026-12-05T12:00:00+00:00",
+            },
+        )
+        tomb_genre_record = Mock(
+            id=tomb_id,
+            payload={
+                "file_path": "telegram/tomb-proc.mp3",
+                "auto_genre_status": "classified",
+                "auto_genres": [{"name": "House", "confidence": 0.8}],
+            },
+        )
+        client.scroll.return_value = ([tomb_genre_record, valid_record], None)
+
+        synced = heavy_worker.resync_auto_genres_from_qdrant_to_sqlite(client)
+        self.assertEqual(synced, 1)
+        self.assertIsNone(db.get_track(tomb_id))
+        self.assertIsNotNone(db.get_track(valid_id))
+
 
 if __name__ == "__main__":
     unittest.main()
