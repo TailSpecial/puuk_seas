@@ -81,6 +81,12 @@ def test_accepts_transliterated_credits_only_before_audio_verification():
     assert assess(verified, replace(original, title='Ускользает (live)'))[1]
 
 
+def test_accepts_common_transliteration_spelling_variants():
+    verified = {**song('Значит дружба', ['Poshlaya Molly'], 88.333), 'require_audio_match': True}
+    ytm = candidate('Значит дружба', ('Пошлая Молли',), 89)
+    assert assess(verified, ytm)[1] is None
+
+
 def test_invalid_id_and_unknown_duration_are_not_downloadable():
     assert assess(song(), replace(candidate(), video_id='../bad'))[1]
     assert assess(song(), replace(candidate(), duration=0))[1]

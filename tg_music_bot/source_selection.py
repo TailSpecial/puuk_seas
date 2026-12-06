@@ -71,12 +71,19 @@ def artist_credits_match(expected, actual, *, allow_transliteration=False) -> bo
     return True
 
 
+def _translit_canonical(value: str) -> str:
+    value = value.replace('shch', 'sch').replace('kh', 'h').replace('ks', 'x')
+    value = re.sub(r'\by([eo])', r'\1', value)
+    return value.replace('y', 'i')
+
+
 def _transliterated_credit(first, second) -> bool:
     if re.fullmatch(r'[a-z0-9 ]+', first):
         first, second = second, first
-    return bool(re.fullmatch(r'[а-я0-9 ]+', first)
-                and re.fullmatch(r'[a-z0-9 ]+', second)
-                and ' '.join(first.translate(_CYRILLIC_TO_LATIN).split()) == second)
+    if not (re.fullmatch(r'[а-я0-9 ]+', first) and re.fullmatch(r'[a-z0-9 ]+', second)):
+        return False
+    latin = ' '.join(first.translate(_CYRILLIC_TO_LATIN).split())
+    return _translit_canonical(latin) == _translit_canonical(second)
 
 
 def versions(title: str) -> frozenset[str]:
