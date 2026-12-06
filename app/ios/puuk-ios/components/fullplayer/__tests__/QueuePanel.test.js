@@ -70,6 +70,33 @@ describe('QueuePanel interactions', () => {
     await act(async () => renderer.unmount());
   });
 
+  test('measures the cover before first opening and mounts queue content only when opened', async () => {
+    const onCoverLayout = jest.fn();
+    await act(async () => {
+      renderer.unmount();
+      renderer = TestRenderer.create(
+        <QueuePanel {...props} isQueueVisible={false} onCoverLayout={onCoverLayout} />,
+      );
+    });
+    expect(renderer.root.findAllByType('PlayerHeader')).toHaveLength(0);
+    expect(renderer.root.findAllByType(MaskedView)).toHaveLength(0);
+    expect(rows()).toHaveLength(0);
+    const header = renderer.root.find(
+      node => typeof node.props.onLayout === 'function' &&
+        StyleSheet.flatten(node.props.style)?.flexDirection === 'row',
+    );
+    await act(async () => header.props.onLayout({
+      nativeEvent: { layout: { x: 0, y: 23, width: 320, height: 60 } },
+    }));
+    expect(onCoverLayout).toHaveBeenCalledWith({ x: 0, y: 26, width: 54, height: 54 });
+
+    await act(async () => renderer.update(
+      <QueuePanel {...props} upNextQueue={tracks.slice(1)} onCoverLayout={onCoverLayout} />,
+    ));
+    expect(renderer.root.findAllByType('PlayerHeader')).toHaveLength(1);
+    expect(rows().map(row => row.props.item)).toEqual(tracks.slice(1));
+  });
+
   test('reports the compact cover destination and uses a menu button without a border', async () => {
     const onCoverLayout = jest.fn();
     await act(async () => renderer.update(<QueuePanel {...props} onCoverLayout={onCoverLayout} />));

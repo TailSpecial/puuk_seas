@@ -241,7 +241,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
             });
           }
           if (onExpand) {
-            runOnJS(onExpand)();
+            runOnJS(onExpand)(Boolean(expandProgress));
           }
         } else if (event.translationY > 40 || event.velocityY > 200) {
           if (dismissDragY) dismissDragY.value = 0;

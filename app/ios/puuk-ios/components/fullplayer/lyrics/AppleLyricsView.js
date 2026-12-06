@@ -147,7 +147,8 @@ const AppleLyricsView = ({
   const smoothScroll = useSyncExternalStore(addSettingsListener, getSmoothLyricScroll);
   const translate = useTranslation();
   const trackId = getTrackId(currentTrack);
-  const parsed = useMemo(() => parseLyricsResult(lyricsResult, trackId), [lyricsResult, trackId]);
+  const visibleLyricsResult = isPlayerVisible ? lyricsResult : undefined;
+  const parsed = useMemo(() => parseLyricsResult(visibleLyricsResult, trackId), [visibleLyricsResult, trackId]);
   const stops = useMemo(() => smoothScroll && parsed.isSynced ? buildLyricStops(parsed.lines) : [],
     [parsed, smoothScroll]);
   const isLyricsCompactRef = useRef(isEffectivelyCompact);

@@ -8,7 +8,6 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import FullPlayerModal from '../../FullPlayerModal';
 import PlaybackSpeedControl from '../PlaybackSpeedControl';
-import TrackLoadingBadge from '../TrackLoadingBadge';
 import { MenuView } from '@react-native-menu/menu';
 import styles from '../playerStyles';
 import PlayerHeader, { isNativeMenuAvailable } from '../PlayerHeader';
@@ -34,7 +33,6 @@ jest.mock('../QueuePanel', () => {
   return React.memo(props => React.createElement('QueuePanel', props));
 });
 jest.mock('../PlayerControls', () => 'PlayerControls');
-jest.mock('../PlayerNetworkBanner', () => 'PlayerNetworkBanner');
 jest.mock('../ChasingArrowsIcon', () => 'ChasingArrowsIcon');
 jest.mock('../ProgressBar', () => ({ __esModule: true, default: 'ProgressBar', PlaybackProgressClock: 'PlaybackProgressClock' }));
 jest.mock('../AmbientBackground', () => 'AmbientBackground');
@@ -98,6 +96,7 @@ jest.mock('react-native-reanimated', () => {
       Text,
     },
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
+    useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (fn) => {
       const style = require('react').useRef({}).current;
       return Object.assign(style, fn());
@@ -291,20 +290,15 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
     expect(headerRight).toBeTruthy();
 
     const children = React.Children.toArray(headerRight.props.children);
-    // Child 0: TrackLoadingBadge (значок загрузки / kinda slow слева)
-    expect(children[0].type).toBe(TrackLoadingBadge);
-    expect(children[1].type).toBe(PlaybackSpeedControl);
-    expect(children[2].type).toBe(MenuView);
+    expect(children.map(child => child.type)).toEqual([PlaybackSpeedControl, MenuView]);
   });
 
-  it('hides the header spinner after startup while playback and background downloading continue', async () => {
+  it('forwards current-track loading to the timeline controls', async () => {
     const props = {
       isPlayerVisible: true,
       currentTrack: mockTrack,
       isPlaying: true,
       isLoading: false,
-      nextTrackStatus: 'downloading',
-      networkStatus: 'good',
     };
     let renderer;
     await act(async () => {
@@ -312,14 +306,15 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
         <FullPlayerModal {...props} isLoading={true} currentPlayback={{ status: 'starting' }} />,
       );
     });
-    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(1);
+    expect(renderer.root.findByType('PlayerControls').props.isLoading).toBe(true);
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
 
     await act(async () => {
       renderer.update(
         <FullPlayerModal {...props} currentPlayback={{ status: 'starting' }} />,
       );
     });
-    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(renderer.root.findByType('PlayerControls').props.isLoading).toBe(false);
     await act(async () => renderer.unmount());
   });
 
@@ -445,10 +440,6 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
           <PlayerHeader
             styles={styles}
             handleClose={jest.fn()}
-            isLoading={false}
-            isBufferingSlow={false}
-            networkStatus="connected"
-            nextTrackStatus="idle"
             displayTitle="Bohemian Rhapsody"
             handleMenuAction={handleMenuAction}
             menuActions={[

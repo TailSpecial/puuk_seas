@@ -122,6 +122,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 5,
   },
+  progressBarLoading: {
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+  },
   progressBarFill: {
     height: 4,
     backgroundColor: '#ffffff',

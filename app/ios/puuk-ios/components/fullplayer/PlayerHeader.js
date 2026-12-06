@@ -12,7 +12,6 @@ import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { MenuView } from '@react-native-menu/menu';
-import TrackLoadingBadge from './TrackLoadingBadge';
 import PlaybackSpeedControl from './PlaybackSpeedControl';
 
 export function isNativeMenuAvailable() {
@@ -41,9 +40,6 @@ export function isNativeMenuAvailable() {
 export default function PlayerHeader({
   styles,
   handleClose,
-  isLoading,
-  isBufferingSlow,
-  networkStatus,
   displayTitle,
   handleMenuAction,
   menuActions,
@@ -102,12 +98,6 @@ export default function PlayerHeader({
 
   const menu = (
     <View style={styles.topHeaderRight}>
-      <TrackLoadingBadge
-        isLoading={isLoading}
-        isBufferingSlow={isBufferingSlow}
-        networkStatus={networkStatus}
-      />
-
       {onPlaybackRateChange && (
         <PlaybackSpeedControl
           key={playbackTrackId}

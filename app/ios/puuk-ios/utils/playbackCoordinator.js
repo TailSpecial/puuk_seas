@@ -226,7 +226,7 @@ export class PlaybackCoordinator {
     this._backgroundCacheTimer = null;
     this.backgroundCacheDelayMs = options.backgroundCacheDelayMs ?? 5000;
 
-    // Buffering observation and explicit Retry command timeouts
+    // Buffering observation and source recovery timeouts
     this.stallTimeoutMs = options.stallTimeoutMs ?? 7000;
     this.headerTimeoutMs = options.headerTimeoutMs ?? 3000;
     this.seekTimeoutMs = options.seekTimeoutMs ?? 5000;
@@ -341,6 +341,12 @@ export class PlaybackCoordinator {
 
   _cancelRetry(reason = 'cancelled') {
     this._intentGeneration += 1;
+    if (this._retrySourceError &&
+        ['user_pause', 'native_pause', 'user_seek', 'user_seekIntent'].includes(reason)) {
+      this.current.error = this._retrySourceError;
+      if (this.current.intent === 'play') this.current.status = 'error';
+    }
+    this._retrySourceError = null;
     if (this._manualRetryToken) {
       this._manualRetryToken = null;
       if (reason !== 'user_seek' && reason !== 'user_seekIntent')
@@ -817,7 +823,8 @@ export class PlaybackCoordinator {
     if (
       !track ||
       !requestId ||
-      (options.requestId && options.requestId !== requestId)
+      (options.requestId && options.requestId !== requestId) ||
+      (options.automatic && (!this.current.error?.retryable || this.current.intent !== 'play'))
     ) {
       return { isLocal: false, uri: null };
     }
@@ -846,14 +853,17 @@ export class PlaybackCoordinator {
           !['play', 'pause'].includes(retrySnapshot.nativeIntent) ||
           !Number.isInteger(retrySnapshot.intentRevision) || retrySnapshot.intentRevision < 0 ||
           (retrySnapshot.nativeIntent === 'pause' && !atomicIntent)) {
-        // Older binaries cannot prepare paused sources atomically. Keep the error
-        // visible and require a rebuilt binary rather than install without a guard.
+        // Older binaries cannot prepare paused sources atomically.
         this.current.intent = 'pause';
         this._notifyState();
         return { isLocal: false, uri: null, requestId };
       }
       this.current.intent = retrySnapshot.nativeIntent;
       this._acceptedIntentRevision = retrySnapshot.intentRevision;
+      if (options.automatic && retrySnapshot.nativeIntent !== 'play') {
+        this._notifyState();
+        return { isLocal: false, uri: null, requestId };
+      }
     }
 
     this._clearStallWatchdog();
@@ -865,6 +875,7 @@ export class PlaybackCoordinator {
     if (options.authEpoch !== undefined) this._authEpoch = options.authEpoch;
     const auth = this._authEpoch;
     const intent = this.current.intent;
+    const holdTrack = Boolean(options.automatic && this.current.error?.holdTrack);
     const target = this.current.positionSeconds ?? 0;
     let attempt = this.current.sourceAttemptId;
     const isStale = () =>
@@ -882,6 +893,7 @@ export class PlaybackCoordinator {
     };
     this._mediaController?.abort();
     this._mediaController = new AbortController();
+    this._retrySourceError = this.current.error;
     this.current.error = null;
     this.current.status = intent === 'play' ? 'recovering' : 'paused';
     this.networkError = null;
@@ -890,6 +902,7 @@ export class PlaybackCoordinator {
     this._confirmedPlaybackStarted = false;
     this._progressEvents = [];
     this._hasStableProof = false;
+    this._pendingUserSeek = null;
     this._seekPending = true;
     this.scheduler?.setPlaybackPressure?.({
       requestId,
@@ -955,6 +968,7 @@ export class PlaybackCoordinator {
         });
       }
       this._terminalUnloaded = false;
+      this._retrySourceError = null;
       result.uri = uri;
       result.confirmation = this.identityAvailable ? 'pending' : 'unavailable';
 
@@ -1048,6 +1062,7 @@ export class PlaybackCoordinator {
       if (!isStale())
         this._terminateWithError(
           classifyPlaybackError(error, this.current.trackId),
+          { holdTrack: holdTrack && !this._terminalUnloaded },
         );
     } finally {
       if (this._seekCompletionCallback === seekCallback)
@@ -1344,6 +1359,12 @@ export class PlaybackCoordinator {
               typeof event.error === 'string' ? event.error : 'Native playback error',
             );
       const error = classifyPlaybackError(errorPayload, this.current.trackId);
+      if (!this._seekPending && Number.isFinite(event.currentTime)) {
+        this.current.positionSeconds = Math.max(
+          this.current.positionSeconds,
+          event.currentTime,
+        );
+      }
 
       if (
         this.current.source === 'local' &&
@@ -1366,14 +1387,7 @@ export class PlaybackCoordinator {
           }),
         );
       } else {
-        const holdTrack = this.current.source === 'remote';
-        if (holdTrack && !this._seekPending && Number.isFinite(event.currentTime)) {
-          this.current.positionSeconds = Math.max(
-            this.current.positionSeconds,
-            event.currentTime,
-          );
-        }
-        this._terminateWithError(error, { holdTrack });
+        this._terminateWithError(error, { holdTrack: this.current.source === 'remote' });
       }
     }
 

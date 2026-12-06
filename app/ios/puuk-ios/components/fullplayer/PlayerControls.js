@@ -359,6 +359,7 @@ const PlayerControls = ({
               >
                 <ProgressBar
                   player={player}
+                  isLoading={isLoading}
                   styles={styles}
                   isSliding={isSliding}
                   setIsSliding={setIsSliding}

@@ -153,10 +153,16 @@ function QueuePanel({
   const drag = useRef(null);
   const dragScroll = useSharedValue(0);
   const [preview, setPreview] = useState(null);
+  const [hasOpenedQueue, setHasOpenedQueue] = useState(isQueueVisible);
+  const showQueueContent = isQueueVisible || hasOpenedQueue;
   const latest = useRef(upNextQueue);
   latest.current = upNextQueue;
   const latestControls = useRef(controls);
   latestControls.current = controls;
+
+  useEffect(() => {
+    if (isQueueVisible) setHasOpenedQueue(true);
+  }, [isQueueVisible]);
 
   const cancelDrag = useCallback(() => {
     drag.current = null;
@@ -342,15 +348,17 @@ function QueuePanel({
       <View style={styles.container}>
         <GestureDetector gesture={queueHeaderSwipeGesture}>
           <Animated.View>
-            <View style={styles.headerOverlay} pointerEvents="box-none">
-              <PlayerHeader
-                styles={playerStyles}
-                handleClose={onClose}
-                displayTitle={currentTrack?.title}
-                menuActions={menuActions}
-                handleMenuAction={handleMenuAction}
-              />
-            </View>
+            {showQueueContent && (
+              <View style={styles.headerOverlay} pointerEvents="box-none">
+                <PlayerHeader
+                  styles={playerStyles}
+                  handleClose={onClose}
+                  displayTitle={currentTrack?.title}
+                  menuActions={menuActions}
+                  handleMenuAction={handleMenuAction}
+                />
+              </View>
+            )}
             <View style={{ height: 11 + PLAYER_HEADER_CONTENT_GAP }} pointerEvents="none" />
             <View
               style={styles.nowPlaying}
@@ -388,84 +396,88 @@ function QueuePanel({
             </View>
           </Animated.View>
         </GestureDetector>
-        <View style={styles.modes}>
-          <ModeButton
-            label={
-              controls.shuffleEnabled
-                ? translate('disableShuffle')
-                : translate('shuffleQueue')
-            }
-            icon="shuffle"
-            active={controls.shuffleEnabled}
-            onPress={controls.toggleShuffle}
-            disabled={upNextQueue.length < 2 && !controls.shuffleEnabled}
-          />
-          <ModeButton
-            label={translate('repeatMode', {
-              mode: translate(REPEAT_MODE_KEYS[controls.repeatMode] ?? 'repeatOff'),
-            })}
-            icon="repeat"
-            badge={controls.repeatMode === 'one' ? '1' : null}
-            active={controls.repeatMode && controls.repeatMode !== 'off'}
-            onPress={controls.cycleRepeatMode}
-          />
-          <ModeButton
-            label={
-              controls.autoplayEnabled
-                ? translate('disableAutoplay')
-                : translate('enableAutoplay')
-            }
-            icon="autoplay"
-            active={controls.autoplayEnabled}
-            onPress={controls.toggleAutoplay}
-          />
-          <TouchableOpacity
-            onPress={controls.clear}
-            disabled={!canClearQueue}
-            accessibilityRole="button"
-            accessibilityLabel={translate('clearQueue')}
-            accessibilityState={{ disabled: !canClearQueue }}
-            style={[
-              styles.mode,
-              styles.clearQueue,
-              !canClearQueue && { opacity: 0.4 },
-            ]}
-          >
-            <QueueActionIcon name="clear" />
-          </TouchableOpacity>
-        </View>
-        <DraggedCell.Provider value={preview?.from}>
-          <MaskedView style={styles.list} maskElement={QUEUE_MASK}>
-            <FlatList
-              ref={list}
-              data={displayQueue}
-              extraData={preview}
-              keyExtractor={queueKey}
-              CellRendererComponent={QueueCell}
-              scrollEnabled={!preview}
-              removeClippedSubviews={false}
-              onLayout={handleListLayout}
-              onScroll={handleListScroll}
-              scrollEventThrottle={16}
-              getItemLayout={exits.length ? undefined : getItemLayout}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.listContent}
-              ListEmptyComponent={emptyList}
-              renderItem={renderItem}
-            />
-          </MaskedView>
-        </DraggedCell.Provider>
-        {controls.undoMessage && (
-          <View style={styles.notice} accessibilityLiveRegion="polite">
-            <Text style={styles.noticeText}>{controls.undoMessage}</Text>
-            <TouchableOpacity
-              onPress={controls.undo}
-              style={styles.undo}
-              accessibilityRole="button"
-            >
-              <Text style={styles.undoText}>{translate('undo')}</Text>
-            </TouchableOpacity>
-          </View>
+        {showQueueContent && (
+          <>
+            <View style={styles.modes}>
+              <ModeButton
+                label={
+                  controls.shuffleEnabled
+                    ? translate('disableShuffle')
+                    : translate('shuffleQueue')
+                }
+                icon="shuffle"
+                active={controls.shuffleEnabled}
+                onPress={controls.toggleShuffle}
+                disabled={upNextQueue.length < 2 && !controls.shuffleEnabled}
+              />
+              <ModeButton
+                label={translate('repeatMode', {
+                  mode: translate(REPEAT_MODE_KEYS[controls.repeatMode] ?? 'repeatOff'),
+                })}
+                icon="repeat"
+                badge={controls.repeatMode === 'one' ? '1' : null}
+                active={controls.repeatMode && controls.repeatMode !== 'off'}
+                onPress={controls.cycleRepeatMode}
+              />
+              <ModeButton
+                label={
+                  controls.autoplayEnabled
+                    ? translate('disableAutoplay')
+                    : translate('enableAutoplay')
+                }
+                icon="autoplay"
+                active={controls.autoplayEnabled}
+                onPress={controls.toggleAutoplay}
+              />
+              <TouchableOpacity
+                onPress={controls.clear}
+                disabled={!canClearQueue}
+                accessibilityRole="button"
+                accessibilityLabel={translate('clearQueue')}
+                accessibilityState={{ disabled: !canClearQueue }}
+                style={[
+                  styles.mode,
+                  styles.clearQueue,
+                  !canClearQueue && { opacity: 0.4 },
+                ]}
+              >
+                <QueueActionIcon name="clear" />
+              </TouchableOpacity>
+            </View>
+            <DraggedCell.Provider value={preview?.from}>
+              <MaskedView style={styles.list} maskElement={QUEUE_MASK}>
+                <FlatList
+                  ref={list}
+                  data={displayQueue}
+                  extraData={preview}
+                  keyExtractor={queueKey}
+                  CellRendererComponent={QueueCell}
+                  scrollEnabled={!preview}
+                  removeClippedSubviews={false}
+                  onLayout={handleListLayout}
+                  onScroll={handleListScroll}
+                  scrollEventThrottle={16}
+                  getItemLayout={exits.length ? undefined : getItemLayout}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.listContent}
+                  ListEmptyComponent={emptyList}
+                  renderItem={renderItem}
+                />
+              </MaskedView>
+            </DraggedCell.Provider>
+            {controls.undoMessage && (
+              <View style={styles.notice} accessibilityLiveRegion="polite">
+                <Text style={styles.noticeText}>{controls.undoMessage}</Text>
+                <TouchableOpacity
+                  onPress={controls.undo}
+                  style={styles.undo}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.undoText}>{translate('undo')}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </>
         )}
       </View>
     </Animated.View>

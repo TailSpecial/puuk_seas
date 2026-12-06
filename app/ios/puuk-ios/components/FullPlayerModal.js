@@ -29,6 +29,7 @@ import ArtistSelector from '../shared/components/ArtistSelector';
 
 import Animated, {
   useSharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   withSpring,
   withTiming,
@@ -52,7 +53,6 @@ import { PlaybackProgressClock } from './fullplayer/ProgressBar';
 import QueuePanel from './fullplayer/QueuePanel';
 import PlayerArtistLine from './fullplayer/PlayerArtistLine';
 import PlayerControls from './fullplayer/PlayerControls';
-import PlayerNetworkBanner from './fullplayer/PlayerNetworkBanner';
 import PlayerHeader from './fullplayer/PlayerHeader';
 import useTrackCoverColors from '../shared/media/useTrackCoverColors';
 import AmbientBackground from './fullplayer/AmbientBackground';
@@ -68,7 +68,6 @@ const FullPlayerModal = ({
   onPlaybackRateChange,
   isPlayerVisible,
   playerExpandToken,
-  onExpand,
   onClose,
   currentTrack,
   isPlaying,
@@ -99,19 +98,13 @@ const FullPlayerModal = ({
   dismissProgress,
   dismissDragY,
   currentPlayback,
-  nextPlayback,
-  networkStatus = 'good',
-  nextTrackStatus = 'idle',
-  networkError = null,
-  isBufferingSlow = false,
-  onRetryPreload,
-  onRetryCurrent,
-  onRetry,
   accentColor: propAccentColor,
   onArtistPress,
   onAlbumPress,
 }) => {
   const translate = useTranslation();
+  const progressPlayer =
+    currentPlayback?.error || currentPlayback?.status === 'recovering' ? null : player;
   const trackIsLiked =
     isLiked !== undefined ? isLiked : !!currentTrack?.is_liked;
   const insets = propInsets ||
@@ -131,7 +124,34 @@ const FullPlayerModal = ({
   const lyricsTransition = useSharedValue(0);
   const lyricsRotation = useSharedValue(0);
 
-  const lyricsResult = usePlayerLyrics(currentTrack, currentPlayback?.mediaKey, isPlayerVisible);
+  const internalExpandProgress = useSharedValue(0);
+  const expandProgress = externalExpandProgress || internalExpandProgress;
+  const [panelsReady, setPanelsReady] = useState(false);
+  const playerVisibleRef = useRef(isPlayerVisible);
+  playerVisibleRef.current = isPlayerVisible;
+  const onExpansionSettled = useCallback((expanded) => {
+    if (expanded === Boolean(playerVisibleRef.current)) setPanelsReady(expanded);
+  }, []);
+
+  useAnimatedReaction(
+    () => {
+      if (!externalExpandProgress) return null;
+      if (isPlayerVisible && expandProgress.value >= 0.999) return true;
+      if (!isPlayerVisible && expandProgress.value <= 0.001) return false;
+      return null;
+    },
+    (expanded, previous) => {
+      if (expanded !== null && expanded !== previous) runOnJS(onExpansionSettled)(expanded);
+    },
+  );
+
+  // Keep the prepared views through the closing animation. If the user taps
+  // Lyrics during opening, mount it immediately instead of waiting for the spring.
+  const preparePanels = externalExpandProgress ? panelsReady : isPlayerVisible;
+  const showLyricsPanel = preparePanels || (isPlayerVisible && isLyricsView);
+  const lyricsResult = usePlayerLyrics(
+    currentTrack, currentPlayback?.mediaKey, isPlayerVisible && showLyricsPanel,
+  );
   const hasLyrics = lyricsResult.state === 'ready' ||
     (lyricsResult.state !== 'absent' && Boolean(
       currentTrack?.has_lyrics ?? (typeof currentTrack?.lyrics === 'string' && currentTrack.lyrics.trim()),
@@ -160,8 +180,6 @@ const FullPlayerModal = ({
   }, []);
 
   // === REANIMATED СОСТОЯНИЯ (работают в нативном потоке) ===
-  const internalExpandProgress = useSharedValue(0);
-  const expandProgress = externalExpandProgress || internalExpandProgress;
   const isSlidingShared = useSharedValue(false);
   const sliderWidthShared = useSharedValue(1);
   const slideProgressShared = useSharedValue(0);
@@ -173,102 +191,38 @@ const FullPlayerModal = ({
 
   // Анимация появления/скрытия плеера
   useEffect(() => {
-    if (isPlayerVisible) {
-      if (!externalExpandProgress) {
-        expandProgress.value = withTiming(1, {
+    if (!externalExpandProgress) {
+      expandProgress.value = isPlayerVisible
+        ? withTiming(1, {
           duration: 320,
           easing: Easing.bezier(0.2, 0.9, 0.3, 1),
-        });
-      }
-      setIsQueueVisible(false);
-      cancelAnimation(queueTransition);
-      queueTransition.value = 0;
-      setIsLyricsView(false);
-      cancelAnimation(lyricsTransition);
-      cancelAnimation(lyricsRotation);
-      lyricsTransition.value = 0;
-      lyricsRotation.value = 0;
-    } else {
-      if (!externalExpandProgress) {
-        expandProgress.value = withTiming(0, {
+        })
+        : withTiming(0, {
           duration: 250,
           easing: Easing.bezier(0.25, 1, 0.5, 1),
         });
-      }
-      setIsLyricsView(false);
-      setIsQueueVisible(false);
-      cancelAnimation(queueTransition);
-      cancelAnimation(lyricsTransition);
-      cancelAnimation(lyricsRotation);
-      queueTransition.value = 0;
-      lyricsTransition.value = 0;
-      lyricsRotation.value = 0;
     }
-  }, [isPlayerVisible, externalExpandProgress]);
-
-  useEffect(() => {
-    if (playerExpandToken && playerExpandToken > 0) {
-      if (!externalExpandProgress) {
-        expandProgress.value = withTiming(1, {
-          duration: 320,
-          easing: Easing.bezier(0.2, 0.9, 0.3, 1),
-        });
-      }
-      setIsQueueVisible(false);
-      cancelAnimation(queueTransition);
-      queueTransition.value = 0;
-      setIsLyricsView(false);
-      cancelAnimation(lyricsTransition);
-      cancelAnimation(lyricsRotation);
-      lyricsTransition.value = 0;
-      lyricsRotation.value = 0;
-    }
-  }, [playerExpandToken, externalExpandProgress]);
+    setIsQueueVisible(false);
+    setIsLyricsView(false);
+    cancelAnimation(queueTransition);
+    cancelAnimation(lyricsTransition);
+    cancelAnimation(lyricsRotation);
+    queueTransition.value = 0;
+    lyricsTransition.value = 0;
+    lyricsRotation.value = 0;
+  }, [isPlayerVisible, playerExpandToken, externalExpandProgress, expandProgress, queueTransition, lyricsTransition, lyricsRotation]);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const onExpandRef = useRef(onExpand);
-  onExpandRef.current = onExpand;
-
-  const handleClose = useCallback(() => {
-    if (!externalExpandProgress) {
+  const handleClose = useCallback((fromGesture) => {
+    if (!externalExpandProgress && fromGesture !== true) {
       expandProgress.value = withTiming(0, {
         duration: 250,
         easing: Easing.bezier(0.25, 1, 0.5, 1),
       });
     }
-    setIsLyricsView(false);
-    setIsQueueVisible(false);
-    cancelAnimation(queueTransition);
-    cancelAnimation(lyricsTransition);
-    cancelAnimation(lyricsRotation);
-    queueTransition.value = 0;
-    lyricsTransition.value = 0;
-    lyricsRotation.value = 0;
-    if (onCloseRef.current) {
-      onCloseRef.current();
-    }
-  }, [externalExpandProgress]);
-
-  const handleExpand = useCallback(() => {
-    if (!externalExpandProgress) {
-      expandProgress.value = withTiming(1, {
-        duration: 320,
-        easing: Easing.bezier(0.2, 0.9, 0.3, 1),
-      });
-    }
-    setIsQueueVisible(false);
-    cancelAnimation(queueTransition);
-    queueTransition.value = 0;
-    setIsLyricsView(false);
-    cancelAnimation(lyricsTransition);
-    cancelAnimation(lyricsRotation);
-    lyricsTransition.value = 0;
-    lyricsRotation.value = 0;
-    if (onExpandRef.current) {
-      onExpandRef.current();
-    }
+    onCloseRef.current?.(fromGesture === true);
   }, [externalExpandProgress]);
 
   const isClosingShared = useSharedValue(false);
@@ -302,7 +256,7 @@ const FullPlayerModal = ({
             duration: 250,
             easing: Easing.bezier(0.25, 1, 0.5, 1),
           });
-          runOnJS(handleClose)();
+          runOnJS(handleClose)(true);
         } else {
           isClosingShared.value = false;
           expandProgress.value = withSpring(1, {
@@ -373,14 +327,14 @@ const FullPlayerModal = ({
   }, [effectivePrevTrack]);
 
   useEffect(() => {
-    if (!isPlayerVisible) return;
+    if (!isPlayerVisible || !preparePanels) return;
     if (effectiveNextTrack?.coverArt) {
       prefetchCover(effectiveNextTrack.coverArt);
     }
     if (effectivePrevTrack?.coverArt) {
       prefetchCover(effectivePrevTrack.coverArt);
     }
-  }, [isPlayerVisible, effectiveNextTrack?.coverArt, effectivePrevTrack?.coverArt]);
+  }, [isPlayerVisible, preparePanels, effectiveNextTrack?.coverArt, effectivePrevTrack?.coverArt]);
 
   const albumSwipeX = useSharedValue(0);
   const isSwipingAlbum = useSharedValue(false);
@@ -1217,12 +1171,12 @@ const FullPlayerModal = ({
         pointerEvents="box-none"
       >
         <View style={styles.container} pointerEvents="auto">
-          <PlaybackProgressClock player={player} currentTime={currentTime}
+          <PlaybackProgressClock player={progressPlayer} currentTime={currentTime}
             duration={duration} isPlayerVisible={isPlayerVisible}
             isSlidingShared={isSlidingShared} slideProgressShared={slideProgressShared} />
           <AmbientBackground
             currentTrack={currentTrack}
-            nextTrack={effectiveNextTrack}
+            nextTrack={preparePanels ? effectiveNextTrack : null}
             color={coverAccentColor}
             nextColor={nextCoverColor}
             colorPending={coverColorPending}
@@ -1235,10 +1189,10 @@ const FullPlayerModal = ({
             lyricsResult={lyricsResult}
             player={player}
             sourceAttemptId={currentPlayback?.sourceAttemptId ?? undefined}
-            isLyricsView={isLyricsView}
+            isLyricsView={isPlayerVisible && isLyricsView}
             currentTrack={activeTrack}
             currentTime={player || !isPlayerVisible ? 0 : currentTime}
-            isPlayerVisible={isPlayerVisible}
+            isPlayerVisible={showLyricsPanel}
             isQueueVisible={isQueueVisible}
             seekTo={seekTo}
             onToggleLike={onToggleLike}
@@ -1314,9 +1268,6 @@ const FullPlayerModal = ({
                       <PlayerHeader
                         styles={styles}
                         handleClose={handleClose}
-                        isLoading={isLoading}
-                        isBufferingSlow={isBufferingSlow}
-                        networkStatus={networkStatus}
                         displayTitle={displayTitle}
                         handleMenuAction={handleMenuAction}
                         menuActions={menuActions}
@@ -1460,19 +1411,8 @@ const FullPlayerModal = ({
               layout={controlsLayoutTransition}
               style={[{ width: '100%' }, playerControlsAnimatedStyle]}
             >
-              <PlayerNetworkBanner
-                current={currentPlayback}
-                next={nextPlayback}
-                networkStatus={networkStatus}
-                nextTrackStatus={nextTrackStatus}
-                networkError={networkError}
-                onRetry={onRetry || onRetryPreload}
-                onRetryCurrent={onRetryCurrent}
-                onRetryNext={onRetryPreload}
-                onSkip={fetchNextTrack}
-              />
               <PlayerControls
-                player={isPlayerVisible ? player : null}
+                player={isPlayerVisible ? progressPlayer : null}
                 styles={styles}
                 isEffectivelyCompact={isEffectivelyCompact}
                 isPlaying={
@@ -1481,7 +1421,7 @@ const FullPlayerModal = ({
                     : isPlaying || (currentPlayback?.intent === 'play' &&
                       ['starting', 'playing', 'stalled', 'recovering'].includes(currentPlayback.status))
                 }
-                isLoading={isLoading}
+                isLoading={isPlayerVisible && isLoading}
                 currentTime={Math.floor(currentTime || 0)}
                 duration={duration}
                 togglePlayPause={togglePlayPause}

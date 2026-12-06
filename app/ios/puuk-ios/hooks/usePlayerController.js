@@ -558,6 +558,8 @@ export default function usePlayerController({ setTracks }) {
   const currentRequestIdRef = useRef(null);
   const mountedRef = useRef(false);
   const retryPreloadRef = useRef(null);
+  const automaticRecoveryRef = useRef(null);
+  const offlineOnlyRef = useRef(false);
   const intentRef = useRef('pause');
   const transitionEpochRef = useRef(0);
   const [loadedPlayback, setLoadedPlayback] = useState(null);
@@ -714,8 +716,9 @@ export default function usePlayerController({ setTracks }) {
     return unsubscribe;
   }, [player]);
 
-  const isPlaying = status.playing;
-  const holdPosition = networkUX.current?.error?.holdTrack;
+  const isPlaying = status.playing && !networkUX.current?.error;
+  const holdPosition = networkUX.current?.requestId &&
+    (networkUX.current.error || networkUX.current.status === 'recovering');
   const matchesSource = status.sourceIdentityVersion !== 1 ||
     status.sourceAttemptId === networkUX.current?.sourceAttemptId;
   const currentTime = holdPosition
@@ -1120,6 +1123,7 @@ export default function usePlayerController({ setTracks }) {
       currentRequestIdRef.current = null;
       defaultPlaybackCoordinator.cancelCurrent('superseded', player);
       currentRequestIdRef.current = requestId;
+      offlineOnlyRef.current = offlineOnly;
       currentTimeRef.current = 0;
       intentRef.current = 'play';
       setLoadedPlayback(null);
@@ -1643,11 +1647,29 @@ export default function usePlayerController({ setTracks }) {
     playPreviousTrackRef.current = playPreviousTrack;
   }, [playPreviousTrack]);
 
+  const retryCurrent = useCallback((automatic = false) => {
+    if (!mountedRef.current || !currentRequestIdRef.current) return Promise.resolve();
+    return defaultPlaybackCoordinator.retryCurrent(player, {
+      requestId: currentRequestIdRef.current,
+      authEpoch: authEpochRef.current,
+      getHeaders: getAuthHeaders,
+      automatic,
+    });
+  }, [player]);
+
   useEffect(() => {
     const state = networkUX.current;
-    if (!durableWaveRef.current || waveModeRef.current === 'empty' || state?.status !== 'error' ||
-        state.error?.holdTrack ||
-        state.requestId !== currentRequestIdRef.current || waveErrorRef.current === state.requestId ||
+    if (!mountedRef.current || !state?.requestId ||
+        state.requestId !== currentRequestIdRef.current || !state.error) return;
+    if (state.intent === 'play' && state.error.retryable && !offlineOnlyRef.current &&
+        automaticRecoveryRef.current !== state.requestId &&
+        (state.error.holdTrack || state.error.kind === 'transient')) {
+      automaticRecoveryRef.current = state.requestId;
+      void retryCurrent(true);
+      return;
+    }
+    if (!durableWaveRef.current || waveModeRef.current === 'empty' || state.status !== 'error' ||
+        state.error.holdTrack || waveErrorRef.current === state.requestId ||
         isAdvancingRef.current || pendingWaveSelectionRef.current) return;
     waveErrorRef.current = state.requestId;
     // A terminal source failure ends this episode without a listening outcome.
@@ -1655,7 +1677,7 @@ export default function usePlayerController({ setTracks }) {
     waveRetryAtRef.current = Date.now() + WAVE_RETRY_DELAY;
     awaitingRecommendationsRef.current = true;
     void fetchNextTrackRef.current?.({ forceLocal: true });
-  }, [networkUX]);
+  }, [networkUX.current, retryCurrent]);
 
   // Direct transport: React status snapshots can skip a one-event error/finish.
   useEffect(() => {
@@ -1768,6 +1790,13 @@ export default function usePlayerController({ setTracks }) {
       return;
     }
     const current = defaultPlaybackCoordinator.getState().current;
+    if (current?.error) {
+      if (!current.error.retryable) return;
+      if (!offlineOnlyRef.current) return retryCurrent();
+      return loadAndPlay(currentTrackRef.current, playbackEpisodeRef.current?.context, {
+        offlineOnly: offlineOnlyRef.current,
+      });
+    }
     const type =
       (current?.intent || intentRef.current) === 'play' ? 'pause' : 'play';
     if (type === 'play' && playbackEpisodeRef.current?.finished === 'finish') {
@@ -1781,17 +1810,7 @@ export default function usePlayerController({ setTracks }) {
       type,
       requestId: currentRequestIdRef.current,
     });
-  }, [player, invalidateQueueRequest, loadAndPlay, advanceLocalWave, canRequestWave]);
-
-  const retryCurrent = useCallback(() => {
-    if (!mountedRef.current || !currentRequestIdRef.current)
-      return Promise.resolve();
-    return defaultPlaybackCoordinator.retryCurrent(player, {
-      requestId: currentRequestIdRef.current,
-      authEpoch: authEpochRef.current,
-      getHeaders: getAuthHeaders,
-    });
-  }, [player]);
+  }, [player, invalidateQueueRequest, loadAndPlay, advanceLocalWave, canRequestWave, retryCurrent]);
 
   const retryPreload = useCallback(() => {
     if (retryPreloadRef.current) return retryPreloadRef.current;
@@ -2339,6 +2358,11 @@ export default function usePlayerController({ setTracks }) {
     currentTime,
     duration,
     isLoading,
+    isBufferingTrack: Boolean(
+      networkUX.current?.requestId && networkUX.current.intent === 'play' &&
+      !networkUX.current.error &&
+      (networkUX.current.status === 'recovering' || (matchesSource && status.isBuffering)),
+    ),
     // Legacy binaries cannot confirm coordinator startup through source-tagged events.
     // Once this selection is installed, use Expo's loaded status for presentation.
     isStartingPlayback:

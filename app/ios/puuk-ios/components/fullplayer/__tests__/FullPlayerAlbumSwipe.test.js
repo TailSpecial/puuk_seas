@@ -4,6 +4,8 @@ import FullPlayerModal from '../../FullPlayerModal';
 import * as Haptics from 'expo-haptics';
 import * as CoverImageModule from '../../../shared/media/CoverImage';
 
+let mockExpansionReaction;
+
 jest.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
 }));
@@ -28,10 +30,8 @@ jest.mock('../../../shared/media/CoverImage', () => {
 jest.mock('../lyrics/AppleLyricsView', () => 'AppleLyricsView');
 jest.mock('../QueuePanel', () => 'QueuePanel');
 jest.mock('../PlayerControls', () => 'PlayerControls');
-jest.mock('../PlayerNetworkBanner', () => 'PlayerNetworkBanner');
 jest.mock('../ChasingArrowsIcon', () => 'ChasingArrowsIcon');
 jest.mock('../ProgressBar', () => ({ __esModule: true, default: 'ProgressBar', PlaybackProgressClock: 'PlaybackProgressClock' }));
-jest.mock('../TrackLoadingBadge', () => 'TrackLoadingBadge');
 jest.mock('../AmbientBackground', () => 'AmbientBackground');
 
 jest.mock('@react-native-menu/menu', () => {
@@ -109,7 +109,10 @@ jest.mock('react-native-reanimated', () => {
       View,
       Text,
     },
-    useSharedValue: (init) => ({ value: init }),
+    useSharedValue: (init) => require('react').useRef({ value: init }).current,
+    useAnimatedReaction: (prepare, react) => {
+      mockExpansionReaction = () => react(prepare(), null);
+    },
     useAnimatedStyle: (fn) => fn(),
     withSpring: (to, config, cb) => {
       if (typeof cb === 'function') cb(true);
@@ -191,6 +194,35 @@ describe('FullPlayerModal - Album Swipe to switch next/prev track', () => {
     expect(albumView).toBeTruthy();
     expect(albumView.props.accessibilityLabel).toContain('Current Song');
     expect(albumView.props.accessibilityLabel).toContain('Artist One');
+  });
+
+  it('defers hidden panels and adjacent images until expansion settles', async () => {
+    const progress = { value: 0.3 };
+    const renderPlayer = (visible) => <FullPlayerModal
+      isPlayerVisible={visible} expandProgress={progress} isLoading
+      currentTrack={mockCurrentTrack} nextTrack={mockNextTrack}
+    />;
+    let renderer;
+    await act(async () => { renderer = TestRenderer.create(renderPlayer(true)); });
+    const lyricsVisible = () => renderer.root.findByType('AppleLyricsView').props.isPlayerVisible;
+    const adjacentBackdrop = () => renderer.root.findByType('AmbientBackground').props.nextTrack;
+    await act(async () => mockExpansionReaction());
+    expect(lyricsVisible()).toBe(false);
+    expect(adjacentBackdrop()).toBeNull();
+    expect(CoverImageModule.prefetchCover).not.toHaveBeenCalled();
+
+    await act(async () => { progress.value = 1; mockExpansionReaction(); });
+    expect(lyricsVisible()).toBe(true);
+    expect(adjacentBackdrop()).toBe(mockNextTrack);
+    expect(CoverImageModule.prefetchCover).toHaveBeenCalledWith(mockNextTrack.coverArt);
+
+    await act(async () => { progress.value = 0.5; renderer.update(renderPlayer(false)); });
+    await act(async () => mockExpansionReaction());
+    expect(lyricsVisible()).toBe(true);
+    expect(renderer.root.findByType('PlayerControls').props.isLoading).toBe(false);
+    await act(async () => { progress.value = 0; mockExpansionReaction(); });
+    expect(lyricsVisible()).toBe(false);
+    await act(async () => renderer.unmount());
   });
 
   it('prepares current and next colors on expansion and reuses the next color on selection', async () => {

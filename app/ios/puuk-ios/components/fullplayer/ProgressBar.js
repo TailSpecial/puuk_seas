@@ -1,6 +1,10 @@
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { View, Text } from 'react-native';
-import Animated, { useAnimatedStyle, runOnJS, withTiming, Easing } from 'react-native-reanimated';
+import { useTranslation } from '../../shared/localization/useLanguage';
+import Animated, {
+  cancelAnimation, Easing, runOnJS, useAnimatedStyle, useReducedMotion,
+  useSharedValue, withRepeat, withTiming,
+} from 'react-native-reanimated';
 import { usePlaybackPosition, usePlaybackSecond } from '../../hooks/playbackStatus';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
@@ -30,14 +34,33 @@ const ProgressBar = ({
   sliderWidthShared,
   slideProgressShared,
   durationShared,
-  isEffectivelyCompact,
+  isLoading = false,
   // Props kept for backwards compatibility with tests / callers:
   isSliding: _isSlidingProp,
   setIsSliding: _setIsSlidingProp,
   setSlideValue: _setSlideValueProp,
   slideValue: _slideValueProp,
 }) => {
+  const translate = useTranslation();
   const [scrubSeconds, setScrubSeconds] = useState(null);
+  const reduceMotion = useReducedMotion();
+  const trackOpacity = useSharedValue(1);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      trackOpacity.value = 1;
+    } else if (isLoading) {
+      // Use a slow pulse so the loading state stays readable beside the timestamp.
+      trackOpacity.value = withRepeat(
+        withTiming(0.6, { duration: 650, easing: Easing.inOut(Easing.sin) }),
+        -1,
+        true,
+      );
+    } else {
+      trackOpacity.value = withTiming(1, { duration: 150 });
+    }
+    return () => cancelAnimation(trackOpacity);
+  }, [isLoading, reduceMotion, trackOpacity]);
 
   const handleSeekEnd = useCallback(
     (targetTime) => {
@@ -108,6 +131,7 @@ const ProgressBar = ({
     return {
       height: isSlidingShared.value ? 8 : 4,
       borderRadius: isSlidingShared.value ? 4 : 2,
+      opacity: trackOpacity.value,
     };
   });
 
@@ -133,8 +157,13 @@ const ProgressBar = ({
       >
         <View style={{ justifyContent: 'center' }}>
           <Animated.View
+            accessible={isLoading}
+            accessibilityRole={isLoading ? 'progressbar' : undefined}
+            accessibilityLabel={isLoading ? translate('loadingTrack') : undefined}
+            accessibilityState={isLoading ? { busy: true } : undefined}
             style={[
               styles.progressBarBackground,
+              isLoading && styles.progressBarLoading,
               barHeightAnimatedStyle,
               { overflow: 'hidden' },
             ]}

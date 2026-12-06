@@ -138,7 +138,7 @@ function AppContent() {
     currentTrack,
     setCurrentTrack,
     isPlaying,
-    isLoading,
+    isBufferingTrack,
     isStartingPlayback,
     isPlayerVisible,
     setIsPlayerVisible,
@@ -165,13 +165,6 @@ function AppContent() {
     dismissPlayer,
     seekTo,
     currentPlayback,
-    nextPlayback,
-    retryCurrent,
-    networkStatus,
-    nextTrackStatus,
-    networkError,
-    isBufferingSlow,
-    retryPreload,
   } = usePlayerController({ setTracks: setTracksWrapper });
 
   const {
@@ -285,18 +278,29 @@ function AppContent() {
     }
   }, [selectedTrackId, dismissProgress]);
 
-  const handleClose = useCallback(() => {
+  const gestureExpandTarget = useRef(null);
+  const lastPlayerExpandToken = useRef(playerExpandToken);
+
+  const handleClose = useCallback((fromGesture) => {
+    gestureExpandTarget.current = fromGesture === true ? false : null;
     setIsPlayerVisible(false);
   }, [setIsPlayerVisible]);
 
   const handleRetrySync = useCallback(() => syncStateManager.retryFailed(), []);
 
-  const handleExpand = useCallback(() => {
+  const handleExpand = useCallback((fromGesture) => {
+    gestureExpandTarget.current = fromGesture === true ? true : null;
     setIsPlayerVisible(true);
   }, [setIsPlayerVisible]);
 
   // Синхронизация состояния плеера с анимацией карточки
   useEffect(() => {
+    const gestureAlreadyAnimating = gestureExpandTarget.current === isPlayerVisible;
+    gestureExpandTarget.current = null;
+    const openRequested = lastPlayerExpandToken.current !== playerExpandToken;
+    lastPlayerExpandToken.current = playerExpandToken;
+    if (gestureAlreadyAnimating && !openRequested) return;
+
     if (isPlayerVisible) {
       expandProgress.value = withSpring(1, {
         damping: 28,
@@ -309,27 +313,20 @@ function AppContent() {
         easing: Easing.bezier(0.25, 1, 0.5, 1),
       });
     }
-  }, [isPlayerVisible]);
+  }, [expandProgress, isPlayerVisible, playerExpandToken]);
 
-  useEffect(() => {
-    if (playerExpandToken && playerExpandToken > 0) {
-      expandProgress.value = withSpring(1, {
-        damping: 28,
-        stiffness: 220,
-        mass: 0.8,
-      });
-    }
-  }, [playerExpandToken]);
-
-  // Анимированный сдвиг карточки вверх при раскрытии плеера снизу
-  // и распрямление вниз к краю экрана при скрытии мини-плеера
-  const animatedCardStyle = useAnimatedStyle(() => {
+  const cardExpansionStyle = useAnimatedStyle(() => {
     const translateY = interpolate(
       expandProgress.value,
       [0, 1],
       [0, -cardTravel],
       Extrapolation.CLAMP,
     );
+    return { transform: [{ translateY }] };
+  });
+
+  // Only a mini-player dismissal changes the card's layout and corners.
+  const cardDismissalStyle = useAnimatedStyle(() => {
     const dragProg = Math.min(
       1,
       Math.max(0, dismissDragY.value / bottomBarHeight),
@@ -354,7 +351,6 @@ function AppContent() {
       bottom,
       borderBottomLeftRadius: borderRadius,
       borderBottomRightRadius: borderRadius,
-      transform: [{ translateY }],
     };
   });
 
@@ -472,7 +468,7 @@ function AppContent() {
             stiffness: 220,
             mass: 0.8,
           });
-          runOnJS(handleExpand)();
+          runOnJS(handleExpand)(true);
         } else if (event.translationY > 40 || event.velocityY > 200) {
           dismissDragY.value = 0;
           dismissProgress.value = withTiming(1, {
@@ -917,7 +913,6 @@ function AppContent() {
         onPlaybackRateChange={changePlaybackRate}
         isPlayerVisible={isPlayerVisible}
         playerExpandToken={playerExpandToken}
-        onExpand={handleExpand}
         onClose={handleClose}
         currentTrack={activeTrack}
         isPlaying={isPlaying}
@@ -925,7 +920,7 @@ function AppContent() {
         togglePlayPause={togglePlayPause}
         fetchNextTrack={fetchNextTrack}
         playPreviousTrack={playPreviousTrack}
-        isLoading={isLoading || isStartingPlayback}
+        isLoading={isStartingPlayback || isBufferingTrack}
         seekTo={handleSeekTo}
         upNextQueue={upNextQueue}
         queueControls={queueControls}
@@ -946,13 +941,6 @@ function AppContent() {
         dismissProgress={dismissProgress}
         dismissDragY={dismissDragY}
         currentPlayback={currentPlayback}
-        nextPlayback={nextPlayback}
-        networkStatus={networkStatus}
-        nextTrackStatus={nextTrackStatus}
-        networkError={networkError}
-        isBufferingSlow={isBufferingSlow}
-        onRetryPreload={retryPreload}
-        onRetryCurrent={retryCurrent}
         accentColor={accentColor}
         onArtistPress={handleArtistPress}
         onAlbumPress={handleAlbumPress}
@@ -967,7 +955,8 @@ function AppContent() {
             borderBottomLeftRadius: 32,
             borderBottomRightRadius: 32,
           },
-          animatedCardStyle,
+          cardDismissalStyle,
+          cardExpansionStyle,
         ]}
         pointerEvents={isPlayerVisible ? 'none' : 'auto'}
       >
@@ -1023,7 +1012,10 @@ function AppContent() {
         <MiniPlayerBar
           currentTrack={activeTrack}
           displayTitle={displayTitle}
-          isPlaying={isPlaying && !(currentPlayback?.intent === 'pause' && currentPlayback.status === 'paused')}
+          isPlaying={
+            (isPlaying && !(currentPlayback?.intent === 'pause' && currentPlayback.status === 'paused')) ||
+            (currentPlayback?.intent === 'play' && currentPlayback.status === 'recovering')
+          }
           isStartingPlayback={isStartingPlayback}
           isPlayerVisible={isPlayerVisible}
           handleExpand={handleExpand}
