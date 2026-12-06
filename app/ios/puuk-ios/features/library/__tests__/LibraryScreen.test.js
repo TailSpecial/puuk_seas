@@ -154,7 +154,9 @@ describe('LibraryScreen', () => {
     const pending = new Promise(resolve => { finish = resolve; });
     fetchCatalogWithCache.mockReturnValue(pending);
     let finishAlbums;
-    authFetch.mockReturnValue(new Promise(resolve => { finishAlbums = resolve; }));
+    authFetch.mockImplementation((path) => path === '/api/albums/saved'
+      ? new Promise(resolve => { finishAlbums = resolve; })
+      : Promise.resolve({ status: 404 }));
     await act(async () => { renderer.update(screen(true)); });
     expect(fetchCatalogWithCache).toHaveBeenCalled();
     expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(1);
@@ -167,13 +169,14 @@ describe('LibraryScreen', () => {
   it('filters the two-column collection and sorts it by date or name', async () => {
     const nativeControl = jest.spyOn(UIManager, 'hasViewManagerConfig')
       .mockImplementation(name => name === 'RNCSegmentedControl');
-    authFetch.mockResolvedValue({
+    authFetch.mockImplementation(async (path) => ({
       ok: true,
-      json: async () => [
+      json: async () => path === '/api/artists/saved'
+        ? [{ id: 'singer', name: 'Singer', saved_at: '2026-12-02 20:00:00' }] : [
         { id: 'pl-1', title: 'After Hours', saved_at: '2026-11-30 20:00:00' },
         { id: 2, title: 'Blue' },
       ],
-    });
+    }));
     fetchCatalogWithCache.mockImplementation(async (endpoint, { onData }) => {
       onData(endpoint === '/api/playlists'
         ? [{ ...samplePlaylists[0], created_at: '2026-12-01 20:00:00' }]
@@ -191,7 +194,7 @@ describe('LibraryScreen', () => {
       const favoritesCard = () => renderer.root.findAllByType(MenuView)
         .find(({ props }) => props.puukPreview?.title === 'Favorites');
       expect(list().numColumns).toBe(2);
-      expect(keys()).toEqual(['playlist-pl-1', 'album-pl-1', 'album-2']);
+      expect(keys()).toEqual(['artist-singer', 'playlist-pl-1', 'album-pl-1', 'album-2']);
       expect(favoritesCard()).toBeDefined();
 
       const sortMenu = () => renderer.root.findAllByType(MenuView)
@@ -200,18 +203,23 @@ describe('LibraryScreen', () => {
       expect(sortMenu().props.actions.map(({ title, state }) => [title, state]))
         .toEqual([['By date', 'on'], ['By name', 'off']]);
       act(() => sortMenu().props.onPressAction({ nativeEvent: { event: 'librarySortByName' } }));
-      expect(keys()).toEqual(['album-pl-1', 'album-2', 'playlist-pl-1']);
+      expect(keys()).toEqual(['album-pl-1', 'album-2', 'playlist-pl-1', 'artist-singer']);
       expect(sortMenu().props.actions.map(({ state }) => state)).toEqual(['off', 'on']);
       expect(sortMenu().findAllByType(View).some(({ props }) => props.accessibilityLabel === 'Sort library, By name')).toBe(true);
 
       const segments = () => renderer.root.findByType('SegmentedControl').props;
-      expect(segments().values).toEqual(['All', 'Albums', 'Playlists']);
+      expect(segments().values).toEqual(['All', 'Albums', 'Playlists', 'Artists']);
       expect(segments().selectedIndex).toBe(0);
       act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 1 } }));
       expect(keys()).toEqual(['album-pl-1', 'album-2']);
       expect(segments().selectedIndex).toBe(1);
       act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 2 } }));
       expect(keys()).toEqual(['playlist-pl-1']);
+      act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 3 } }));
+      expect(keys()).toEqual(['artist-singer']);
+      const singer = renderer.root.findAllByType(MenuView).find(({ props }) => props.puukPreview?.title === 'Singer');
+      act(() => singer.props.onPressAction({ nativeEvent: { event: 'open' } }));
+      expect(mockNavigation.navigate).toHaveBeenCalledWith('ArtistDetail', { artistId: 'singer' });
       favoritesCard().props.onPressAction({ nativeEvent: { event: 'open' } });
       expect(mockNavigation.navigate).toHaveBeenCalledWith('Playlist', {
         playlistId: 'favorites',

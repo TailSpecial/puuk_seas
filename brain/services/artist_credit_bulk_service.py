@@ -67,6 +67,60 @@ def _busy_as_503(fn):
     return wrapped
 
 
+@serialize_artist_credit_mutation
+@_busy_as_503
+def rename_artist(artist_id, name, expected_name, current_user):
+    _admin(current_user)
+    normalized = credits.normalize_artist_name(name)
+    if not credits.artist_id_for_name(normalized) or len(normalized) > credits.MAX_NAME_LENGTH:
+        _error(422, 'invalid_artist_name', message='Введите допустимое имя исполнителя')
+    conn = get_connection()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute('SELECT normalized_name,name FROM artists WHERE id=?', (artist_id,)).fetchone()
+        if not row:
+            _error(404, 'artist_not_found')
+        if normalized != row['name']:
+            if expected_name != row['name']:
+                _error(409, 'artist_name_changed', message='Имя уже изменилось. Откройте редактор заново.')
+            existing = conn.execute('''
+                SELECT id FROM artists WHERE normalized_name=?
+                UNION SELECT artist_id FROM artist_name_aliases WHERE normalized_name=?
+            ''', (normalized, normalized)).fetchall()
+            if any(owner[0] != artist_id for owner in existing):
+                _error(409, 'artist_name_taken', message='Исполнитель с этим именем уже существует')
+            conn.executemany('INSERT OR IGNORE INTO artist_name_aliases VALUES (?,?)',
+                             [(alias, artist_id) for alias in (row['normalized_name'], normalized)])
+            conn.execute('UPDATE artists SET name=? WHERE id=?', (normalized, artist_id))
+            conn.execute("""
+                UPDATE artist_credit_state SET revision=revision+1
+                WHERE (entity_type='track' AND entity_id IN (
+                    SELECT track_id FROM track_artists WHERE artist_id=?
+                )) OR (entity_type='album' AND entity_id IN (
+                    SELECT CAST(album_id AS TEXT) FROM album_artists WHERE artist_id=?
+                ))
+            """, (artist_id, artist_id))
+            bump_catalog_version(conn)
+        tracks = [r[0] for r in conn.execute("""
+            SELECT track_id FROM track_artists WHERE artist_id=?
+            UNION SELECT t.id FROM tracks t JOIN album_artists a ON a.album_id=t.album_id WHERE a.artist_id=?
+        """, (artist_id, artist_id))]
+        albums = [r[0] for r in conn.execute("""
+            SELECT album_id FROM album_artists WHERE artist_id=?
+            UNION SELECT t.album_id FROM tracks t JOIN track_artists a ON a.track_id=t.id
+                WHERE a.artist_id=? AND t.album_id IS NOT NULL
+        """, (artist_id, artist_id))]
+        result = {
+            'artist': {'id': artist_id, 'name': normalized},
+            'affected': {'artist_ids': [artist_id], 'track_ids': tracks, 'album_ids': albums},
+            'catalog_version': _version(conn),
+        }
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
 @_busy_as_503
 def preview_artist_replacement(source_artist_id, scope, artists, current_user):
     _admin(current_user)
@@ -83,7 +137,7 @@ def preview_artist_replacement(source_artist_id, scope, artists, current_user):
             _error(422, exc.code)
         replacement = []
         for name in names:
-            artist_id = credits.artist_id_for_name(name)
+            artist_id = credits.resolve_artist_id(conn, name)
             existing = conn.execute('SELECT name FROM artists WHERE id=?', (artist_id,)).fetchone()
             replacement.append({'id': artist_id, 'name': existing[0] if existing else name})
         ids = _selection(conn, source_artist_id, scope)
@@ -139,7 +193,7 @@ def preview_artist_report(report, proposal_ids, current_user):
                 names = credits._selectors(conn, [{'id': a['id']} if conn.execute('SELECT 1 FROM artists WHERE id=?', (a.get('id'),)).fetchone() else {'name': a['name']} for a in p['after']])
             except (credits.CreditValidationError, KeyError, TypeError):
                 _error(422, 'invalid_report')
-            after = [{'id': credits.artist_id_for_name(n), 'name': n} for n in names]
+            after = [{'id': credits.resolve_artist_id(conn, n), 'name': n} for n in names]
             if [a['id'] for a in after] != [a.get('id') for a in p['after']]:
                 _error(422, 'invalid_report')
             entries.append(_entry(conn, kind, key, state, after))
@@ -230,7 +284,7 @@ def undo_artist_replacement(source_artist_id, operation_id, current_user):
         for e in changed:
             state = credits.get_credit_states(e['entity_type'], [e['entity_id']], conn=conn).get(e['entity_id'])
             manual = conn.execute('SELECT manual_names_json FROM artist_credit_state WHERE entity_type=? AND entity_id=?', (e['entity_type'], e['entity_id'])).fetchone()
-            if not state or state['revision'] != e['after_revision'] or [a['id'] for a in state['artists']] != [a['id'] for a in e['after']] or not manual or manual[0] is None or [credits.artist_id_for_name(n) for n in json.loads(manual[0])] != [a['id'] for a in e['after']]:
+            if not state or state['revision'] != e['after_revision'] or [a['id'] for a in state['artists']] != [a['id'] for a in e['after']] or not manual or manual[0] is None or [credits.resolve_artist_id(conn, n) for n in json.loads(manual[0])] != [a['id'] for a in e['after']]:
                 _error(409, 'bulk_undo_conflict')
         for e in changed:
             conn.execute('UPDATE artist_credit_state SET manual_names_json=?, revision=revision+1 WHERE entity_type=? AND entity_id=?', (e['before_manual'], e['entity_type'], e['entity_id']))

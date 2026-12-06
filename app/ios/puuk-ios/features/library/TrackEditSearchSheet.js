@@ -17,12 +17,24 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { authFetch, parseApiErrorMessage } from '../../shared/api/api';
 import { localizedErrorMessage } from '../../shared/localization/errorMessage';
+import { artistSourceLabel } from '../../shared/localization/artistSource';
 import {
   useLanguage,
   useTranslation,
 } from '../../shared/localization/useLanguage';
 import CoverImage from '../../shared/media/CoverImage';
 import { colors } from './trackEditScreenStyles';
+
+const artistSearch = {
+  endpoint: '/api/artist-metadata/search', title: 'searchArtistPhoto', placeholder: 'artistName', label: 'artistName',
+};
+const trackSearch = {
+  endpoint: '/api/metadata/search', title: 'trackEditMetadataSource', placeholder: 'metadataPlaceholder',
+};
+const lyricsSearch = {
+  endpoint: '/api/lyrics/search', title: 'lyricsSource', placeholder: 'lyricsSearchPlaceholder',
+};
+const searches = { artist: artistSearch, lyrics: lyricsSearch };
 
 export default function TrackEditSearchSheet({
   kind,
@@ -36,6 +48,8 @@ export default function TrackEditSearchSheet({
   const translate = useTranslation();
   const language = useLanguage();
   const isLyrics = kind === 'lyrics';
+  const isArtist = kind === 'artist';
+  const searchConfig = searches[kind] ?? trackSearch;
   const [query, setQuery] = useState(initialQuery);
   const [submission, setSubmission] = useState(() =>
     initialQuery.trim() ? { term: initialQuery.trim() } : null,
@@ -44,15 +58,17 @@ export default function TrackEditSearchSheet({
   const currentResponse = response?.submission === submission ? response : null;
   const isSearching = submission !== null && currentResponse === null;
   const results = currentResponse?.results ?? [];
+  const photoResults = isArtist ? results.filter((result) => result.cover_url) : [];
+  const textResults = isArtist ? results.filter((result) => !result.cover_url) : results;
   const error = currentResponse?.error;
 
   useEffect(() => {
     if (!submission) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const endpoint = isLyrics ? '/api/lyrics/search' : '/api/metadata/search';
+    const { endpoint } = searchConfig;
     const failure = translate(
-      isLyrics ? 'lyricsSearchFailed' : 'metadataSearchFailed',
+      isLyrics ? 'lyricsSearchFailed' : isArtist ? 'artistMetadataSearchFailed' : 'metadataSearchFailed',
     );
 
     const searchDirectLrclib = async () => {
@@ -99,7 +115,9 @@ export default function TrackEditSearchSheet({
           { signal, timeout: isLyrics ? 8000 : 30000 },
         );
         if (!res.ok) {
+          if (isArtist && res.status === 404) throw new Error(translate('artistMetadataSearchUnavailable'));
           const errData = await res.json().catch(() => ({}));
+          if (isArtist) throw new Error(failure);
           throw new Error(parseApiErrorMessage(errData, failure));
         }
         const parsed = await res.json();
@@ -128,7 +146,7 @@ export default function TrackEditSearchSheet({
     };
     void search();
     return () => controller.abort();
-  }, [submission, isLyrics, language, translate]);
+  }, [submission, searchConfig, isArtist, isLyrics, language, translate]);
 
   const submit = () => {
     const term = query.trim();
@@ -155,7 +173,7 @@ export default function TrackEditSearchSheet({
         >
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>
-              {translate(isLyrics ? 'lyricsSource' : 'trackEditMetadataSource')}
+              {translate(searchConfig.title)}
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
@@ -175,22 +193,20 @@ export default function TrackEditSearchSheet({
             }
           >
             <Text style={styles.label}>
-              {translate('trackEditSearchQuery')}
+              {translate(searchConfig.label ?? 'trackEditSearchQuery')}
             </Text>
             <View style={styles.searchRow}>
               <TextInput
-                accessibilityLabel={translate('trackEditSearchQuery')}
+                accessibilityLabel={translate(searchConfig.label ?? 'trackEditSearchQuery')}
                 style={styles.searchInput}
                 autoCorrect={false}
                 value={query}
                 onChangeText={(text) => {
                   setQuery(text);
                   setSubmission(null);
-                  onQueryChange(text);
+                  onQueryChange?.(text);
                 }}
-                placeholder={translate(
-                  isLyrics ? 'lyricsSearchPlaceholder' : 'metadataPlaceholder',
-                )}
+                placeholder={translate(searchConfig.placeholder)}
                 placeholderTextColor={colors.secondary}
                 returnKeyType="search"
                 onSubmitEditing={submit}
@@ -221,10 +237,30 @@ export default function TrackEditSearchSheet({
               </Text>
             ) : currentResponse && results.length === 0 ? (
               <Text accessibilityLiveRegion="polite" style={styles.label}>
-                {translate(isLyrics ? 'noSearchResults' : 'metadataNotFound')}
+                {translate(isLyrics ? 'noSearchResults' : isArtist ? 'artistPhotoNotFound' : 'metadataNotFound')}
               </Text>
             ) : null}
-            {results.map((result, index) => {
+            {photoResults.length > 0 && (
+              <View style={styles.photoGrid}>
+                {photoResults.map((result) => {
+                  const source = artistSourceLabel(result, translate);
+                  return (
+                    <TouchableOpacity
+                      key={result.provider_id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${translate('useArtistPhoto')}, ${result.title}, ${source}`}
+                      style={styles.photoCard}
+                      onPress={() => onSelect(result)}
+                    >
+                      <CoverImage source={result.cover_url} style={styles.artistThumbnail} />
+                      <Text style={styles.resultTitle} numberOfLines={2}>{result.title}</Text>
+                      <Text style={styles.label}>{source}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+            {textResults.map((result, index) => {
                 const title = isLyrics ? result.trackName : result.title;
                 const hasWordSync = Boolean(result.has_word_sync || result.hasWordSync);
                 const subtitle = isLyrics
@@ -237,7 +273,9 @@ export default function TrackEditSearchSheet({
                             result.syncedLyrics ? 'syncedLyrics' : 'plainLyrics',
                           ),
                     ]
-                  : [result.artist, result.album, result.year];
+                  : isArtist
+                    ? [artistSourceLabel(result, translate), result.genre, translate('artistPhotoNotFound')]
+                    : [result.artist, result.album, result.year];
                 return (
                   <TouchableOpacity
                     key={index}
@@ -245,7 +283,7 @@ export default function TrackEditSearchSheet({
                     style={styles.result}
                     onPress={() => onSelect(result)}
                   >
-                    {!isLyrics && (
+                    {!isLyrics && !isArtist && (
                       <CoverImage
                         source={result.cover_url}
                         style={styles.thumbnail}
@@ -258,7 +296,7 @@ export default function TrackEditSearchSheet({
                       </Text>
                     </View>
                     <Text style={[styles.apply, { color: accentColor }]}>
-                      {translate('apply')}
+                      {translate(isArtist ? 'useArtistInfo' : 'apply')}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -368,6 +406,24 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 6,
+  },
+  artistThumbnail: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 8,
+  },
+  photoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
+  },
+  photoCard: {
+    width: '48.5%',
+    padding: 6,
+    gap: 4,
+    borderRadius: 10,
+    backgroundColor: colors.control,
   },
   resultInfo: {
     flex: 1,

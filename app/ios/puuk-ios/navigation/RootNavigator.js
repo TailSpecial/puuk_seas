@@ -141,6 +141,7 @@ const RootNavigator = React.memo(function RootNavigator({
               {...props}
               currentUser={currentUser}
               onPlayTrack={playTrack}
+              onPlayTrackList={playTrackList}
               onPressEllipsis={setTrackToManage}
             />
           )}

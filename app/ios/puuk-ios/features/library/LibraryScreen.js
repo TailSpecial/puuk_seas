@@ -65,9 +65,10 @@ const playlistActions = [
   ...playlistManagementActions,
 ];
 const libraryFilters = [
-  { value: 'all', label: 'libraryAll' },
-  { value: 'album', label: 'albums' },
-  { value: 'playlist', label: 'playlists' },
+  { value: 'all', label: 'libraryAll', emptyLabel: 'libraryEmpty' },
+  { value: 'album', label: 'albums', emptyLabel: 'libraryNoAlbums' },
+  { value: 'playlist', label: 'playlists', emptyLabel: 'libraryNoPlaylists' },
+  { value: 'artist', label: 'artists', emptyLabel: 'libraryNoArtists' },
 ];
 const librarySortLabels = ['librarySortByDate', 'librarySortByName'];
 const controlLabel = Platform.OS === 'ios' ? PlatformColor('label') : libraryColors.text;
@@ -161,6 +162,7 @@ export default function LibraryScreen({
   const columnWidth = recentColumns.length > 1 ? Math.round((width - 40) * 0.90) : width - 40;
   const [playlists, setPlaylists] = useState([]);
   const [savedAlbums, setSavedAlbums] = useState([]);
+  const [savedArtists, setSavedArtists] = useState([]);
   const [collectionStatus, setCollectionStatus] = useState('loading');
   const [filter, setFilter] = useState('all');
   const [sortIndex, setSortIndex] = useState(0);
@@ -199,6 +201,13 @@ export default function LibraryScreen({
       title: album.title,
       date: libraryDate(album.saved_at),
     }));
+    const artists = savedArtists.map((artist) => ({
+      type: 'artist',
+      entity: artist,
+      key: `artist-${artist.id}`,
+      title: artist.name,
+      date: libraryDate(artist.saved_at),
+    }));
     const lists = playlists.map((playlist) => ({
       type: 'playlist',
       entity: playlist,
@@ -209,9 +218,9 @@ export default function LibraryScreen({
     const sort = sortIndex === 1
       ? (a, b) => (a.title ?? '').localeCompare(b.title ?? '', language, { sensitivity: 'base' })
       : (a, b) => b.date - a.date;
-    return [...albums, ...lists].sort((a, b) =>
+    return [...albums, ...artists, ...lists].sort((a, b) =>
       Number(a.entity.is_saved === false) - Number(b.entity.is_saved === false) || sort(a, b));
-  }, [savedAlbums, playlists, sortIndex, language]);
+  }, [savedAlbums, savedArtists, playlists, sortIndex, language]);
   const gridItems = useMemo(() => filter === 'all' ? collections
     : collections.filter((item) => item.type === filter), [collections, filter]);
 
@@ -233,6 +242,7 @@ export default function LibraryScreen({
         setFavorites([]);
         setPlaylists([]);
         setSavedAlbums([]);
+        setSavedArtists([]);
         setHistory([]);
         setIsLoading(false);
         setIsRefreshing(false);
@@ -312,15 +322,17 @@ export default function LibraryScreen({
                 }
               },
             }),
-            (async () => {
-              const response = await authFetch('/api/albums/saved', { signal: controller.signal });
-              if (!response.ok) throw new Error('Saved albums unavailable');
-              const albums = await response.json();
+            ...[['albums', setSavedAlbums], ['artists', setSavedArtists]].map(async ([kind, setItems]) => {
+              const response = await authFetch(`/api/${kind}/saved`, { signal: controller.signal });
+              // Older servers only expose saved albums.
+              const unsupported = kind === 'artists' && response.status === 404;
+              if (!response.ok && !unsupported) throw new Error(`Saved ${kind} unavailable`);
+              const items = unsupported ? [] : await response.json();
               if (canUpdate()) {
-                setSavedAlbums(Array.isArray(albums) ? albums : []);
+                setItems(Array.isArray(items) ? items : []);
                 setIsLoading(false);
               }
-            })(),
+            }),
           ]).then(
             () => { if (canUpdate()) setCollectionStatus('ready'); },
             () => { if (canUpdate()) setCollectionStatus('error'); },
@@ -367,6 +379,7 @@ export default function LibraryScreen({
       setFavorites([]);
       setPlaylists([]);
       setSavedAlbums([]);
+      setSavedArtists([]);
       setHistory([]);
       setIsLoading(false);
       setIsRefreshing(false);
@@ -376,6 +389,7 @@ export default function LibraryScreen({
     setFavorites([]);
     setPlaylists([]);
     setSavedAlbums([]);
+    setSavedArtists([]);
     setHistory([]);
     setIsLoading(true);
     fetchLibraryData(false);
@@ -638,6 +652,19 @@ export default function LibraryScreen({
   ];
 
   const renderCollection = (item) => {
+    if (item.type === 'artist') {
+      return (
+        <LibraryCollectionCard
+          title={item.title}
+          detail={translate('artist')}
+          cover={item.entity.artwork_url}
+          symbol="music.mic"
+          fallback="mic-outline"
+          accentColor={actionColor}
+          onPress={() => navigation.navigate('ArtistDetail', { artistId: item.entity.id })}
+        />
+      );
+    }
     if (item.type === 'album') return renderAlbumCard(item.entity);
     if (item.type === 'playlist') return renderPlaylistCard(item.entity);
     const { key, ...card } = item;
@@ -832,7 +859,7 @@ export default function LibraryScreen({
             <TabContentPlaceholder covers />
           ) : (
             <Text style={styles.emptyText}>
-              {translate(filter === 'all' ? 'libraryEmpty' : filter === 'album' ? 'libraryNoAlbums' : 'libraryNoPlaylists')}
+              {translate(libraryFilters.find(({ value }) => value === filter).emptyLabel)}
             </Text>
           )}
         />
@@ -919,7 +946,7 @@ const styles = StyleSheet.create({
   nativeSegments: {
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: 216,
+    flexBasis: 300,
     height: 44,
   },
   segments: {
@@ -927,7 +954,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: 190,
+    flexBasis: 300,
     padding: 3,
     gap: 2,
   },

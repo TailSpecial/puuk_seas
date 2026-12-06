@@ -37,6 +37,15 @@ async function changed(payload) {
   await invalidateArtistCreditsCache();
   emitArtistCreditsUpdated(payload);
 }
+export async function renameArtist(id, name, expectedName, options = {}) {
+  const result = await request(`/api/artists/${validId(id)}/name`, 'PUT', {
+    name, expected_name: expectedName,
+  }, options);
+  await changed({ scope: 'bulk', affected: result.affected, catalogVersion: result.catalog_version });
+  DeviceEventEmitter.emit('PUUK_LIBRARY_COLLECTION_CHANGED');
+  return result.artist;
+}
+
 export async function setTrackArtists(id, artists, expectedRevision, options = {}) {
   validateArtists(artists);
   if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw new ApiError('Invalid revision', { type: 'client', status: 422 });

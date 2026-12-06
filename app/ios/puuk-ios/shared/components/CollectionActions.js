@@ -21,34 +21,37 @@ export default function CollectionActions({
   const translate = useTranslation();
   return (
     <View style={styles.actions}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={translate(downloadReady ? downloadedLabel : downloadLabel)}
-        accessibilityState={{
-          busy: downloadPending,
-          disabled: downloadDisabled,
-        }}
-        accessibilityValue={!downloadReady && progress
-          ? { text: translate('downloadProgress', { ready: progress.ready, total: progress.total }) }
-          : undefined}
-        disabled={downloadDisabled}
-        onPress={onDownload}
-        style={[
-          styles.iconAction,
-          downloadReady && styles.filledAction,
-          downloadDisabled && !downloadReady && !downloadPending &&
-            styles.actionDisabled,
-        ]}
-      >
-        {downloadPending && !downloadReady ? (
-          <ActivityIndicator size="small" color="#fff" />
-        ) : (
-          <CollectionDownloadIcon complete={downloadReady} color={downloadReady ? '#221410' : '#fff'} />
-        )}
-      </TouchableOpacity>
+      {onDownload && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={translate(downloadReady ? downloadedLabel : downloadLabel)}
+          accessibilityState={{
+            busy: downloadPending,
+            disabled: downloadDisabled,
+          }}
+          accessibilityValue={!downloadReady && progress
+            ? { text: translate('downloadProgress', { ready: progress.ready, total: progress.total }) }
+            : undefined}
+          disabled={downloadDisabled}
+          onPress={onDownload}
+          style={[
+            styles.iconAction,
+            downloadReady && styles.filledAction,
+            downloadDisabled && !downloadReady && !downloadPending &&
+              styles.actionDisabled,
+          ]}
+        >
+          {downloadPending && !downloadReady ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <CollectionDownloadIcon complete={downloadReady} color={downloadReady ? '#221410' : '#fff'} />
+          )}
+        </TouchableOpacity>
+      )}
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={translate('shufflePlaylist')}
+        accessibilityState={{ disabled: trackCount < 2 }}
         disabled={trackCount < 2}
         onPress={onShuffle}
         style={[styles.iconAction, trackCount < 2 && styles.actionDisabled]}
@@ -58,6 +61,7 @@ export default function CollectionActions({
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={translate('playPlaylist')}
+        accessibilityState={{ disabled: trackCount === 0 }}
         disabled={trackCount === 0}
         onPress={onPlay}
         style={[

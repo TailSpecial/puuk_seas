@@ -3,6 +3,10 @@ CREATE TABLE IF NOT EXISTS artists (
     normalized_name TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS artist_name_aliases (
+    normalized_name TEXT PRIMARY KEY,
+    artist_id TEXT NOT NULL REFERENCES artists(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS track_artists (
     track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
     artist_id TEXT NOT NULL REFERENCES artists(id),

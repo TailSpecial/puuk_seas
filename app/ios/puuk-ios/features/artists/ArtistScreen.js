@@ -2,10 +2,15 @@ import { musicLabel } from '../../shared/localization/musicLabel';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { localizedErrorMessage } from '../../shared/localization/errorMessage';
 import TrackCard from '../../shared/components/TrackCard';
+import ArtistProfileInfo from './ArtistProfileInfo';
+import ArtistPortraitCredit from './ArtistPortraitCredit';
+import CollectionActions from '../../shared/components/CollectionActions';
+import SaveCollectionButton from '../../shared/components/SaveCollectionButton';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
+  AccessibilityInfo,
   View,
   Text,
   StyleSheet,
@@ -14,6 +19,16 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import CoverImage from '../../shared/media/CoverImage';
@@ -21,6 +36,23 @@ import { subscribeArtistCreditsUpdated } from '../../shared/domain/artistCreditE
 import { SERVER_URL } from '../../shared/api/api';
 import { getTrackId, normalizeTrack } from '../../shared/domain/trackAdapter';
 import { getArtistDetail } from '../../shared/api/artists';
+
+const POPULAR_TRACK_PREVIEW_COUNT = 5;
+const ALBUM_PREVIEW_COUNT = 6;
+const HEADER_HEIGHT = 48;
+const DISCLOSURE_DURATION = 420;
+const DISCLOSURE_DECAY = 5;
+
+function disclosureEasing(progress) {
+  'worklet';
+  return (1 - 2 ** (-DISCLOSURE_DECAY * progress)) / (1 - 2 ** -DISCLOSURE_DECAY);
+}
+
+const DISCLOSURE_LAYOUT = LinearTransition.duration(DISCLOSURE_DURATION)
+  .easing(disclosureEasing)
+  .reduceMotion(ReduceMotion.System);
+const DISCLOSURE_ENTER = FadeIn.duration(320).reduceMotion(ReduceMotion.System);
+const DISCLOSURE_EXIT = FadeOut.duration(200).reduceMotion(ReduceMotion.System);
 
 function formatDuration(seconds) {
   if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds < 0) {
@@ -42,10 +74,110 @@ function formatStats(artist, translate) {
   return parts.join(' · ');
 }
 
+function ArtistHero({ artwork, portraitCredit, name, stats, children }) {
+  const [artworkFailed, setArtworkFailed] = useState(false);
+  const hasArtwork = typeof artwork === 'string' && Boolean(artwork.trim()) && !artworkFailed;
+
+  return (
+    <View testID={hasArtwork ? undefined : 'artist-no-artwork'}>
+      {hasArtwork && (
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.portraitFrame}
+        >
+          <CoverImage
+            source={artwork}
+            style={styles.portrait}
+            resizeMode="cover"
+            testID="artist-artwork"
+            onError={() => setArtworkFailed(true)}
+          />
+          <LinearGradient
+            colors={['#00000000', '#00000024', '#000000A6', '#000000EC', '#000000']}
+            locations={[0.16, 0.38, 0.64, 0.85, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+      )}
+      {!hasArtwork && (
+        <SafeAreaView edges={['top']} pointerEvents="none">
+          <View style={styles.headerPlaceholder} />
+        </SafeAreaView>
+      )}
+      <View style={[styles.heroContent, hasArtwork && styles.heroContentWithArtwork]}>
+        <Text
+          testID="artist-hero-name"
+          style={styles.artistName}
+          numberOfLines={2}
+          ellipsizeMode="tail"
+          accessibilityRole="header"
+          accessibilityLabel={name}
+        >
+          {name}
+        </Text>
+        {stats ? <Text style={styles.artistStats}>{stats}</Text> : null}
+        {children}
+        {hasArtwork && portraitCredit && <ArtistPortraitCredit credit={portraitCredit} />}
+      </View>
+    </View>
+  );
+}
+
+function SectionDisclosure({ expanded, label, onPress, testID, preview, previewStyle, reduceMotion }) {
+  const rotation = useSharedValue(expanded ? 180 : 0);
+
+  useEffect(() => {
+    const target = expanded ? 180 : 0;
+    rotation.set(reduceMotion ? target : withTiming(target, {
+      duration: DISCLOSURE_DURATION,
+      easing: disclosureEasing,
+      reduceMotion: ReduceMotion.System,
+    }));
+  }, [expanded, reduceMotion, rotation]);
+  const arrowStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.get()}deg` }],
+  }));
+
+  return (
+    <Animated.View layout={reduceMotion ? undefined : DISCLOSURE_LAYOUT}>
+      <TouchableOpacity
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded }}
+        onPress={onPress}
+        style={[styles.disclosure, preview && previewStyle]}
+      >
+        {preview && (
+          <View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[StyleSheet.absoluteFill, styles.disclosurePreview]}
+          >
+            {preview}
+            <LinearGradient
+              colors={['#00000077', '#000000D1', '#000000']}
+              locations={[0, 0.5, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+        )}
+        <Animated.View pointerEvents="none" style={arrowStyle}>
+          <Ionicons name="chevron-down" size={20} color="#fff" accessible={false} />
+        </Animated.View>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
 export default function ArtistScreen({
   route,
   navigation,
   onPlayTrack,
+  onPlayTrackList,
   onPressEllipsis,
   onPressEdit,
   currentUser,
@@ -59,6 +191,9 @@ export default function ArtistScreen({
   const [artist, setArtist] = useState(null);
   const [popularTracks, setPopularTracks] = useState([]);
   const [albums, setAlbums] = useState([]);
+  const [expandedTracksArtist, setExpandedTracksArtist] = useState(null);
+  const [expandedAlbumsArtist, setExpandedAlbumsArtist] = useState(null);
+  const [reduceMotion, setReduceMotion] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [isNotFound, setIsNotFound] = useState(false);
@@ -166,35 +301,44 @@ export default function ArtistScreen({
 
   useEffect(() => subscribeArtistCreditsUpdated(() => fetchArtist()), [fetchArtist]);
 
+  useEffect(() => {
+    let useInitialPreference = true;
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      useInitialPreference = false;
+      setReduceMotion(enabled);
+    });
+    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (useInitialPreference) setReduceMotion(enabled);
+    }).catch(() => {});
+    return () => {
+      useInitialPreference = false;
+      subscription.remove();
+    };
+  }, []);
+
+  // Keep the scroll view mounted when refreshing the same artist on return from an album.
+  const showLoading = isLoading && (!artist || artist.id !== artistId);
   const renderHeader = () => (
-    <View style={styles.header}>
+    <View style={styles.header} pointerEvents="box-none">
       <TouchableOpacity
         testID="artist-back-button"
         onPress={() => navigation?.goBack?.()}
-        style={styles.backButton}
+        style={styles.headerButton}
         accessibilityRole="button"
         accessibilityLabel={translate('back')}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
       >
         <Ionicons name="chevron-back" size={28} color="#fff" />
       </TouchableOpacity>
-      <Text
-        testID="artist-header-title"
-        style={styles.headerTitle}
-        numberOfLines={1}
-        ellipsizeMode="tail"
-      >
-        {musicLabel(artist?.name, translate) || ''}
-      </Text>
-      {SHARE_LINKS_ENABLED && artist && !isLoading && !errorMessage && (
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('shareArtist')} onPress={() => presentShareEntity(artist, 'artist')} style={{ padding: 12 }}>
+      <View style={styles.headerSpacer} pointerEvents="none" />
+      {SHARE_LINKS_ENABLED && artist && !showLoading && !errorMessage && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={translate('shareArtist')} onPress={() => presentShareEntity(artist, 'artist')} style={styles.headerButton}>
           <Ionicons name="share-outline" size={22} color="#fff" />
         </TouchableOpacity>
       )}
-      {isAdmin ? (
+      {isAdmin && (
         <TouchableOpacity
           testID="artist-admin-edit-button"
-          style={styles.editButton}
+          style={styles.headerButton}
           onPress={() => {
             if (onPressEdit) {
               onPressEdit(artist);
@@ -204,17 +348,14 @@ export default function ArtistScreen({
           }}
           accessibilityRole="button"
           accessibilityLabel={translate('editArtist')}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <Ionicons name="create-outline" size={22} color="#fff" />
         </TouchableOpacity>
-      ) : (
-        <View style={styles.headerSpacer} />
       )}
     </View>
   );
 
-  if (isLoading) {
+  if (showLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         {renderHeader()}
@@ -293,75 +434,128 @@ export default function ArtistScreen({
     );
   }
 
-  const statsText = formatStats(artist, translate);
+  const artistName = musicLabel(artist?.name, translate);
+  const tracksExpanded = expandedTracksArtist === artistId;
+  const albumsExpanded = expandedAlbumsArtist === artistId;
+  const nextTrack = popularTracks[POPULAR_TRACK_PREVIEW_COUNT];
+  const nextAlbums = albums.slice(ALBUM_PREVIEW_COUNT, ALBUM_PREVIEW_COUNT + 2);
+  const sectionLayout = reduceMotion ? undefined : DISCLOSURE_LAYOUT;
+  const enterSection = reduceMotion ? undefined : DISCLOSURE_ENTER;
+  const exitSection = reduceMotion ? undefined : DISCLOSURE_EXIT;
+
+  const renderTrack = (track, preview = false) => {
+    const trackId = getTrackId(track);
+    const playCount = track.play_count;
+    const meta = [
+      musicLabel(track.album, translate),
+      typeof playCount === 'number' && playCount > 0
+        ? translate('playCount', { count: playCount })
+        : null,
+    ].filter(Boolean).join(' · ');
+    return (
+      <TrackCard
+        key={String(trackId)}
+        track={track}
+        playTestID={preview ? undefined : `track-row-${trackId}`}
+        menuTestID={preview ? undefined : `track-ellipsis-${trackId}`}
+        meta={meta}
+        detail={formatDuration(track.duration)}
+        onPress={onPlayTrack}
+        onPressEllipsis={onPressEllipsis}
+        disabled={preview}
+        showFavoriteButton={!preview}
+      />
+    );
+  };
+
+  const renderAlbum = (album, index) => {
+    const title = musicLabel(album.title, translate) || translate('unknownAlbum');
+    const year = album.year ? String(album.year) : null;
+    const label = translate('namedAlbum', { title });
+    return (
+      <View key={String(album.id ?? index)} style={styles.albumColumn}>
+        <AlbumPreviewMenu
+          album={album}
+          testID={`album-row-${album.id ?? index}`}
+          activeOpacity={0.65}
+          onPress={() => navigation?.navigate?.('Album', {
+            albumId: album.id,
+            albumTitle: album.title,
+            coverArt: album.coverArt,
+          })}
+          accessibilityRole="button"
+          accessibilityLabel={year ? `${label}, ${year}` : label}
+        >
+          <CoverImage source={album.coverArt} style={styles.albumCover} />
+          <Text style={styles.albumTitle} numberOfLines={2} ellipsizeMode="tail">
+            {title}
+          </Text>
+          {year && <Text style={styles.albumYear}>{year}</Text>}
+        </AlbumPreviewMenu>
+      </View>
+    );
+  };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {renderHeader()}
+    <View style={styles.container}>
+      <SafeAreaView edges={['top']} style={styles.overlayHeader} pointerEvents="box-none">
+        <LinearGradient
+          pointerEvents="none"
+          colors={['#00000099', '#00000066', '#00000000']}
+          style={StyleSheet.absoluteFill}
+        />
+        {renderHeader()}
+      </SafeAreaView>
       <ScrollView
+        contentInsetAdjustmentBehavior="never"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.artistHero}>
-          {artist?.artwork_url ? (
-            <CoverImage
-              source={artist.artwork_url}
-              style={styles.avatarImage}
-              testID="artist-artwork"
-              accessibilityRole="image"
-              accessibilityLabel={musicLabel(artist?.name, translate) || translate('artistCover')}
+        <ArtistHero
+          key={artist?.artwork_url}
+          artwork={artist?.artwork_url}
+          portraitCredit={artist?.portrait_credit}
+          name={artistName}
+          stats={formatStats(artist, translate)}
+        >
+          <View style={styles.heroActions}>
+            <CollectionActions
+              trackCount={onPlayTrackList ? popularTracks.length : 0}
+              onPlay={() => onPlayTrackList(popularTracks, 0)}
+              onShuffle={() => onPlayTrackList(popularTracks, 0, { shuffle: true })}
+              libraryAction={typeof artist?.is_saved === 'boolean' && (
+                <SaveCollectionButton
+                  key={String(artistId)}
+                  kind="artists"
+                  collectionId={artistId}
+                  saved={artist.is_saved}
+                  allowRemoval
+                />
+              )}
             />
-          ) : (
-            <View
-              style={styles.avatarPlaceholder}
-              testID="artist-no-artwork"
-              accessibilityRole="image"
-              accessibilityLabel={translate('noArtistCover')}
-            >
-              <Ionicons name="person" size={56} color="#8e8e93" />
-            </View>
-          )}
-          <Text
-            testID="artist-hero-name"
-            style={styles.artistName}
-            numberOfLines={2}
-            ellipsizeMode="tail"
-          >
-            {musicLabel(artist?.name, translate)}
-          </Text>
-          {isAdmin && artist && (
-            <TouchableOpacity testID="artist-bulk-button" style={styles.actionButton} accessibilityRole="button" accessibilityLabel={translate('correctArtist')} onPress={() => navigation.navigate('ArtistCreditBulk', { artistId, artistName: artist.name })}>
-              <Text style={styles.actionButtonText}>{translate('correctArtist')}</Text>
-            </TouchableOpacity>
-          )}
-          {statsText ? (
-            <Text style={styles.artistStats}>{statsText}</Text>
-          ) : null}
-        </View>
+          </View>
+        </ArtistHero>
 
-        {/* ── Popular Tracks (Top 10 sorted by API, no artist link) ── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{translate('popularTracks')}</Text>
+        <Animated.View style={styles.section} layout={sectionLayout}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>{translate('popularTracks')}</Text>
           {popularTracks.length > 0 ? (
             <View style={styles.tracksContainer}>
-              {popularTracks.map((track, index) => {
-                const trackId = getTrackId(track) ?? index;
-                const durationText = formatDuration(track.duration);
-                const metaParts = [];
-                if (track.album) {
-                  metaParts.push(musicLabel(track.album, translate));
-                }
-                if (typeof track.play_count === 'number' && track.play_count > 0) {
-                  metaParts.push(translate('playCount', { count: track.play_count }));
-                }
-                const trackMetaText = metaParts.join(' · ');
-
-                return (
-                  <TrackCard key={String(trackId)} track={track} playTestID={`track-row-${trackId}`}
-                    menuTestID={`track-ellipsis-${trackId}`} meta={trackMetaText} detail={durationText}
-                    onPress={onPlayTrack} onPressEllipsis={onPressEllipsis} />
-                );
-              })}
+              {popularTracks.slice(0, POPULAR_TRACK_PREVIEW_COUNT).map((track) => renderTrack(track))}
+              {tracksExpanded && nextTrack && (
+                <Animated.View style={styles.tracksContainer} entering={enterSection} exiting={exitSection}>
+                  {popularTracks.slice(POPULAR_TRACK_PREVIEW_COUNT).map((track) => renderTrack(track))}
+                </Animated.View>
+              )}
+              {nextTrack && (
+                <SectionDisclosure
+                  testID="artist-toggle-tracks"
+                  expanded={tracksExpanded}
+                  label={translate(tracksExpanded ? 'collapsePopularTracks' : 'allPopularTracks')}
+                  onPress={() => setExpandedTracksArtist((current) => current === artistId ? null : artistId)}
+                  preview={tracksExpanded ? null : renderTrack(nextTrack, true)}
+                  reduceMotion={reduceMotion}
+                />
+              )}
             </View>
           ) : (
             <View
@@ -379,71 +573,60 @@ export default function ArtistScreen({
               </Text>
             </View>
           )}
-        </View>
+        </Animated.View>
 
-        {/* ── Albums (open via navigation.navigate('Album', {albumId, albumTitle, coverArt})) ── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{translate('albums')}</Text>
+        <Animated.View style={styles.section} layout={sectionLayout}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>{translate('albums')}</Text>
           {albums.length > 0 ? (
-            <View style={styles.albumsContainer}>
-              {albums.map((album, index) => {
-                const albumId = album.id ?? index;
-                return (
-                  <AlbumPreviewMenu
-                    key={String(albumId)}
-                    album={album}
-                    testID={`album-row-${albumId}`}
-                    style={styles.albumRow}
-                    activeOpacity={0.65}
-                    onPress={() => {
-                      if (navigation?.navigate) {
-                        navigation.navigate('Album', {
-                          albumId: album.id,
-                          albumTitle: album.title,
-                          coverArt: album.coverArt,
-                        });
-                      }
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={translate('namedAlbum', { title: musicLabel(album.title, translate) || '' })}
-                  >
-                    <CoverImage
-                      source={album.coverArt}
-                      style={styles.albumCover}
-                    />
-                    <View style={styles.albumInfo}>
-                      <Text
-                        style={styles.albumTitle}
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                      >
-                        {musicLabel(album.title, translate)}
-                      </Text>
-                      {Boolean(album.year) && (
-                        <Text
-                          style={styles.albumYear}
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                        >
-                          {String(album.year)}
-                        </Text>
-                      )}
+            <>
+              <View style={styles.albumsContainer}>
+                {albums.slice(0, ALBUM_PREVIEW_COUNT).map(renderAlbum)}
+              </View>
+              {albumsExpanded && nextAlbums.length > 0 && (
+                <Animated.View
+                  style={[styles.albumsContainer, styles.continuedAlbums]}
+                  entering={enterSection}
+                  exiting={exitSection}
+                >
+                  {albums.slice(ALBUM_PREVIEW_COUNT)
+                    .map((album, index) => renderAlbum(album, index + ALBUM_PREVIEW_COUNT))}
+                </Animated.View>
+              )}
+              {nextAlbums.length > 0 && (
+                <SectionDisclosure
+                  testID="artist-toggle-albums"
+                  expanded={albumsExpanded}
+                  label={translate(albumsExpanded ? 'collapseArtistAlbums' : 'allArtistAlbums')}
+                  onPress={() => setExpandedAlbumsArtist((current) => current === artistId ? null : artistId)}
+                  reduceMotion={reduceMotion}
+                  previewStyle={styles.albumDisclosure}
+                  preview={albumsExpanded ? null : (
+                    <View style={styles.albumsContainer}>
+                      {nextAlbums.map((album, index) => (
+                        <View key={String(album.id ?? index)} style={styles.albumColumn}>
+                          <CoverImage source={album.coverArt} style={styles.albumCover} />
+                        </View>
+                      ))}
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color="#555" />
-                  </AlbumPreviewMenu>
-                );
-              })}
-            </View>
+                  )}
+                />
+              )}
+            </>
           ) : (
             <View style={styles.emptyContainer} testID="no-albums-state">
               <Text style={styles.emptyText}>{translate('noAlbums')}</Text>
             </View>
           )}
-        </View>
+        </Animated.View>
 
-        <View style={styles.footerSpacer} />
+        {artist?.profile && (
+          <Animated.View style={styles.profileInfo} layout={sectionLayout}>
+            <ArtistProfileInfo key={`${artist.profile.provider}:${artist.profile.provider_id}`} profile={artist.profile} />
+          </Animated.View>
+        )}
+        <Animated.View style={styles.footerSpacer} layout={sectionLayout} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -455,26 +638,26 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#1c1c1e',
+    paddingHorizontal: 8,
+    height: HEADER_HEIGHT,
   },
-  backButton: {
-    marginRight: 12,
+  overlayHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1,
   },
-  headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#fff',
+  headerPlaceholder: {
+    height: HEADER_HEIGHT,
   },
-  editButton: {
-    marginLeft: 12,
+  headerButton: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  headerSpacer: {
-    width: 22,
-  },
+  headerSpacer: { flex: 1 },
   center: {
     flex: 1,
     justifyContent: 'center',
@@ -508,82 +691,94 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: 40,
   },
-  artistHero: {
-    alignItems: 'center',
-    paddingVertical: 28,
-    paddingHorizontal: 20,
+  portraitFrame: {
+    height: 336,
   },
-  avatarImage: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#1c1c1e',
-    marginBottom: 16,
+  portrait: {
+    width: '100%',
+    height: '100%',
   },
-  avatarPlaceholder: {
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#1c1c1e',
-    justifyContent: 'center',
+  heroContent: {
     alignItems: 'center',
-    marginBottom: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 18,
+  },
+  heroContentWithArtwork: {
+    marginTop: -98,
+    paddingTop: 0,
   },
   artistName: {
-    fontSize: 26,
-    fontWeight: 'bold',
-    color: '#fff',
     textAlign: 'center',
+    fontSize: 36,
+    fontWeight: '800',
+    letterSpacing: -1.5,
+    color: '#fff',
   },
   artistStats: {
-    fontSize: 14,
-    color: '#8e8e93',
-    marginTop: 6,
     textAlign: 'center',
+    fontSize: 13,
+    color: '#d1c5c1',
+    marginTop: 4,
+  },
+  heroActions: {
+    alignSelf: 'stretch',
+    marginTop: 12,
   },
   section: {
-    marginTop: 16,
+    marginTop: 14,
     paddingHorizontal: 16,
+    overflow: 'hidden',
   },
   sectionTitle: {
     fontSize: 20,
     fontWeight: '700',
     color: '#fff',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   tracksContainer: {
     gap: 2,
   },
-  albumsContainer: {
-    gap: 8,
-  },
-  albumRow: {
-    flexDirection: 'row',
+  disclosure: {
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    borderRadius: 8,
+    justifyContent: 'center',
+    minHeight: 44,
+  },
+  disclosurePreview: {
+    bottom: 12,
+    overflow: 'hidden',
+  },
+  albumDisclosure: {
+    height: 52,
+    marginTop: 16,
+  },
+  albumsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 16,
+  },
+  continuedAlbums: {
+    marginTop: 16,
+  },
+  albumColumn: {
+    width: '48.5%',
   },
   albumCover: {
-    width: 56,
-    height: 56,
+    width: '100%',
+    aspectRatio: 1,
     borderRadius: 8,
     backgroundColor: '#1c1c1e',
-    marginRight: 12,
-  },
-  albumInfo: {
-    flex: 1,
-    marginRight: 8,
+    marginBottom: 6,
   },
   albumTitle: {
-    fontSize: 16,
-    fontWeight: '500',
+    fontSize: 15,
+    fontWeight: '600',
     color: '#fff',
-    marginBottom: 2,
   },
   albumYear: {
     fontSize: 13,
-    color: '#8e8e93',
+    color: '#a6a6ab',
+    marginTop: 2,
   },
   emptyContainer: {
     paddingVertical: 20,
@@ -594,6 +789,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#8e8e93',
   },
+  profileInfo: { paddingHorizontal: 16 },
   footerSpacer: {
     height: 100,
   },

@@ -5,8 +5,11 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Switch,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -16,8 +19,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   deleteArtistArtwork,
   updateArtistArtwork,
+  importArtistMetadata,
   getArtistArtworkUrl,
 } from '../../shared/api/artists';
+import ArtistProfileInfo from './ArtistProfileInfo';
+import { renameArtist } from '../../shared/api/artistCredits';
+import ArtistPortraitCredit from './ArtistPortraitCredit';
+import TrackEditSearchSheet from '../library/TrackEditSearchSheet';
 import CoverImage from '../../shared/media/CoverImage';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MiB per Contract 4.4
@@ -50,9 +58,15 @@ export default function ArtistArtworkEditScreen({
     artist?.artwork_version || 0,
   );
   const [asset, setAsset] = useState(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [selectedProfile, setSelectedProfile] = useState(null);
+  const [includePortrait, setIncludePortrait] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [statusMessage, setStatusMessage] = useState(null);
+  const [artistName, setArtistName] = useState(() => artist?.name?.trim() || '');
+  const [nameDraft, setNameDraft] = useState(artistName);
+  const [renaming, setRenaming] = useState(false);
 
   // Contract 6.1 / 6.3: UI entry condition for admins. Server authorization is the source of truth.
   const isAdmin = effectiveUser?.role === 'admin';
@@ -72,7 +86,7 @@ export default function ArtistArtworkEditScreen({
             style={styles.headerTitle}
             numberOfLines={1}
             ellipsizeMode="tail"
-          >{translate('artistArtwork')}</Text>
+          >{translate('editArtist')}</Text>
           <View style={styles.iconButton} />
         </View>
         <View
@@ -164,10 +178,10 @@ export default function ArtistArtworkEditScreen({
   };
 
   const save = async () => {
-    if (!asset?.uri || isSaving || isDeleting) return;
+    if ((!asset?.uri && !selectedProfile) || isSaving || isDeleting) return;
     setStatusMessage(null);
 
-    const validationError = validateAsset(asset);
+    const validationError = !selectedProfile && validateAsset(asset);
     if (validationError) {
       setStatusMessage({ type: 'error', text: validationError });
       Alert.alert(translate('validationError'), validationError);
@@ -176,6 +190,18 @@ export default function ArtistArtworkEditScreen({
 
     setIsSaving(true);
     try {
+      if (selectedProfile) {
+        const { provider, provider_id } = selectedProfile;
+        const result = await importArtistMetadata(artistId, provider_id, includePortrait, provider);
+        if (result?.artwork_version != null) {
+          route?.params?.onArtworkUpdated?.({
+            artwork_version: result.artwork_version,
+            artwork_url: getArtistArtworkUrl(artistId, result.artwork_version),
+          });
+        }
+        navigation.goBack();
+        return;
+      }
       // Contract 4.4: multipart upload with field 'file'
       const result = await updateArtistArtwork(artistId, {
         uri: asset.uri,
@@ -204,14 +230,14 @@ export default function ArtistArtworkEditScreen({
 
       navigation.goBack();
     } catch (error) {
-      let msg = localizedErrorMessage(error?.message, translate('saveArtworkFailed'), language);
+      let msg = localizedErrorMessage(error?.message, translate(selectedProfile ? 'artistImportFailed' : 'saveArtworkFailed'), language);
       if (error?.status === 413) {
         msg = translate('imageTooLarge');
       } else if (error?.status === 415) {
         msg = translate('imageFormatUnsupported');
       } else if (error?.status === 403) {
         msg = translate('adminAccessRequired');
-      } else if (error?.status === 404) {
+      } else if (error?.status === 404 && !selectedProfile) {
         msg = translate('artistNotFoundMessage');
       }
       setStatusMessage({ type: 'error', text: msg });
@@ -271,8 +297,38 @@ export default function ArtistArtworkEditScreen({
     );
   };
 
-  const busy = isSaving || isDeleting;
+  const busy = isSaving || isDeleting || renaming;
   const hasArtwork = Boolean(currentArtworkVersion > 0 || currentArtworkUrl);
+  const newName = nameDraft.trim();
+  const canRename = Boolean(newName && newName !== artistName && !busy);
+  const saveName = async () => {
+    if (!canRename) return;
+    setRenaming(true);
+    setStatusMessage(null);
+    try {
+      const updated = await renameArtist(artistId, newName, artistName);
+      setArtistName(updated.name);
+      setNameDraft(updated.name);
+      setStatusMessage({ type: 'success', text: translate('artistRenamed') });
+    } catch (error) {
+      const fallback = translate(
+        error?.code === 'artist_name_taken' ? 'artistNameTaken'
+          : error?.code === 'artist_name_changed' ? 'artistNameChanged' : 'artistRenameFailed',
+      );
+      setStatusMessage({ type: 'error', text: fallback });
+    } finally {
+      setRenaming(false);
+    }
+  };
+
+  const profile = selectedProfile?.portrait_only ? artist?.profile : selectedProfile ?? artist?.profile;
+  const previewUri = selectedProfile
+    ? (includePortrait ? selectedProfile.cover_url : null)
+    : asset?.uri;
+  const photoActionLabel = translate(
+    selectedProfile ? 'cancelImport' : asset ? 'chooseAnotherPhoto' : 'chooseImage',
+  );
+  const canSave = Boolean(asset?.uri || selectedProfile) && !busy;
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -286,28 +342,38 @@ export default function ArtistArtworkEditScreen({
           <Ionicons name="chevron-back" size={26} color="#fff" />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
-          {artist?.name ? translate('artworkFor', { name: artist.name }) : translate('artistArtwork')}
+          {translate('editArtist')}
         </Text>
         <View style={styles.iconButton} />
       </View>
 
-      <View style={styles.content}>
-        {artist?.name ? (
-          <Text
-            style={styles.artistName}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {artist.name}
-          </Text>
-        ) : null}
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.nameEditor}>
+          <Text style={styles.artistName}>{translate('artistName')}</Text>
+          <TextInput
+            value={nameDraft}
+            style={styles.artistNameInput}
+            accessibilityLabel={translate('artistName')}
+            editable={!busy}
+            maxLength={300}
+            autoCorrect={false}
+            onChangeText={setNameDraft}
+          />
+          {newName !== artistName && (
+            <TouchableOpacity style={styles.action} accessibilityRole="button"
+              onPress={saveName} disabled={!canRename}
+              accessibilityState={{ disabled: !canRename, busy: renaming }}>
+              <Text style={styles.actionText}>{translate('renameArtistInTracks')}</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
         <View style={styles.previewFrame}>
-          {asset?.uri ? (
+          {previewUri ? (
             <Image
-              source={{ uri: asset.uri }}
+              source={{ uri: previewUri }}
               style={styles.preview}
-              testID="preview-local-image"
+              testID={selectedProfile ? 'preview-imported-image' : 'preview-local-image'}
               accessibilityLabel={translate('selectedImage')}
             />
           ) : currentArtworkUrl ? (
@@ -324,8 +390,23 @@ export default function ArtistArtworkEditScreen({
           )}
         </View>
 
-        {asset ? (
+        <ArtistPortraitCredit
+          credit={previewUri ? selectedProfile?.portrait_credit : artist?.portrait_credit}
+        />
+        {asset && !selectedProfile ? (
           <Text style={styles.selectedBadge} numberOfLines={1}>{translate('newImageSelected')}</Text>
+        ) : null}
+
+        {selectedProfile?.cover_url && !selectedProfile.portrait_only ? (
+          <View style={styles.portraitChoice}>
+            <Text style={styles.actionText}>{translate('importArtistPortrait')}</Text>
+            <Switch
+              accessibilityLabel={translate('importArtistPortrait')}
+              value={includePortrait}
+              onValueChange={setIncludePortrait}
+              disabled={busy}
+            />
+          </View>
         ) : null}
 
         {statusMessage ? (
@@ -365,21 +446,32 @@ export default function ArtistArtworkEditScreen({
 
         <TouchableOpacity
           style={styles.action}
-          onPress={pickImage}
+          onPress={selectedProfile ? () => setSelectedProfile(null) : pickImage}
           disabled={busy}
           accessibilityRole="button"
-          accessibilityLabel={
-            asset ? translate('chooseAnotherPhoto') : translate('chooseImage')
-          }
+          accessibilityLabel={photoActionLabel}
           testID="pick-image-button"
         >
-          <Ionicons name="image-outline" size={20} color="#fff" />
+          <Ionicons name={selectedProfile ? 'close-outline' : 'image-outline'} size={20} color="#fff" />
           <Text style={styles.actionText}>
-            {asset ? translate('chooseAnotherPhoto') : translate('chooseImage')}
+            {photoActionLabel}
           </Text>
         </TouchableOpacity>
 
-        {hasArtwork ? (
+        {artistName ? (
+          <TouchableOpacity
+            style={styles.searchAction}
+            onPress={() => setSearchOpen(true)}
+            disabled={busy}
+            accessibilityRole="button"
+            testID="artist-web-search"
+          >
+            <Ionicons name="search-outline" size={18} color="#fff" accessible={false} />
+            <Text style={styles.actionText}>{translate('searchArtistPhoto')}</Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {hasArtwork && !selectedProfile ? (
           <TouchableOpacity
             style={styles.removeAction}
             onPress={remove}
@@ -395,26 +487,41 @@ export default function ArtistArtworkEditScreen({
             )}
           </TouchableOpacity>
         ) : null}
+        {profile ? <ArtistProfileInfo key={`${profile.provider}:${profile.provider_id}`} profile={profile} /> : null}
+      </ScrollView>
 
-        <View style={styles.footer}>
-          <TouchableOpacity
-            style={[styles.saveButton, (!asset || busy) && styles.saveDisabled]}
-            onPress={save}
-            disabled={!asset || busy}
-            accessibilityRole="button"
-            accessibilityLabel={translate('save')}
-            testID="save-artwork-button"
-          >
-            {isSaving ? (
-              <View style={styles.savingRow}>
-                <ActivityIndicator color="#111" size="small" />
-                <Text style={styles.saveText}>{translate('savingImage')}</Text>
-              </View>
-            ) : (
-              <Text style={styles.saveText}>{translate('save')}</Text>
-            )}
-          </TouchableOpacity>
-        </View>
+      {searchOpen && (
+        <TrackEditSearchSheet
+          kind="artist"
+          initialQuery={artistName || ''}
+          accentColor="#FFDAB9"
+          onClose={() => setSearchOpen(false)}
+          onSelect={(result) => {
+            setSelectedProfile(result);
+            setIncludePortrait(Boolean(result.cover_url));
+            setStatusMessage(null);
+            setSearchOpen(false);
+          }}
+        />
+      )}
+      <View style={styles.footer}>
+        <TouchableOpacity
+          style={[styles.saveButton, !canSave && styles.saveDisabled]}
+          onPress={save}
+          disabled={!canSave}
+          accessibilityRole="button"
+          accessibilityLabel={translate('save')}
+          testID="save-artwork-button"
+        >
+          {isSaving ? (
+            <View style={styles.savingRow}>
+              <ActivityIndicator color="#111" size="small" />
+              <Text style={styles.saveText}>{translate('savingImage')}</Text>
+            </View>
+          ) : (
+            <Text style={styles.saveText}>{translate('save')}</Text>
+          )}
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -447,18 +554,29 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     paddingHorizontal: 24,
     paddingTop: 24,
+  },
+  nameEditor: {
+    alignSelf: 'stretch',
+    gap: 6,
+    marginBottom: 16,
   },
   artistName: {
     color: '#8e8e93',
     fontSize: 15,
     fontWeight: '500',
-    marginBottom: 16,
-    textAlign: 'center',
-    maxWidth: '90%',
+  },
+  artistNameInput: {
+    color: '#fff',
+    backgroundColor: '#1c1c1e',
+    borderRadius: 10,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 17,
   },
   previewFrame: {
     width: 240,
@@ -520,9 +638,21 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   actionText: {
+    flexShrink: 1,
     color: '#fff',
     fontSize: 15,
     fontWeight: '600',
+  },
+  portraitChoice: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, minHeight: 44,
+  },
+  searchAction: {
+    minHeight: 44,
+    marginTop: 4,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   removeAction: {
     marginTop: 16,
@@ -536,9 +666,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   footer: {
-    flex: 1,
-    width: '100%',
-    justifyContent: 'flex-end',
+    paddingHorizontal: 24,
+    paddingTop: 8,
     paddingBottom: 16,
   },
   saveButton: {
