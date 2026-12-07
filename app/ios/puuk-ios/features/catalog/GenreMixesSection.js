@@ -5,13 +5,11 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   DeviceEventEmitter,
+  useWindowDimensions,
 } from 'react-native';
-// Gesture-aware carousels keep their horizontal swipe instead of handing it
-// to the tab-switch pan in MainTabs.
-import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -31,6 +29,7 @@ import {
 } from '../../shared/api/api';
 import { getCachedCatalog, setCachedCatalog } from '../../shared/api/apiCache';
 import { syncStateManager } from '../../shared/sync/syncState';
+import { HOME_TILE_GAP, homeTileSize } from './homeTileSize';
 
 export { formatMixTitle };
 
@@ -67,23 +66,17 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       color: colors.textSecondary,
       marginTop: 2,
     },
-    scrollList: {
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
       paddingHorizontal: spacing.gutter,
-      gap: spacing.sm,
-      paddingBottom: spacing.xxs,
-    },
-    card: {
-      width: 144,
+      gap: HOME_TILE_GAP,
     },
     coverWrapper: {
-      width: 144,
-      height: 144,
-      borderRadius: radii.artworkLarge,
+      borderRadius: radii.md,
       backgroundColor: colors.surfaceRaised,
       overflow: 'hidden',
       position: 'relative',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.hairline,
     },
     coverImage: {
       width: '100%',
@@ -95,57 +88,42 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       backgroundColor: colors.surface,
       justifyContent: 'center',
       alignItems: 'center',
-      padding: spacing.xs,
     },
-    fallbackGenreText: {
+    // Keeps the label readable on light covers.
+    labelScrim: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: '62%',
+    },
+    tileLabel: {
       ...typography.footnote,
       fontWeight: '600',
-      color: colors.textSecondary,
-      marginTop: spacing.xs,
-      textAlign: 'center',
-    },
-    countBadge: {
-      position: 'absolute',
-      top: spacing.xs,
-      left: spacing.xs,
-      paddingHorizontal: spacing.xs,
-      paddingVertical: 2,
-      borderRadius: radii.xs,
-      backgroundColor: colors.scrim,
-    },
-    countBadgeText: {
-      ...typography.caption,
       color: colors.textPrimary,
+      position: 'absolute',
+      left: spacing.xs + 2,
+      right: spacing.xs,
+      bottom: spacing.xs,
     },
     playButtonTouch: {
       position: 'absolute',
-      bottom: 0,
+      top: 0,
       right: 0,
       width: 44,
       height: 44,
-      padding: spacing.xs,
-      justifyContent: 'flex-end',
+      padding: spacing.xxs + 2,
+      justifyContent: 'flex-start',
       alignItems: 'flex-end',
     },
     playButtonGlass: {
-      width: 34,
-      height: 34,
+      width: 30,
+      height: 30,
       justifyContent: 'center',
       alignItems: 'center',
     },
     playIconOffset: {
       marginLeft: 2,
-    },
-    cardTitle: {
-      ...typography.callout,
-      fontWeight: '600',
-      color: colors.textPrimary,
-      marginTop: spacing.xs,
-    },
-    cardSubtitle: {
-      ...typography.footnote,
-      color: colors.textSecondary,
-      marginTop: 2,
     },
   });
 
@@ -161,11 +139,15 @@ export const GenreMixCard = React.memo(function GenreMixCard({
   hapticsEnabled = true,
   onPress,
   onPlayPress,
+  size = homeTileSize(390),
 }) {
   const translate = useTranslation();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const title = formatMixTitle(section, translate);
+  // The section header already says these are mixes; the tile names the genre.
+  const genre = typeof section.genre === 'string' ? section.genre.trim() : '';
+  const label = genre ? genre.charAt(0).toUpperCase() + genre.slice(1) : title;
   const coverArt = section.tracks?.[0]?.coverArt;
   const trackCount = section.tracks?.length || 0;
   const trackCountLabel = translate('trackCount', { count: trackCount });
@@ -198,7 +180,7 @@ export const GenreMixCard = React.memo(function GenreMixCard({
       entering={withSystemReduceMotion(
         FadeInRight.delay(Math.min(index * 40, 300)).duration(300),
       )}
-      style={styles.card}
+      style={{ width: size }}
       activeOpacity={0.75}
       onPress={handleCardPress}
       preview={{
@@ -211,28 +193,25 @@ export const GenreMixCard = React.memo(function GenreMixCard({
       accessibilityLabel={`${title}, ${translate('madeForYou')}, ${trackCountLabel}`}
       testID={`genre-mix-card-${section.id || index}`}
     >
-      <View style={styles.coverWrapper}>
+      <View style={[styles.coverWrapper, { width: size, height: size }]}>
         {coverArt ? (
           <CoverImage source={coverArt} style={styles.coverImage} />
         ) : (
           <View style={styles.fallbackCover}>
-            <Ionicons name="disc-outline" size={42} color={colors.accent} />
-            {Boolean(section.genre) && (
-              <Text style={styles.fallbackGenreText} numberOfLines={1}>
-                {section.genre}
-              </Text>
-            )}
+            <Ionicons name="disc-outline" size={36} color={colors.accent} />
           </View>
         )}
 
-        {/* Track count badge */}
-        {trackCount > 0 && (
-          <View style={styles.countBadge}>
-            <Text style={styles.countBadgeText}>{trackCount}</Text>
-          </View>
-        )}
+        <LinearGradient
+          colors={['transparent', colors.scrim, colors.scrim]}
+          locations={[0, 0.6, 1]}
+          style={styles.labelScrim}
+          pointerEvents="none"
+        />
+        <Text style={styles.tileLabel} numberOfLines={2}>
+          {label}
+        </Text>
 
-        {/* Play button overlay */}
         <TouchableOpacity
           style={styles.playButtonTouch}
           activeOpacity={0.8}
@@ -241,26 +220,16 @@ export const GenreMixCard = React.memo(function GenreMixCard({
           accessibilityLabel={translate('playNamed', { title })}
           testID={`genre-mix-play-${section.id || index}`}
         >
-          <GlassSurface
-            variant="control"
-            style={styles.playButtonGlass}
-          >
+          <GlassSurface variant="control" style={styles.playButtonGlass}>
             <Ionicons
               name="play"
-              size={15}
+              size={14}
               color={colors.textPrimary}
               style={styles.playIconOffset}
             />
           </GlassSurface>
         </TouchableOpacity>
       </View>
-
-      <Text style={styles.cardTitle} numberOfLines={1}>
-        {title}
-      </Text>
-      <Text style={styles.cardSubtitle} numberOfLines={1}>
-        {translate('madeForYou')}
-      </Text>
     </EntityPreviewMenu>
   );
 });
@@ -272,6 +241,8 @@ export default function GenreMixesSection({
   sections: propSections,
 }) {
   const styles = useThemedStyles(createStyles);
+  const { width: screenWidth } = useWindowDimensions();
+  const tileSize = homeTileSize(screenWidth);
   const [sections, setSections] = useState(() => {
     if (Array.isArray(propSections)) return propSections;
     if (Array.isArray(memoryCachedSections)) return memoryCachedSections;
@@ -441,11 +412,7 @@ export default function GenreMixesSection({
         </View>
       </View>
 
-      <GestureScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollList}
-      >
+      <View style={styles.grid}>
         {sections.map((section, index) => (
           <GenreMixCard
             key={section.id || `section-${index}`}
@@ -454,9 +421,10 @@ export default function GenreMixesSection({
             hapticsEnabled={hapticsEnabled}
             onPress={handleOpenMix}
             onPlayPress={handlePlayMix}
+            size={tileSize}
           />
         ))}
-      </GestureScrollView>
+      </View>
     </View>
   );
 }

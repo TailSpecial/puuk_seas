@@ -146,7 +146,7 @@ describe('YourMixCard', () => {
     act(() => renderer.unmount());
   });
 
-  test('takes most of the first screen (~58% height)', () => {
+  test('takes the top third of the first screen (~36% height)', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(<YourMixCard isVisible />);
@@ -155,7 +155,8 @@ describe('YourMixCard', () => {
       renderer.root.findByProps({ testID: 'your-mix-backdrop' }).props.style,
     );
     // jest window is 750 x 1334
-    expect(style.height).toBeGreaterThanOrEqual(1334 * 0.58 - 1);
+    expect(style.height).toBeGreaterThanOrEqual(1334 * 0.36 - 1);
+    expect(style.height).toBeLessThan(1334 * 0.5);
     act(() => renderer.unmount());
   });
 

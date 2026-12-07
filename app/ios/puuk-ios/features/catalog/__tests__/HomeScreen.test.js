@@ -328,8 +328,8 @@ describe('HomeScreen', () => {
 
     expect(texts).toContain('Genre Mixes');
     expect(texts).toContain('made for you');
-    expect(texts).toContain('Rock Mix');
-    expect(texts).toContain('Ambient Mix');
+    expect(texts).toContain('Rock');
+    expect(texts).toContain('Ambient');
   });
 
   test('renders header dimming scrim with pointerEvents="none"', () => {

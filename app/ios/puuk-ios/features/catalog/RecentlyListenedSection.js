@@ -1,13 +1,11 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  FlatList,
   TouchableOpacity,
-  ScrollView,
   useWindowDimensions,
 } from 'react-native';
 // Gesture-aware carousels keep their horizontal swipe instead of handing it
@@ -17,9 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
 import CoverImage from '../../shared/media/CoverImage';
 import { areTrackIdsEqual, getTrackId } from '../../shared/domain/trackAdapter';
-import { spacing as themeSpacing, useTheme, useThemedStyles } from '../../shared/theme';
-
-const COLUMN_GAP = themeSpacing.sm;
+import { useTheme, useThemedStyles } from '../../shared/theme';
+import { HOME_TILE_GAP, homeTileSize } from './homeTileSize';
 
 const createStyles = ({ colors, radii, spacing, typography }) =>
   StyleSheet.create({
@@ -45,32 +42,10 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       paddingBottom: spacing.xxs,
     },
     separator: {
-      width: COLUMN_GAP,
-    },
-    column: {
-      flexDirection: 'column',
-      gap: spacing.xs,
-    },
-    trackRow: {
-      minHeight: 64,
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.surface,
-      borderRadius: radii.md,
-      paddingLeft: spacing.xs,
-      paddingRight: spacing.xxs,
-      paddingVertical: spacing.xs,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.hairline,
-    },
-    trackRowCurrent: {
-      backgroundColor: colors.accentSoft,
-      borderColor: colors.accentGlow,
+      width: HOME_TILE_GAP,
     },
     coverWrapper: {
-      width: 48,
-      height: 48,
-      borderRadius: radii.artwork,
+      borderRadius: radii.md,
       backgroundColor: colors.surfaceRaised,
       overflow: 'hidden',
       position: 'relative',
@@ -82,38 +57,43 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       height: '100%',
     },
     playbackBadge: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
+      ...StyleSheet.absoluteFill,
       backgroundColor: colors.scrim,
       justifyContent: 'center',
       alignItems: 'center',
     },
+    tileFooter: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      marginTop: spacing.xs,
+    },
     trackInfo: {
       flex: 1,
-      marginLeft: spacing.sm,
-      marginRight: spacing.xxs,
-      justifyContent: 'center',
+      minWidth: 0,
     },
     trackTitle: {
-      ...typography.headline,
+      ...typography.subhead,
+      fontWeight: '600',
       color: colors.textPrimary,
     },
     trackTitleCurrent: {
       color: colors.accent,
     },
     trackArtist: {
-      ...typography.subhead,
+      ...typography.footnote,
       color: colors.textSecondary,
-      marginTop: 2,
+      marginTop: 1,
     },
+    // Narrow glyph column; hitSlop keeps the touch target at 44 pt.
     ellipsisButton: {
-      width: 44,
-      height: 44,
-      justifyContent: 'center',
-      alignItems: 'center',
+      width: 24,
+      height: 36,
+      marginRight: -spacing.xxs,
+      justifyContent: 'flex-start',
+      alignItems: 'flex-end',
+    },
+    skeletonTile: {
+      marginRight: HOME_TILE_GAP,
     },
     skeletonBox: {
       backgroundColor: colors.surfaceRaised,
@@ -124,15 +104,13 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     },
     skeletonTitle: {
       width: '70%',
-      height: 15,
+      height: 13,
+      marginTop: spacing.xs,
     },
     skeletonSubtitle: {
       width: '45%',
-      height: 12,
-      marginTop: spacing.xs,
-    },
-    skeletonPeek: {
-      width: 50,
+      height: 11,
+      marginTop: spacing.xxs + 2,
     },
   });
 
@@ -156,7 +134,7 @@ export function chunkTracksIntoColumns(tracks, rowsCount = 2) {
 export const chunkTracksIntoPages = chunkTracksIntoColumns;
 
 /**
- * Single track row inside a column (width ~85% of screen).
+ * Square tile for one recently listened track: cover, then title and artist.
  */
 export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrackRow({
   track,
@@ -164,6 +142,7 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
   isPlaying,
   onPlayTrack,
   onPressEllipsis,
+  size = homeTileSize(390),
 }) {
   const translate = useTranslation();
   const { colors } = useTheme();
@@ -193,14 +172,14 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
   return (
     <TrackRowMenu
       track={track}
-      style={[styles.trackRow, isCurrent && styles.trackRowCurrent]}
+      style={{ width: size }}
       activeOpacity={0.75}
       onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={translate('playItemBy', { title: title, artist: artist })}
       testID={`recently-listened-card-${trackId}`}
     >
-      <View style={styles.coverWrapper}>
+      <View style={[styles.coverWrapper, { width: size, height: size }]}>
         <CoverImage source={track.coverArt} style={styles.coverImage} />
 
         {isCurrent && (
@@ -211,40 +190,42 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
           >
             <Ionicons
               name={isPlaying ? 'play' : 'pause'}
-              size={18}
+              size={22}
               color={colors.accent}
             />
           </View>
         )}
       </View>
 
-      <View style={styles.trackInfo}>
-        <Text
-          style={[styles.trackTitle, isCurrent && styles.trackTitleCurrent]}
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
-        <Text style={styles.trackArtist} numberOfLines={1}>
-          {artist}
-        </Text>
-      </View>
+      <View style={styles.tileFooter}>
+        <View style={styles.trackInfo}>
+          <Text
+            style={[styles.trackTitle, isCurrent && styles.trackTitleCurrent]}
+            numberOfLines={1}
+          >
+            {title}
+          </Text>
+          <Text style={styles.trackArtist} numberOfLines={1}>
+            {artist}
+          </Text>
+        </View>
 
-      <TouchableOpacity
-        style={styles.ellipsisButton}
-        activeOpacity={0.7}
-        onPress={handleEllipsis}
-        accessibilityRole="button"
-        accessibilityLabel={translate('actionsForTrack', { title: title })}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        testID={`recently-listened-ellipsis-${trackId}`}
-      >
-        <Ionicons
-          name="ellipsis-horizontal"
-          size={20}
-          color={colors.textSecondary}
-        />
-      </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.ellipsisButton}
+          activeOpacity={0.7}
+          onPress={handleEllipsis}
+          accessibilityRole="button"
+          accessibilityLabel={translate('actionsForTrack', { title: title })}
+          hitSlop={{ top: 4, bottom: 4, left: 10, right: 10 }}
+          testID={`recently-listened-ellipsis-${trackId}`}
+        >
+          <Ionicons
+            name="ellipsis-horizontal"
+            size={18}
+            color={colors.textSecondary}
+          />
+        </TouchableOpacity>
+      </View>
     </TrackRowMenu>
   );
 });
@@ -262,47 +243,41 @@ export default function RecentlyListenedSection({
 }) {
   const translate = useTranslation();
   const styles = useThemedStyles(createStyles);
-  const windowDims = useWindowDimensions();
-  const screenWidth = windowDims?.width || 390;
-
-  // Each column is ~85% of screen width, leaving ~12-15% peek of next column
-  const columnWidth = useMemo(() => {
-    return Math.round(screenWidth * 0.85);
-  }, [screenWidth]);
-
-  const columns = useMemo(() => {
-    return chunkTracksIntoColumns(tracks, 2);
-  }, [tracks]);
+  const { width: screenWidth } = useWindowDimensions();
+  const tileSize = homeTileSize(screenWidth);
 
   const hasTracks = Array.isArray(tracks) && tracks.length > 0;
 
-  const renderColumn = useCallback(
-    ({ item: columnTracks, index: colIndex }) => (
-      <View
-        style={[styles.column, { width: columnWidth }]}
-        testID={`recently-listened-column-${colIndex}`}
-      >
-        {columnTracks.map((track) => (
-          <RecentlyListenedTrackRow
-            key={String(getTrackId(track))}
-            track={track}
-            currentTrack={currentTrack}
-            isPlaying={isPlaying}
-            onPlayTrack={onPlayTrack}
-            onPressEllipsis={onPressEllipsis}
-          />
-        ))}
-      </View>
-    ),
-    [columnWidth, currentTrack, isPlaying, onPlayTrack, onPressEllipsis, styles],
+  const renderTile = useCallback(
+    ({ item: track }) => {
+      const isCurrent = areTrackIdsEqual(track, currentTrack);
+      return (
+        <RecentlyListenedTrackRow
+          track={track}
+          currentTrack={currentTrack}
+          isCurrent={isCurrent}
+          isPlaying={isCurrent && Boolean(isPlaying)}
+          onPlayTrack={onPlayTrack}
+          onPressEllipsis={onPressEllipsis}
+          size={tileSize}
+        />
+      );
+    },
+    [currentTrack, isPlaying, onPlayTrack, onPressEllipsis, tileSize],
   );
 
   const keyExtractor = useCallback(
-    (column, colIdx) => {
-      const ids = column.map((t) => getTrackId(t)).join('_');
-      return ids || String(colIdx);
-    },
+    (track, index) => String(getTrackId(track) ?? index),
     [],
+  );
+
+  const getItemLayout = useCallback(
+    (_data, index) => ({
+      length: tileSize,
+      offset: (tileSize + HOME_TILE_GAP) * index,
+      index,
+    }),
+    [tileSize],
   );
 
   const ItemSeparator = useCallback(
@@ -326,45 +301,41 @@ export default function RecentlyListenedSection({
       {isLoading && !hasTracks ? (
         <GestureScrollView
           horizontal
+          scrollEnabled={false}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.scrollList}
+          testID="recently-listened-skeleton"
         >
-          <View
-            style={[styles.column, { width: columnWidth }]}
-            testID="recently-listened-skeleton"
-          >
-            {[1, 2].map((key) => (
-              <View key={key} style={styles.trackRow}>
-                <View style={[styles.coverWrapper, styles.skeletonBox]} />
-                <View style={styles.trackInfo}>
-                  <View style={[styles.skeletonText, styles.skeletonTitle]} />
-                  <View style={[styles.skeletonText, styles.skeletonSubtitle]} />
-                </View>
-              </View>
-            ))}
-          </View>
-          <View style={styles.separator} />
-          {/* Peek of next column */}
-          <View style={[styles.column, styles.skeletonPeek]}>
-            {[1, 2].map((key) => (
-              <View key={key} style={styles.trackRow}>
-                <View style={[styles.coverWrapper, styles.skeletonBox]} />
-              </View>
-            ))}
-          </View>
+          {[0, 1, 2].map((key) => (
+            <View key={key} style={[styles.skeletonTile, { width: tileSize }]}>
+              <View
+                style={[
+                  styles.coverWrapper,
+                  styles.skeletonBox,
+                  { width: tileSize, height: tileSize },
+                ]}
+              />
+              <View style={[styles.skeletonText, styles.skeletonTitle]} />
+              <View style={[styles.skeletonText, styles.skeletonSubtitle]} />
+            </View>
+          ))}
         </GestureScrollView>
       ) : (
         <GestureFlatList
           horizontal
           showsHorizontalScrollIndicator={false}
-          data={columns}
+          data={tracks}
           keyExtractor={keyExtractor}
-          renderItem={renderColumn}
+          renderItem={renderTile}
+          getItemLayout={getItemLayout}
           ItemSeparatorComponent={ItemSeparator}
           contentContainerStyle={styles.scrollList}
-          snapToInterval={columnWidth + COLUMN_GAP}
+          snapToInterval={tileSize + HOME_TILE_GAP}
           decelerationRate="fast"
           snapToAlignment="start"
+          initialNumToRender={4}
+          maxToRenderPerBatch={4}
+          windowSize={3}
         />
       )}
     </View>

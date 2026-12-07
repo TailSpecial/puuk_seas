@@ -213,10 +213,11 @@ export default function YourMixCard({
   );
 
   const topHeaderOffset = (insets?.top || 44) + 64;
-  // The hero takes most of the first screen: ~58% of the height.
-  const cardHeight = Math.max(topHeaderOffset + 300, Math.round(H * 0.58));
-  const contentTop = topHeaderOffset + 30;
-  const contentBottom = 24;
+  // The hero takes the top ~36% of the screen so the genre mix and recently
+  // listened tiles stay in the first viewport; the title sits centred in it.
+  const cardHeight = Math.max(topHeaderOffset + 170, Math.round(H * 0.36));
+  const contentTop = topHeaderOffset;
+  const contentBottom = 8;
 
   // Call useAnimatedReaction by name so the Reanimated Babel plugin transforms
   // its callbacks into worklets.

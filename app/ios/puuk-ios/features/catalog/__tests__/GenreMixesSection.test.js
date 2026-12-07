@@ -127,7 +127,7 @@ describe('GenreMixesSection', () => {
     expect(texts).toContain('made for you');
   });
 
-  test('renders cards for each genre mix with "made for you" subtitle', () => {
+  test('renders a tile per genre mix labelled with the genre', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(
@@ -143,12 +143,10 @@ describe('GenreMixesSection', () => {
     expect(cards).toHaveLength(2);
 
     const texts = root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain('Rock Mix');
-    expect(texts).toContain('Electronic Mix');
-
-    // Both cards and section header have "made for you"
-    const madeForYouMatches = texts.filter((t) => t === 'made for you');
-    expect(madeForYouMatches.length).toBeGreaterThanOrEqual(3);
+    expect(texts).toContain('Rock');
+    expect(texts).toContain('Electronic');
+    // The full mix title stays in the accessibility label.
+    expect(cards[0].props.accessibilityLabel).toContain('Rock Mix, made for you');
   });
 
   test('tapping card navigates to Playlist screen with preloaded tracks and genre metadata', () => {
@@ -247,7 +245,7 @@ describe('GenreMixesSection', () => {
 
     const root = renderer.root;
     const texts = root.findAllByType(Text).map((t) => t.props.children);
-    expect(texts).toContain('Jazz Mix');
     expect(texts).toContain('Jazz');
+    expect(texts).not.toContain('Jazz Mix');
   });
 });

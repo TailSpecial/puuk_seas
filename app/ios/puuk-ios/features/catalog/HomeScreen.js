@@ -29,8 +29,8 @@ import GenreMixesSection from './GenreMixesSection';
 import RecentlyListenedSection from './RecentlyListenedSection';
 import { useRecentlyListened } from './useRecentlyListened';
 
-const HEADER_SCRIM_FADE_START = 260;
-const HEADER_SCRIM_FADE_END = 420;
+const HEADER_SCRIM_FADE_START = 120;
+const HEADER_SCRIM_FADE_END = 240;
 
 const createStyles = ({ colors, spacing, typography }) =>
   StyleSheet.create({
