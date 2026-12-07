@@ -110,8 +110,8 @@ describe('YourMixCard', () => {
     expect(root.findAllByType(FeGaussianBlur)).toHaveLength(0);
     expect(requestAudioReactivity).not.toHaveBeenCalled();
 
-    // Static play control remains present.
-    expect(root.findByProps({ testID: 'your-mix-play-button' })).toBeTruthy();
+    // Only the title remains: no separate play button.
+    expect(root.findAllByProps({ testID: 'your-mix-play-button' })).toHaveLength(0);
 
     act(() => renderer.unmount());
   });
@@ -279,12 +279,14 @@ describe('YourMixCard', () => {
     expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
     expect(button.props.accessibilityState.busy).toBe(true);
     expect(button.props.disabled).toBe(true);
-    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(1);
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    const titleStyle = () => StyleSheet.flatten(renderer.root.findByType(Text).props.style);
+    expect(titleStyle().opacity).toBe(0.55);
 
     await act(async () => finish());
     expect(button.props.disabled).toBe(false);
     expect(button.props.accessibilityState.busy).toBe(false);
-    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(titleStyle().opacity).toBeUndefined();
     act(() => renderer.unmount());
   });
 });

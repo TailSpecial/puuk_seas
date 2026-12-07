@@ -6,7 +6,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   useWindowDimensions,
-  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, {
@@ -33,7 +32,6 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Ionicons } from '@expo/vector-icons';
 import { deriveCoverPalette, hexToRgba } from '../../shared/color/coverPalette';
 
 const AnimatedView = Animated.createAnimatedComponent(View);
@@ -311,7 +309,7 @@ export default function YourMixCard({
             <HeroLightRays width={W} height={cardHeight} palette={palette} />
           </AnimatedView>
 
-          {/* Centered Title Typography & Static Play Control */}
+          {/* Centered title; the whole hero is the tap target */}
           <View
             style={[
               styles.contentContainer,
@@ -319,23 +317,15 @@ export default function YourMixCard({
             ]}
           >
             <Text
-              style={[styles.titleText, { textShadowColor: titleShadowColor }]}
+              style={[
+                styles.titleText,
+                { textShadowColor: titleShadowColor },
+                isStarting && styles.titleStarting,
+              ]}
               maxFontSizeMultiplier={1.2}
             >
               {translate('yourMix')}
             </Text>
-            <View style={styles.playButton} testID="your-mix-play-button">
-              {isStarting ? (
-                <ActivityIndicator color={palette.deep} />
-              ) : (
-                <Ionicons
-                  name="play"
-                  size={30}
-                  color={palette.deep}
-                  style={styles.playGlyph}
-                />
-              )}
-            </View>
           </View>
         </AnimatedView>
       </TouchableOpacity>
@@ -362,17 +352,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 2,
   },
-  playButton: {
-    marginTop: 22,
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playGlyph: {
-    marginLeft: 4,
+  // While the mix is starting the title dims instead of showing a spinner.
+  titleStarting: {
+    opacity: 0.55,
   },
   titleText: {
     fontSize: 50,
