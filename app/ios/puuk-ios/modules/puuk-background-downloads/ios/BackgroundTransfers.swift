@@ -60,6 +60,8 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate {
   private let files = FileManager.default
   private var sessions: [String: URLSession] = [:]
   private var handlers: [String: [() -> Void]] = [:]
+  // Accessed on the transfer queue, including URLSession delegate callbacks.
+  private var activeTransfers: [String: Transfer] = [:]
   private var staged: [String: Receipt] = [:]
   private var missingSince: [String: DispatchTime] = [:]
   private var observer: (() -> Void)?
@@ -169,10 +171,12 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate {
   }
 
   private func save(_ transfer: Transfer) throws {
+    activeTransfers.removeValue(forKey: transfer.operationId)
     try prepareDirectory(journal)
     try JSONEncoder().encode(transfer).write(to: recordUrl(transfer.operationId), options: [
       .atomic, .completeFileProtectionUntilFirstUserAuthentication,
     ])
+    if transfer.receipt == nil { activeTransfers[transfer.operationId] = transfer }
   }
 
   private func read(_ id: String) throws -> Transfer {
@@ -180,9 +184,14 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate {
   }
 
   private func transfer(for task: URLSessionTask, in session: URLSession) -> Transfer? {
-    guard let operationId = task.taskDescription, let transfer = try? read(operationId),
+    guard let operationId = task.taskDescription else { return nil }
+    let cached = activeTransfers[operationId]
+    guard let transfer = cached ?? (try? read(operationId)),
+          transfer.operationId == operationId,
           transfer.nativeTaskId == task.taskIdentifier,
-          transfer.nativeSessionId == session.configuration.identifier else { return nil }
+          transfer.nativeSessionId == session.configuration.identifier,
+          transfer.receipt == nil else { return nil }
+    if cached == nil { activeTransfers[operationId] = transfer }
     return transfer
   }
 
@@ -293,6 +302,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate {
       self.allTasks { tasks in
         do {
           let record = try self.recordUrl(operationId)
+          self.activeTransfers.removeValue(forKey: operationId)
           if self.files.fileExists(atPath: record.path) {
             let transfer = try self.read(operationId)
             for (identifier, task) in tasks where identifier == transfer.nativeSessionId &&
@@ -373,7 +383,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate {
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    guard var transfer = transfer(for: task, in: session), transfer.receipt == nil else { return }
+    guard var transfer = transfer(for: task, in: session) else { return }
     var receipt = staged.removeValue(forKey: transfer.operationId) ?? Receipt(
       stagingPath: transfer.stagingPath, status: (task.response as? HTTPURLResponse)?.statusCode ?? 0)
     if receipt.failure == nil {

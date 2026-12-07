@@ -12,6 +12,7 @@ int main(void) {
     int gains[PU_EQ_BANDS] = {0};
     gains[band] = -6;
     PUEQCurve cut = PUEQMakeCurve(gains, rate);
+    assert(cut.activeCount == 1);
     PUEQDelay memory[PU_EQ_BANDS] = {0}, previous[PU_EQ_BANDS] = {0};
     double inputPower = 0, outputPower = 0;
     for (int offset = 0; offset < rate; offset += 128) {
@@ -31,9 +32,16 @@ int main(void) {
 
   int gains[PU_EQ_BANDS] = {0};
   PUEQCurve flat = PUEQMakeCurve(gains, rate);
+  assert(flat.activeCount == 0);
   float original[256];
   memcpy(original, stereo, sizeof(original));
   PUEQProcess(stereo, 256, 1, &flat, NULL, &flat, NULL, 0);
   assert(memcmp(original, stereo, sizeof(original)) == 0);
+
+  // At 16 kHz, the 14 kHz band is outside the supported range.
+  const int sparseGains[PU_EQ_BANDS] = {0, -6, 0, 0, 3, 0, 12};
+  PUEQCurve sparse = PUEQMakeCurve(sparseGains, 16000);
+  assert(sparse.activeCount == 2);
+  assert(fabs(sparse.preamp - pow(10, -3.0 / 20)) < 1e-12);
   return 0;
 }

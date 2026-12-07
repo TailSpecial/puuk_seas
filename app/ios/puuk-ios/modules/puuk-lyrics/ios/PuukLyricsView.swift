@@ -58,6 +58,7 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   private let message = UILabel()
   private var document = LyricsDocument.empty
   private var timeline = LyricsTimeline(rows: [])
+  private var wordTimeline = LyricWordTimeline(rows: [])
   private var settledLinerStop: Int?
   private var hasWords = false
   private var layouts: [LyricLayout] = []
@@ -115,6 +116,7 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   func load(_ json: String) {
     document = (try? JSONDecoder().decode(LyricsDocument.self, from: Data(json.utf8))) ?? .empty
     timeline = LyricsTimeline(rows: document.rows)
+    wordTimeline = LyricWordTimeline(rows: document.rows)
     hasWords = document.rows.contains(where: { $0.hasWords })
     newDocument = true
   }
@@ -229,6 +231,7 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
       }
       return
     }
+    let previousTime = seconds
     seconds = time
     let next = timeline.active(at: seconds)
     let atRest = stopIndex < 0 || time >= (document.stops?[stopIndex].end ?? time)
@@ -243,10 +246,16 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     if followsLiner && (linerChanged || settledLinerStop == nil) {
       updateLinerMotion(stopIndex, rate: rate)
     }
-    if hasWords {
-      for row in rows.values { row.updateWords(at: seconds * 1000) }
-    }
+    updateChangedWords(from: previousTime)
     CATransaction.commit()
+  }
+
+  private func updateChangedWords(from previousTime: Double) {
+    guard hasWords else { return }
+    let ms = seconds * 1000
+    wordTimeline.forEachChanged(from: previousTime * 1000, to: ms) { row, word in
+      rows[row]?.updateWord(word, at: ms)
+    }
   }
 
   override func layoutSubviews() {
@@ -291,8 +300,17 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     if document.mode == .loading && visible { spinner.startAnimating() } else { spinner.stopAnimating() }
 
     if synced {
+      let previousTime = seconds
       seconds = readTime()
       active = timeline.active(at: seconds)
+      // New rows initialize all their words in reconcileRows. Existing rows
+      // must follow a time change observed by layout between display ticks.
+      if !rebuild && hasWords && previousTime != seconds {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        updateChangedWords(from: previousTime)
+        CATransaction.commit()
+      }
     } else if wasNew {
       scroll.contentOffset = .zero
     }

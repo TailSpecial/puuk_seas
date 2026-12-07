@@ -299,6 +299,38 @@ describe('bound transfer admission and crash recovery', () => {
     cache.maxSizeBytes=5000; await cache.getOrFetch(ID,descriptor()); session={...session,userId:'99',generation:2};
     await cache.getOrFetch(ID2,descriptor(ID2)); expect(await cache.getSize()).toBe(5000); expect(Object.values(cache.manifest)[0].userId).toBe('99');
   });
+  test('publication evicts the least recently used file if the limit drops during download', async () => {
+    const first = await cache.getOrFetch(ID, descriptor());
+    const second = await cache.getOrFetch(ID2, descriptor(ID2));
+    for (const entry of Object.values(cache.manifest)) {
+      entry.lastAccessed = entry.trackId === ID ? 20 : 10;
+    }
+    const download = MockDownloadTask.prototype.downloadAsync;
+    jest.spyOn(MockDownloadTask.prototype, 'downloadAsync').mockImplementationOnce(async function () {
+      await cache.setMaxSize(10000);
+      return download.call(this);
+    });
+    const thirdId = '33333333-3333-4333-8333-333333333333';
+    const third = await cache.getOrFetch(thirdId, descriptor(thirdId));
+    expect(new MockFile(second).exists).toBe(false);
+    expect(cache.getCachedUri(ID)).toBe(first);
+    expect(cache.getCachedUri(thirdId)).toBe(third);
+    expect(await cache.getSize()).toBe(10000);
+  });
+
+  test.each(['data', 'checksum'])('rejects changed %s on manifest readback before committing', async field => {
+    const first = await cache.getOrFetch(ID, descriptor());
+    const read = MockFile.prototype.text;
+    jest.spyOn(MockFile.prototype, 'text').mockImplementationOnce(async function () {
+      const envelope = JSON.parse(await read.call(this));
+      envelope[field] += '0';
+      return JSON.stringify(envelope);
+    });
+    await expect(cache.getOrFetch(ID2, descriptor(ID2))).rejects.toThrow();
+    expect(cache.getCachedUri(ID)).toBe(first);
+    expect(cache.getCachedUri(ID2)).toBeNull();
+  });
+
   test('protected cache prevents over-budget admission', async () => {
     cache.maxSizeBytes=5000; cache.setProtectedTrackIds([ID]); await cache.getOrFetch(ID,descriptor());
     await expect(cache.getOrFetch(ID2,descriptor(ID2))).rejects.toThrow(); expect(await cache.getSize()).toBe(5000);

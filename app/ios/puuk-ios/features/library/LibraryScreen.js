@@ -70,6 +70,8 @@ const libraryFilters = [
   { value: 'playlist', label: 'playlists', emptyLabel: 'libraryNoPlaylists' },
   { value: 'artist', label: 'artists', emptyLabel: 'libraryNoArtists' },
 ];
+const gridInset = 20;
+const gridGap = 12;
 const librarySortLabels = ['librarySortByDate', 'librarySortByName'];
 const controlLabel = Platform.OS === 'ios' ? PlatformColor('label') : libraryColors.text;
 const secondaryControlLabel = Platform.OS === 'ios' ? PlatformColor('secondaryLabel') : libraryColors.secondaryText;
@@ -106,7 +108,7 @@ function LibrarySymbol({ name, fallback, size, color = libraryColors.secondaryTe
   );
 }
 
-function LibraryCollectionCard({ title, detail, cover, symbol, fallback, accentColor, onPress }) {
+function LibraryCollectionCard({ title, detail, cover, coverWidth, symbol, fallback, accentColor, onPress }) {
   return (
     <EntityPreviewMenu
       preview={{ title, subtitle: detail, symbol }}
@@ -117,7 +119,7 @@ function LibraryCollectionCard({ title, detail, cover, symbol, fallback, accentC
     >
       <View style={styles.playlistCardCover}>
         {cover ? (
-          <CoverImage source={cover} style={styles.playlistCardImage} />
+          <CoverImage source={cover} style={styles.playlistCardImage} previewWidth={coverWidth} />
         ) : (
           <LibrarySymbol name={symbol} fallback={fallback} size={32} color={accentColor} />
         )}
@@ -158,6 +160,11 @@ export default function LibraryScreen({
   const actionColor = useLibraryAccent();
   const { favorites, setFavorites, history, setHistory } = useLibraryListening();
   const { width, fontScale } = useWindowDimensions();
+  const [layoutWidth, setLayoutWidth] = useState(width);
+  const onLibraryLayout = useCallback(({ nativeEvent: { layout } }) => {
+    if (layout.width > 0) setLayoutWidth(layout.width);
+  }, []);
+  const coverWidth = (layoutWidth - 2 * gridInset - gridGap) / 2;
   const recentColumns = useMemo(() => chunkTracksIntoColumns(history.slice(0, 8)), [history]);
   const columnWidth = recentColumns.length > 1 ? Math.round((width - 40) * 0.90) : width - 40;
   const [playlists, setPlaylists] = useState([]);
@@ -562,7 +569,7 @@ export default function LibraryScreen({
       onPress={() => navigation.navigate('Album', { albumId: album.id })}
     >
       <View style={styles.playlistCardCover}>
-        <CoverImage source={album.coverArt} style={styles.playlistCardImage} />
+        <CoverImage source={album.coverArt} style={styles.playlistCardImage} previewWidth={coverWidth} />
       </View>
       <Text style={styles.playlistCardTitle} numberOfLines={2}>{musicLabel(album.title, translate)}</Text>
       <Text style={styles.playlistCardSubtitle} numberOfLines={1}>{musicLabel(album.album_artist || album.artist, translate)}</Text>
@@ -591,7 +598,7 @@ export default function LibraryScreen({
     >
       <View style={styles.playlistCardCover}>
         {playlist.coverArt ? (
-          <CoverImage source={playlist.coverArt} style={styles.playlistCardImage} />
+          <CoverImage source={playlist.coverArt} style={styles.playlistCardImage} previewWidth={coverWidth} />
         ) : (
           <LibrarySymbol name="music.note.list" fallback="musical-notes-outline" size={32} />
         )}
@@ -657,6 +664,7 @@ export default function LibraryScreen({
     if (item.type === 'artist') {
       return (
         <LibraryCollectionCard
+          coverWidth={coverWidth}
           title={item.title}
           detail={translate('artist')}
           cover={item.entity.artwork_url}
@@ -670,7 +678,7 @@ export default function LibraryScreen({
     if (item.type === 'album') return renderAlbumCard(item.entity);
     if (item.type === 'playlist') return renderPlaylistCard(item.entity);
     const { key, ...card } = item;
-    return <LibraryCollectionCard {...card} accentColor={actionColor} />;
+    return <LibraryCollectionCard {...card} coverWidth={coverWidth} accentColor={actionColor} />;
   };
   const renderCollectionPair = (pair) => (
     <View style={[styles.gridRow, styles.featuredRow]}>
@@ -744,7 +752,7 @@ export default function LibraryScreen({
   );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onLibraryLayout}>
       {!!currentUser && (
         <View style={[styles.groupedSurface, styles.searchField]}>
           <LibrarySymbol name="magnifyingglass" fallback="search" size={18} />
@@ -896,7 +904,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
   },
   scrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: gridInset,
     paddingTop: 8,
   },
   sectionHeader: {
@@ -1006,7 +1014,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   gridRow: {
-    marginHorizontal: -6,
+    marginHorizontal: -gridGap / 2,
     justifyContent: 'center',
   },
   featuredRow: {
@@ -1014,7 +1022,7 @@ const styles = StyleSheet.create({
   },
   gridCell: {
     width: '50%',
-    paddingHorizontal: 6,
+    paddingHorizontal: gridGap / 2,
     paddingBottom: 18,
   },
   playlistCardCover: {

@@ -22,6 +22,8 @@ import {
   FAVORITES_COLLECTION,
   getOfflineSession,
   listDownloadJobs,
+  readDownloadJob,
+  cancellableDownloadJobId,
   markMissing,
   publishVerifiedDownload,
   queueDownload,
@@ -332,6 +334,9 @@ test('validates the receipt and reconciles interrupted native work separately fr
       handledOperation: native.operationId,
     }),
   ]);
+  const { readDownloadStates } = require('..');
+  expect(await readDownloadStates(session, [track.id])).toEqual(new Map([[String(track.id), 'retry']]));
+  expect(await readDownloadStates(session, ['unrelated'])).toEqual(new Map());
   expect(await publishVerifiedDownload(session, native)).toBeNull();
   expect(await publishVerifiedDownload(session, foreground)).toBeNull();
 });
@@ -899,18 +904,20 @@ test('aggregate admission serializes two requests for the last bytes and counts 
     const pair = await Promise.all(['race-a', 'race-b'].map(id => reserveSized(session, { id }, 100)));
     expect(pair.filter(Boolean)).toHaveLength(1);
     const reservation = pair.find(Boolean);
-    const admitted = await readStorageBudget(session);
+    const admitted = await readStorageBudget(session, { trackProgress: true });
     expect(admitted.accountedBytes).toBe(before.accountedBytes + 100);
     expect(admitted.reservedBytes - before.reservedBytes).toBe(100);
 
     updateNativeTransferProgress([{ operationId: reservation.operationId, bytesReceived: 40, contentLength: 100 }]);
     const partial = await readStorageBudget(session);
+    expect(admitted.readProgressUsedBytes()).toBe(partial.usedBytes);
     expect(partial.transferBytes - before.transferBytes).toBe(40);
     expect(partial.reservedBytes - before.reservedBytes).toBe(60);
     expect(partial.accountedBytes).toBe(admitted.accountedBytes);
 
     mockFiles.set(reservation.stagingUri, 40);
     const staged = await readStorageBudget(session);
+    expect(admitted.readProgressUsedBytes()).toBe(staged.usedBytes);
     expect(staged.transferBytes).toBe(partial.transferBytes);
     expect(staged.accountedBytes).toBe(admitted.accountedBytes);
     updateNativeTransferProgress([]);
@@ -933,8 +940,10 @@ test('physical space and in-process preload reservations constrain admission ind
   try {
     cached = await reserveCacheTransfer(session, session.owner, 'dedup', version, 75, () => true);
     expect(cached).toBeTruthy();
+    const baseline = await readStorageBudget(session, { trackProgress: true });
     cached.recordProgress(20);
     const partial = await readStorageBudget(session);
+    expect(baseline.readProgressUsedBytes()).toBe(partial.usedBytes);
     expect(partial.transferBytes - before.transferBytes).toBe(20);
     expect(partial.reservedBytes - before.reservedBytes).toBe(55);
     const file = new (require('expo-file-system').File)('file:///ordinary/cache-test.part');
@@ -945,6 +954,7 @@ test('physical space and in-process preload reservations constrain admission ind
     expect(await reserveSized(session, { id: 'dedup' }, 75)).toEqual({ waitingForTransfer: true });
     expect(await reserveSized(session, { id: 'new-track' }, 50)).toBeNull();
     cached.release();
+    expect(baseline.readProgressUsedBytes()).toBeNull();
     const admitted = await reserveSized(session, { id: 'new-track' }, 50);
     expect(admitted).toBeTruthy();
     await resetTransfer(session, admitted.jobId, admitted.operationId);
@@ -1223,4 +1233,20 @@ test('local openings rotate after process restart without playback history', asy
   }
   expect(new Set(heads.slice(0, 3)).size).toBe(3);
   expect(heads[3]).toBe(heads[0]);
+});
+
+test('single job lookups respect activation, transport and cancellation eligibility', async () => {
+  const session = await login('job-lookup', { ...owner, userId: 'lookup' });
+  const foreground = await queueDownload(session, track.id, 'foreground-favorites');
+  const background = await queueDownload(session, track.id, 'playlist:road', track);
+  expect(await readDownloadJob(session, foreground.jobId)).toBeNull();
+  expect(await readDownloadJob(session, background.jobId)).toEqual((await listDownloadJobs(session))[0]);
+  expect(await cancellableDownloadJobId(session, track.id)).toBe(background.jobId);
+  const db = await offlineDatabase();
+  db.runSync("UPDATE job SET schedule_state='ready' WHERE id=?", background.jobId);
+  expect(await cancellableDownloadJobId(session, track.id)).toBeNull();
+  const next = await login('job-lookup-next', session.owner);
+  expect(await readDownloadJob(next, background.jobId)).toBeNull();
+  expect(await cancellableDownloadJobId(next, track.id)).toBeNull();
+  expect(await readDownloadJob(session, background.jobId)).toBeNull();
 });

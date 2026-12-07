@@ -724,8 +724,10 @@ describe('usePlayerController with accepted real coordinator', () => {
     await select();
     await progress(8);
     const currentPlayback = controller.currentPlayback;
+    const snapshot = jest.spyOn(mockCoordinator, 'getState');
     await progress(8.1);
     await progress(8.2);
+    expect(snapshot).not.toHaveBeenCalled();
     expect(controller.currentPlayback).toBe(currentPlayback);
     expect(mockCoordinator.getState().current.positionSeconds).toBe(8.2);
   });

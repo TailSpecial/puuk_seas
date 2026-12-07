@@ -126,7 +126,11 @@ export async function resolveLockScreenCover(rawUri, { offlineOnly = false } = {
   return url.toString();
 }
 
-export const prefetchCover = (rawUri, optionsOrLegacyToken = null, legacyOptions = null) => {
+// The player and queue both prefetch the fullscreen artwork.
+export const playerCoverStyle = { width: '100%', height: '100%' };
+const playerCoverOptions = { size: coverPreviewSize(playerCoverStyle, PixelRatio.get()) };
+
+export const prefetchCover = (rawUri, optionsOrLegacyToken = playerCoverOptions, legacyOptions = null) => {
   const uri = resolveCoverUri(rawUri, optionsOrLegacyToken, legacyOptions);
   if (!uri) return;
   if (isServerCoverUri(uri)) {
@@ -140,6 +144,7 @@ export const prefetchCover = (rawUri, optionsOrLegacyToken = null, legacyOptions
 function CoverImage({
   source,
   style,
+  previewWidth,
   defaultSource = DEFAULT_COVER,
   onError,
   artwork_url,
@@ -264,7 +269,7 @@ function CoverImage({
     if (isServer) {
       if (authHeaders) {
         const resolvedUri = resolveCoverUri(rawUri, {
-          version: effectiveVersion, size: coverPreviewSize(style, PixelRatio.get()),
+          version: effectiveVersion, size: coverPreviewSize(style, PixelRatio.get(), previewWidth),
         });
         imageSource = {
           uri: resolvedUri,
@@ -304,9 +309,10 @@ function CoverImage({
 
 export default React.memo(CoverImage);
 
-export function coverPreviewSize(style, density = 3) {
+export function coverPreviewSize(style, density = 3, previewWidth) {
   const flat = StyleSheet.flatten(style) || {};
-  const width = typeof flat.width === 'number' ? flat.width : 1024;
+  const fallbackWidth = previewWidth > 0 ? previewWidth : 1024;
+  const width = typeof flat.width === 'number' ? flat.width : fallbackWidth;
   const height = typeof flat.height === 'number' ? flat.height : width;
   const pixels = Math.max(width, height) * density;
   return [128, 256, 512, 1024].find(size => size >= pixels) || 1024;

@@ -21,6 +21,7 @@ jest.mock('../../session', () => ({
   notifyOfflineIndex: jest.fn(),
 }));
 jest.mock('../../downloads/runtime', () => ({
+  batchBackgroundDownloads: work => work(),
   enqueueBackgroundDownload: jest.fn(async () => ({ status: 'queued' })),
   cancelBackgroundDownload: jest.fn(async () => true),
 }));
@@ -29,7 +30,9 @@ jest.mock('../..', () => ({
   isOfflineSessionCurrent: () => mockCurrent,
   displayTrack: (track) =>
     track && track.id != null ? { id: track.id, title: track.title } : null,
-  listDownloadJobs: async () => mockJobs,
+  cancellableDownloadJobId: async (_, id) =>
+    mockJobs.find(job => job.trackId === id && job.state !== 'ready')?.jobId ?? null,
+  readDownloadStates: async () => new Map(mockJobs.map(job => [String(job.trackId), job.state])),
   cleanupUnretainedMedia: jest.fn(async () => true),
   retryMediaCleanup: jest.fn(async () => {}),
   readPlayableIds: async (_session, ids) => new Set(ids.filter(id => mockReady.has(id))),

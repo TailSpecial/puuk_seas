@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Image, View } from 'react-native';
+import { Image, PixelRatio, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import CoverImage, {
   isServerCoverUri,
@@ -8,6 +8,7 @@ import CoverImage, {
   resolveLockScreenCover,
   resolveCoverUri,
   prefetchCover,
+  playerCoverStyle,
   NeutralPlaceholder,
   DEFAULT_COVER,
   coverPreviewSize,
@@ -190,8 +191,17 @@ describe('components/CoverImage and utils', () => {
     it('loads protected covers into the native loader with authorization headers', () => {
       jest.spyOn(api, 'getCachedAuthHeaders').mockReturnValue({ Authorization: 'Bearer token_abc' });
       const load = jest.spyOn(Image, 'getSizeWithHeaders').mockResolvedValue({width: 10, height: 10});
-      prefetchCover('/api/cover/track-123');
-      expect(load).toHaveBeenCalledWith(`${api.SERVER_URL}/api/cover/track-123`, { Authorization: 'Bearer token_abc' });
+      const cover = '/api/cover/track-123?v=7';
+      let renderer;
+      act(() => {
+        renderer = TestRenderer.create(<CoverImage source={cover} style={playerCoverStyle} />);
+      });
+      const { uri, headers } = renderer.root.findByType(Image).props.source;
+      expect(uri).toBe(`${api.SERVER_URL}/api/cover/track-123?v=7&size=1024`);
+      expect(headers).toEqual({ Authorization: 'Bearer token_abc' });
+      prefetchCover(cover);
+      expect(load).toHaveBeenCalledWith(uri, headers);
+      act(() => renderer.unmount());
     });
 
     it('gracefully ignores empty or invalid inputs', () => {
@@ -206,6 +216,22 @@ describe('components/CoverImage and utils', () => {
   describe('CoverImage component', () => {
     afterEach(() => {
       jest.restoreAllMocks();
+    });
+
+    it('requests a grid preview at device density while the image fills its cell', () => {
+      jest.spyOn(PixelRatio, 'get').mockReturnValue(3);
+      const headers = { Authorization: 'Bearer test_jwt' };
+      jest.spyOn(api, 'getCachedAuthHeaders').mockReturnValue(headers);
+      const style = { width: '100%', height: '100%' };
+      const cover = width => <CoverImage source="/api/cover/test?v=4" style={style} previewWidth={width} />;
+      let renderer;
+      act(() => { renderer = TestRenderer.create(cover(169)); });
+      const image = () => renderer.root.findByType(Image).props;
+      expect(image().source).toEqual({ uri: `${api.SERVER_URL}/api/cover/test?v=4&size=512`, headers });
+      expect(image().style).toEqual(style);
+      act(() => { renderer.update(cover(190)); });
+      expect(image().source.uri).toBe(`${api.SERVER_URL}/api/cover/test?v=4&size=1024`);
+      act(() => renderer.unmount());
     });
 
     it('renders a neutral placeholder when artwork_url is null', () => {

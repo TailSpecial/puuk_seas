@@ -5,7 +5,7 @@ let mockSession = { activationId: 'a' },
   mockListener,
   mockStatus = 'available';
 jest.mock('../../../offline', () => ({
-  excludedDownloads: async () => new Set(),
+  excludedDownloads: jest.fn(async () => new Set()),
   FAVORITES_COLLECTION: { kind: 'favorites', collectionId: 'favorites' },
   getOfflineSession: () => mockSession,
   isOfflineSessionCurrent: (s) => s === mockSession,
@@ -29,8 +29,9 @@ jest.mock('../../../offline/availability', () => ({
   readOfflineWaveStatus: jest.fn(async () => ({})),
   subscribeOfflineAvailability: (cb) => { mockListener = cb; return () => {}; },
 }));
-function Probe({ enabled = true, includeStorageStatus = true }) {
+function Probe({ enabled = true, includeStorageStatus = true, render }) {
   const data = useDownloaded(enabled, { includeStorageStatus });
+  if (render) return render(data);
   return (
     <>
       {data
@@ -89,7 +90,75 @@ test('library collections load without a disk inventory or wave scan', async () 
   expect(readStorageBudget).not.toHaveBeenCalled();
   expect(readOfflineWaveStatus).not.toHaveBeenCalled();
   await act(async () => { tree.update(<Probe />); });
-  expect(readStorageBudget).toHaveBeenCalledWith(mockSession);
+  expect(readStorageBudget).toHaveBeenCalledWith(mockSession, { trackProgress: true });
   expect(readOfflineWaveStatus).toHaveBeenCalledWith(mockSession, {});
+  await act(async () => tree.unmount());
+});
+
+test('byte events update only the visible storage counter, including during initial load', async () => {
+  const { listSavedCollections, collectionProgress } = require('../../../offline/collections');
+  const { readCollection } = require('../../../offline');
+  const { readStorageBudget, readOfflineWaveStatus } = require('../../../offline/availability');
+  jest.clearAllMocks();
+  mockSession = { activationId: 'bytes' };
+  let resolveBudget;
+  readStorageBudget.mockImplementationOnce(() => new Promise(resolve => { resolveBudget = resolve; }));
+  let tree;
+  const render = data => String(data?.usedBytes);
+  await act(async () => { tree = TestRenderer.create(<Probe render={render} />); });
+  let bytes = 10;
+  await act(async () => {
+    mockListener({ type: 'transfer-progress' });
+    resolveBudget({ usedBytes: 0, readProgressUsedBytes: () => bytes });
+  });
+  expect(tree.toJSON()).toBe('10');
+  await act(async () => { bytes = 20; mockListener({ type: 'transfer-progress' }); });
+  expect(tree.toJSON()).toBe('20');
+  expect(readStorageBudget).toHaveBeenCalledTimes(1);
+  expect(readOfflineWaveStatus).toHaveBeenCalledTimes(1);
+  expect(listSavedCollections).toHaveBeenCalledTimes(1);
+  expect(readCollection).toHaveBeenCalledTimes(1);
+  await act(async () => { tree.update(<Probe includeStorageStatus={false} />); });
+  jest.clearAllMocks();
+  await act(async () => {
+    mockListener({ type: 'transfer-progress' });
+    mockListener({ key: 'accentColor' });
+  });
+  for (const read of [listSavedCollections, readCollection, collectionProgress, readStorageBudget, readOfflineWaveStatus]) {
+    expect(read).not.toHaveBeenCalled();
+  }
+  await act(async () => tree.unmount());
+});
+
+test('one track updates every occurrence, including removal and undo, without reloading collections', async () => {
+  const { listSavedCollections, collectionProgress } = require('../../../offline/collections');
+  const { excludedDownloads, readCollection } = require('../../../offline');
+  mockSession = { activationId: 'shared' };
+  const ready = new Set();
+  const excluded = new Set();
+  excludedDownloads.mockImplementation(async () => new Set(excluded));
+  listSavedCollections.mockResolvedValue([{ kind: 'playlist', collectionId: 'road' }]);
+  readCollection.mockImplementation(async (_, key) => ({
+    tracks: (key.kind === 'favorites' ? ['a', 'b'] : ['c', 'a', 'a']).map(id => ({ id })),
+  }));
+  collectionProgress.mockImplementation(async (_, ids) => ({
+    tracks: ids.map(trackId => ({ trackId, state: ready.has(trackId) ? 'ready' : 'queued' })),
+  }));
+  const render = data => data?.collections.map(({ progress }) => progress.ready + '/' + progress.total).join(',') || '';
+  let tree;
+  await act(async () => { tree = TestRenderer.create(<Probe render={render} includeStorageStatus={false} />); });
+  expect(tree.toJSON()).toBe('0/2,0/3');
+  jest.clearAllMocks();
+  await act(async () => { ready.add('a'); mockListener({ type: 'published', mediaKey: { trackId: 'a' } }); });
+  expect(collectionProgress).toHaveBeenCalledWith(mockSession, ['a']);
+  expect(tree.toJSON()).toBe('1/2,2/3');
+  await act(async () => { excluded.add('a'); mockListener({ type: 'download-excluded', trackId: 'a' }); });
+  expect(tree.toJSON()).toBe('0/1,0/1');
+  await act(async () => { excluded.clear(); mockListener({ type: 'download-restored', trackId: 'a' }); });
+  expect(tree.toJSON()).toBe('1/2,2/3');
+  await act(async () => { ready.delete('a'); mockListener({ type: 'version', trackId: 'a' }); });
+  expect(tree.toJSON()).toBe('0/2,0/3');
+  expect(readCollection).not.toHaveBeenCalled();
+  expect(listSavedCollections).not.toHaveBeenCalled();
   await act(async () => tree.unmount());
 });

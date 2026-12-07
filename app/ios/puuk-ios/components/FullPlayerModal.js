@@ -21,7 +21,7 @@ import {
 import { initialWindowMetrics } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import CoverImage, { prefetchCover } from '../shared/media/CoverImage';
+import CoverImage, { playerCoverStyle, prefetchCover } from '../shared/media/CoverImage';
 import { areTrackIdsEqual, getTrackId } from '../shared/domain/trackAdapter';
 import { describeWaveTrace } from '../shared/domain/waveTrace';
 import { authFetch } from '../shared/api/api';
@@ -1306,7 +1306,7 @@ const FullPlayerModal = ({
                         >
                           <CoverImage
                             source={activeTrack?.coverArt}
-                            style={{ width: '100%', height: '100%' }}
+                            style={playerCoverStyle}
                           />
                           <Animated.View
                             style={[

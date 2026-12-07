@@ -753,26 +753,61 @@ export async function reapInactiveTransfers(session, liveOperations, { foregroun
   }
 }
 
+// Collection rows need only the scheduler state, including for a single changed track.
+export async function readDownloadStates(session, ids) {
+  const unique = [...new Set(ids.filter(id => id != null))];
+  const states = new Map();
+  for (let start = 0; start < unique.length; start += 256) {
+    const batch = unique.slice(start, start + 256);
+    await useIndex(session, null, (db, owner) => {
+      const rows = db.getAllSync(
+        `SELECT track_id, schedule_state FROM job WHERE owner=? AND activation_id=?
+         AND transport='background' AND track_id IN (${batch.map(() => '?').join(',')})`,
+        owner, session.activationId, ...batch,
+      );
+      for (const row of rows) states.set(row.track_id, row.schedule_state);
+    });
+  }
+  return states;
+}
+
+function downloadJob(row) {
+  return {
+    jobId: row.id,
+    operationId: row.operation_id,
+    trackId: row.track_id,
+    track: row.track ? JSON.parse(row.track) : null,
+    state: row.schedule_state,
+    attempt: row.attempt,
+    nextAttemptAt: row.next_attempt_at,
+    handledOperation: row.handled_operation,
+    reason: row.reason,
+  };
+}
+
+export function readDownloadJob(session, jobId) {
+  if (typeof jobId !== 'string') return Promise.resolve(null);
+  return useIndex(session, null, (db, owner) => {
+    const row = findJob(db, session, owner, jobId);
+    return row?.transport === 'background' ? downloadJob(row) : null;
+  });
+}
+
+export function cancellableDownloadJobId(session, trackId) {
+  return useIndex(session, null, (db, owner) => db.getFirstSync(
+    `SELECT id FROM job WHERE owner=? AND activation_id=? AND track_id=?
+     AND transport='background' AND schedule_state<>'ready'`,
+    owner, session.activationId, String(trackId),
+  )?.id ?? null);
+}
+
 export function listDownloadJobs(session) {
   return useIndex(session, [], (db, owner) => measureTabTraceSync('downloads.read-jobs', () =>
-    db
-      .getAllSync(
-        "SELECT * FROM job WHERE owner=? AND activation_id=? AND transport='background'",
-        owner,
-        session.activationId,
-      )
-      .map((row) => ({
-        jobId: row.id,
-        operationId: row.operation_id,
-        trackId: row.track_id,
-        track: row.track ? JSON.parse(row.track) : null,
-        state: row.schedule_state,
-        attempt: row.attempt,
-        nextAttemptAt: row.next_attempt_at,
-        handledOperation: row.handled_operation,
-        reason: row.reason,
-      }))),
-  );
+    db.getAllSync(
+      "SELECT * FROM job WHERE owner=? AND activation_id=? AND transport='background'",
+      owner, session.activationId,
+    ).map(downloadJob),
+  ));
 }
 
 export function saveDownloadSchedule(

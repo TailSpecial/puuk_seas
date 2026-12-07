@@ -1694,14 +1694,13 @@ export default function usePlayerController({ setTracks }) {
         event,
       );
       if (!result.accepted || requestId !== currentRequestIdRef.current) return;
-      const state = defaultPlaybackCoordinator.getState().current;
       if (
-        state?.intent === 'pause' ||
+        result.intent === 'pause' ||
         (event.nativeEvent === 'seekIntent' && event.seekOrigin === 'user')
       ) {
         transitionEpochRef.current += 1;
       }
-      intentRef.current = state?.intent || intentRef.current;
+      intentRef.current = result.intent || intentRef.current;
       if (Number.isFinite(event.currentTime))
         currentTimeRef.current = event.currentTime;
       if (result.didStart && !confirmedStartRef.current.has(requestId)) {
@@ -1711,8 +1710,8 @@ export default function usePlayerController({ setTracks }) {
           recordPlayStart(trackId, { retry: 1 }).catch(() => {});
       }
       const episode = playbackEpisodeRef.current;
-      if (episode?.requestId === requestId && state?.requestId === requestId) {
-        observePlayback(episode, event, state.intent);
+      if (episode?.requestId === requestId && result.requestId === requestId) {
+        observePlayback(episode, event, result.intent);
         if (result.didFinish) {
           episode.finishRevision = event.intentRevision;
           completePlayback(episode, 'finish');

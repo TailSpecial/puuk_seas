@@ -124,7 +124,7 @@ export default function DownloadedScreen({
           {data.budget && (
             <Text style={s.note}>
               {text('On this device', 'На устройстве')}:{' '}
-              {formatBytes(data.budget.usedBytes, ru)} /{' '}
+              {formatBytes(data.usedBytes ?? data.budget.usedBytes, ru)} /{' '}
               {formatBytes(data.budget.limitBytes, ru)}
             </Text>
           )}

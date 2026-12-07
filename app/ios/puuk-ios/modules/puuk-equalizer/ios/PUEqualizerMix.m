@@ -99,7 +99,7 @@ static void prepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames,
   s->delays = calloc(s->channels, PU_EQ_BANDS * sizeof(PUEQDelay));
   s->previousDelays = calloc(s->channels, PU_EQ_BANDS * sizeof(PUEQDelay));
   s->applied = UINT64_MAX;
-  s->curve = (PUEQCurve){.flat = true, .preamp = 1};
+  s->curve = (PUEQCurve){.preamp = 1};
 }
 
 static void process(MTAudioProcessingTapRef tap, CMItemCount requested,
