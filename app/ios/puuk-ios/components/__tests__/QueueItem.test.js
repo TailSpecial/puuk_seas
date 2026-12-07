@@ -1,18 +1,23 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { ActionSheetIOS, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { ActionSheetIOS, StyleSheet, TouchableOpacity } from 'react-native';
 import QueueItem from '../QueueItem';
-import {
-  DEFAULT_ACCENT,
-  deriveAccent,
-  palette,
-  radii,
-} from '../../shared/theme';
+import { palette } from '../../shared/theme';
 
 jest.mock('@expo/vector-icons', () => ({
   Ionicons: 'Ionicons',
 }));
 jest.mock('../../shared/media/CoverImage', () => 'CoverImage');
+// The row itself is the shared TrackCard; render its menu control so the
+// queue handle stays testable.
+jest.mock('../../shared/components/TrackCard', () => {
+  const { View } = require('react-native');
+  return (props) => (
+    <View testID="queue-track-card" {...props}>
+      {props.menuControl}
+    </View>
+  );
+});
 jest.mock('react-native-gesture-handler', () => {
   const { View } = require('react-native');
   return {
@@ -50,6 +55,8 @@ jest.mock('react-native-reanimated', () => {
     useSharedValue: (value) => React.useRef({ value }).current,
     useAnimatedStyle: (factory) => factory(),
     withSpring: (value) => value,
+    withTiming: (value) => value,
+    cancelAnimation: () => {},
     runOnJS: (fn) => fn,
   };
 });
@@ -67,11 +74,7 @@ describe('QueueItem', () => {
     jest.restoreAllMocks();
   });
 
-  test('uses theme tokens for typography, contrast, swipe danger icon, and dark action sheet', async () => {
-    const actionSheetSpy = jest
-      .spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
-      .mockImplementation(() => {});
-
+  const renderItem = async (props = {}) => {
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
@@ -82,28 +85,32 @@ describe('QueueItem', () => {
           onPress={jest.fn()}
           onRemove={jest.fn()}
           onMove={jest.fn()}
-          onPlayNext={jest.fn()}
           onDragStart={jest.fn()}
           onDragUpdate={jest.fn()}
           onDragEnd={jest.fn()}
+          {...props}
         />,
       );
     });
+    return renderer;
+  };
 
-    const title = renderer.root
-      .findAllByType(Text)
-      .find((node) => node.props.children === 'Resonance');
-    expect(StyleSheet.flatten(title.props.style).color).toBe(palette.textPrimary);
+  test('renders the row as an upcoming TrackCard with theme danger swipe and a dark action sheet', async () => {
+    const actionSheetSpy = jest
+      .spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
+      .mockImplementation(() => {});
+    const onRemove = jest.fn();
+    const renderer = await renderItem({ onRemove });
 
-    const cover = renderer.root.findByType('CoverImage');
-    expect(StyleSheet.flatten(cover.props.style).borderRadius).toBe(radii.artwork);
+    const card = renderer.root.findByProps({ testID: 'queue-track-card' });
+    expect(card.props.upcoming).toBe(true);
+    expect(card.props.meta).toBeTruthy();
+    expect(card.props.swipeRemove.color).toBe(palette.danger);
+    expect(card.props.swipeRemove.onPress).toBe(onRemove);
 
-    const icons = renderer.root.findAllByType('Ionicons');
-    const trash = icons.find((icon) => icon.props.name === 'trash-outline');
-    const handleIcon = icons.find(
-      (icon) => icon.props.name === 'reorder-three-outline',
-    );
-    expect(trash.props.color).toBe(palette.danger);
+    const handleIcon = renderer.root
+      .findAllByType('Ionicons')
+      .find((icon) => icon.props.name === 'reorder-three-outline');
     expect(handleIcon.props.color).toBe(palette.textSecondary);
 
     const handleBtn = renderer.root
@@ -113,49 +120,20 @@ describe('QueueItem', () => {
       handleBtn.props.onPress();
     });
     expect(actionSheetSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userInterfaceStyle: 'dark',
-      }),
+      expect.objectContaining({ userInterfaceStyle: 'dark' }),
       expect.any(Function),
     );
 
     await act(async () => renderer.unmount());
   });
 
-  test('highlights current track with theme accent and playing icon', async () => {
-    let renderer;
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <QueueItem
-          item={item}
-          isCurrent={true}
-          rowHeight={70}
-          dragScroll={{ value: 0 }}
-          onPress={jest.fn()}
-          onRemove={jest.fn()}
-          onMove={jest.fn()}
-          onPlayNext={jest.fn()}
-          onDragStart={jest.fn()}
-          onDragUpdate={jest.fn()}
-          onDragEnd={jest.fn()}
-        />,
-      );
-    });
-
-    const title = renderer.root
-      .findAllByType(Text)
-      .find((node) => node.props.children === 'Resonance');
-    expect(StyleSheet.flatten(title.props.style).color).toBe(DEFAULT_ACCENT);
-
-    const playingIcon = renderer.root
-      .findAllByType('Ionicons')
-      .find((icon) => icon.props.name === 'musical-notes');
-    expect(playingIcon).toBeTruthy();
-    expect(playingIcon.props.color).toBe(DEFAULT_ACCENT);
-
-    const rowStyle = StyleSheet.flatten(renderer.root.children[0].props.style);
-    expect(rowStyle.backgroundColor).toBe(deriveAccent(DEFAULT_ACCENT).accentSoft);
-
+  test('lifts the dragged row with the theme glass highlight', async () => {
+    const renderer = await renderItem({ dragging: true });
+    const highlight = renderer.root
+      .findAll((node) => node.props?.pointerEvents === 'none' && node.props?.style)
+      .map((node) => StyleSheet.flatten(node.props.style))
+      .find((style) => style.backgroundColor === palette.glassBorder);
+    expect(highlight).toBeTruthy();
     await act(async () => renderer.unmount());
   });
 });

@@ -1,4 +1,6 @@
 import { Directory, Paths } from 'expo-file-system';
+import { getInfoAsync } from 'expo-file-system/legacy';
+import { measureTabTraceSync } from '../shared/diagnostics/tabTrace';
 import { getOfflineRootUri, offlineDatabase, offlineFile } from './storage';
 import {
   getOfflineSession,
@@ -16,6 +18,7 @@ let cache;
 let reclaimWave;
 let nativeProgress = new Map();
 let nativeBytes = 0;
+let mediaRevision = 0;
 const reservations = new Map();
 
 const sizeOf = (file) =>
@@ -33,6 +36,10 @@ const fileSizes = (dir) => {
   return files;
 };
 const sum = (values) => [...values].reduce((total, bytes) => total + bytes, 0);
+
+export function noteOfflineMediaMove() {
+  mediaRevision += 1;
+}
 
 export function setBudgetCache(cacheAdapter) {
   cache = cacheAdapter;
@@ -62,16 +69,35 @@ function transferRows(db) {
   );
 }
 
-function inventory(db) {
+async function directoryBytes(uri) {
+  // Expo's native directory size sums file bytes recursively off the JS thread.
+  const info = await getInfoAsync(uri);
+  return info.exists ? info.size : 0;
+}
+
+async function inventory(db, session, operation) {
   const root = getOfflineRootUri();
-  const media = fileSizes(new Directory(root, 'media'));
-  const staging = fileSizes(new Directory(root, 'staging'));
-  const coverBytes = sum(fileSizes(new Directory(root, 'covers')).values());
-  const lyricsBytes = db.getFirstSync(
+  const mediaUri = new Directory(root, 'media').uri;
+  const coversUri = new Directory(root, 'covers').uri;
+  const coverBytes = await directoryBytes(coversUri);
+  while (isOfflineSessionCurrent(session)) {
+    const revision = mediaRevision;
+    const mediaBytes = await directoryBytes(mediaUri);
+    // A file can move to media while native code scans it. Retry before
+    // reading the current transfer rows so the published file is still charged.
+    if (revision !== mediaRevision) continue;
+    if (!isOfflineSessionCurrent(session)) break;
+    return measureTabTraceSync(operation, () => accountStorage(db, root, mediaBytes, coverBytes));
+  }
+  return null;
+}
+
+function accountStorage(db, root, mediaBytes, coverBytes) {
+  const staging = measureTabTraceSync('budget.staging-files', () => fileSizes(new Directory(root, 'staging')));
+  const lyricsBytes = measureTabTraceSync('budget.lyrics-bytes', () => db.getFirstSync(
     'SELECT coalesce(sum(length(CAST(result AS BLOB))), 0) AS bytes FROM lyrics',
-  ).bytes;
-  const ordinary = cache?.files() || new Map();
-  let mediaBytes = sum(media.values());
+  ).bytes);
+  const ordinary = measureTabTraceSync('budget.audio-cache-files', () => cache?.files() || new Map());
   let transferBytes = sum(staging.values()) + nativeBytes;
   let cacheBytes = sum(ordinary.values());
   let reservedBytes = 0;
@@ -79,13 +105,13 @@ function inventory(db) {
     const stage = offlineFile(row.staging_path);
     const final = offlineFile(row.final_path);
     const stagedBytes = staging.get(stage.uri) ?? sizeOf(stage);
-    const finalBytes = media.get(final.uri) ?? sizeOf(final);
+    const finalBytes = sizeOf(final);
     const progress = nativeProgress.get(row.operation_id) || 0;
     // URLSession progress can briefly describe the file just moved into staging.
     if (stagedBytes || finalBytes) transferBytes -= progress;
     if (!staging.has(stage.uri)) transferBytes += stagedBytes;
     if (finalBytes) {
-      if (media.has(final.uri)) mediaBytes -= finalBytes;
+      mediaBytes -= finalBytes;
       transferBytes += finalBytes;
     }
     const written = Math.max(stagedBytes, finalBytes) || progress;
@@ -109,7 +135,7 @@ function inventory(db) {
   const limitBytes =
     require('../shared/storage/settings').getSettings()?.offlineBudgetBytes ??
     DEFAULT_OFFLINE_BUDGET_BYTES;
-  const freeBytes = Number(Paths.availableDiskSpace);
+  const freeBytes = measureTabTraceSync('budget.free-disk-space', () => Number(Paths.availableDiskSpace));
   const availableDiskBytes = Number.isFinite(freeBytes)
     ? Math.max(0, freeBytes)
     : 0;
@@ -141,7 +167,8 @@ export async function readStorageBudget(session = getOfflineSession()) {
   if (!isOfflineSessionCurrent(session)) return null;
   const db = await offlineDatabase();
   if (!isOfflineSessionCurrent(session)) return null;
-  const budget = inventory(db);
+  const budget = await inventory(db, session, 'budget.read');
+  if (!budget || !isOfflineSessionCurrent(session)) return null;
   const waiting = db.getAllSync(
     "SELECT schedule_state FROM job WHERE owner=? AND activation_id=? AND schedule_state IN ('space','network')",
     ownerKey(session.owner),
@@ -183,16 +210,21 @@ export function hasActiveMediaTransfer(db, owner, trackId, version) {
 }
 
 function cleanupCompletedStaging(db) {
+  let removed = false;
   for (const { staging_path: path } of db.getAllSync(
     "SELECT staging_path FROM job WHERE state='ready' AND staging_path IS NOT NULL",
   )) {
     try {
       const file = offlineFile(path);
-      if (file.exists) file.delete();
+      if (file.exists) {
+        file.delete();
+        removed = true;
+      }
     } catch {
       /* Leave space charged until cleanup can be retried. */
     }
   }
+  return removed;
 }
 
 // All admissions, including the ordinary cache, go through this process-wide
@@ -217,20 +249,25 @@ export function withStorageAdmission(
     if (!allowed()) return null;
     const existing = inspect(db);
     if (existing) return existing;
-    const fits = () => {
-      const state = inventory(db);
-      return bytes > 0
+    const readBudget = () => inventory(
+      db, session, bytes === 0 ? 'budget.enforce-limit' : 'budget.reserve-space',
+    );
+    const fits = (state) => state && (
+      bytes > 0
         ? bytes <= state.availableBytes
         : state.overLimitBytes === 0 &&
             state.availableDiskBytes >=
-              state.reservedBytes + OFFLINE_DISK_MARGIN_BYTES;
-    };
-    // The serialized admission can commit immediately while the inventory is current.
-    if (fits()) return allowed() ? commit(db) : null;
+              state.reservedBytes + OFFLINE_DISK_MARGIN_BYTES
+    );
+    let state = await readBudget();
+    if (!state || !allowed()) return null;
+    const ready = inspect(db);
+    if (ready) return ready;
+    if (fits(state)) return commit(db);
     if (!allowEviction) return null;
-    cleanupCompletedStaging(db);
-    if (cache && !fits()) {
-      const state = inventory(db);
+    if (cleanupCompletedStaging(db)) state = await readBudget();
+    if (!state || !allowed()) return null;
+    if (cache && !fits(state)) {
       const shortage = Math.max(
         0,
         state.accountedBytes + bytes - state.limitBytes,
@@ -240,11 +277,16 @@ export function withStorageAdmission(
           state.availableDiskBytes,
       );
       await cache.evict((freedBytes) => freedBytes >= shortage);
+      state = await readBudget();
     }
-    if (reclaim && allowed() && !fits())
-      await reclaimWave?.(session, fits, { background, trackId });
+    if (reclaim && reclaimWave && allowed() && !fits(state)) {
+      await reclaimWave(session, async () => {
+        state = await readBudget();
+        return !allowed() || fits(state);
+      }, { background, trackId });
+    }
     if (!allowed()) return null;
-    return inspect(db) || (fits() ? commit(db) : null);
+    return inspect(db) || (fits(state) ? commit(db) : null);
   });
   tail = result.catch(() => {});
   return result;

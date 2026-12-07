@@ -27,6 +27,11 @@ _VERSIONS = {
 _CLEAN = re.compile(r'\b(?:clean(?:\s+(?:version|edit))?|censored|цензур\w*|без\s+мата)\b')
 _UNCENSORED = re.compile(r'\b(?:uncensored|explicit|без\s+цензуры|нецензур\w*)\b')
 _PRESENTATION = re.compile(r'\b(?:official\s+(?:audio|video|music\s+video|lyric\s+video)|lyrics?|audio|hd|hq|4k|explicit|uncensored)\b')
+_CYRILLIC_TO_LATIN = str.maketrans(dict(zip(
+    'абвгдежзийклмнопрстуфхцчшщъыьэюя',
+    ('a', 'b', 'v', 'g', 'd', 'e', 'zh', 'z', 'i', 'y', 'k', 'l', 'm', 'n', 'o', 'p',
+     'r', 's', 't', 'u', 'f', 'kh', 'ts', 'ch', 'sh', 'shch', '', 'y', '', 'e', 'yu', 'ya'),
+)))
 _REMASTER_SUFFIX = re.compile(
     r'\s*(?:[-–—]\s*|[([]\s*)(?:(?:19|20)\d{2}\s+)?'
     r'(?:remaster(?:ed)?|ремастер)(?:\s+(?:version|(?:19|20)\d{2})){0,2}\s*[)\]]?\s*$',
@@ -41,6 +46,44 @@ def without_remaster(title: str) -> str:
 def normalized(value: str) -> str:
     value = unicodedata.normalize('NFKC', str(value or '')).casefold().replace('ё', 'е')
     return re.sub(r'[^\w]+', ' ', value).strip()
+
+
+def artist_credits_match(expected, actual, *, allow_transliteration=False) -> bool:
+    expected_names = {name for credit in expected if (name := normalized(credit))}
+    actual_names = {name for credit in actual if (name := normalized(credit))}
+    if not expected_names or len(expected_names) > len(actual_names):
+        return False
+    missing = expected_names - actual_names
+    if not missing:
+        return True
+    if not allow_transliteration:
+        return False
+
+    # Exact credits are already paired. Each remaining credit must have its
+    # own unambiguous counterpart in the other script.
+    remaining = actual_names - expected_names
+    paired = set()
+    for name in missing:
+        matches = {credit for credit in remaining if _transliterated_credit(name, credit)}
+        if len(matches) != 1 or matches & paired:
+            return False
+        paired.update(matches)
+    return True
+
+
+def _translit_canonical(value: str) -> str:
+    value = value.replace('shch', 'sch').replace('kh', 'h').replace('ks', 'x')
+    value = re.sub(r'\by([eo])', r'\1', value)
+    return value.replace('y', 'i')
+
+
+def _transliterated_credit(first, second) -> bool:
+    if re.fullmatch(r'[a-z0-9 ]+', first):
+        first, second = second, first
+    if not (re.fullmatch(r'[а-я0-9 ]+', first) and re.fullmatch(r'[a-z0-9 ]+', second)):
+        return False
+    latin = ' '.join(first.translate(_CYRILLIC_TO_LATIN).split())
+    return _translit_canonical(latin) == _translit_canonical(second)
 
 
 def versions(title: str) -> frozenset[str]:
@@ -126,7 +169,9 @@ def assess(song: dict, candidate: Candidate) -> tuple[float, str | None]:
     actual_artists = {normalized(a) for a in candidate.artists if a}
     if not expected_artists:
         return 0, 'Не совпадают исполнители'
-    partial_credits = not expected_artists <= actual_artists
+    partial_credits = not artist_credits_match(
+        expected_artists, actual_artists, allow_transliteration=bool(song.get('require_audio_match')),
+    )
     if partial_credits and not (
         candidate.provider == 'soundcloud' and candidate.verified_publisher
         and song.get('require_audio_match') and actual_artists == {normalized(song['artists'][0])}

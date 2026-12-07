@@ -53,3 +53,35 @@ for hz in [60, 120] {
   }
 }
 print("Passed lyric edge resistance and momentum checks at 60 and 120 Hz.")
+
+let cue = 73.0 / 30
+let lift = LinerTransition(row: 1, start: cue - 0.53, end: cue + 0.22)
+for (frame, measured) in [(68, [17, 14, 12]), (70, [42, 29, 22]), (73, [62, 60, 56])] {
+  for (distance, y) in measured.enumerated() {
+    let fraction = lift.progress(at: Double(frame) / 30, distance: distance)
+    let travel: CGFloat = distance == 0 ? 70 : 72
+    precondition(abs(fraction * travel - CGFloat(y)) < 3)
+  }
+}
+print("Passed reference-frame lyric displacement checks.")
+
+let scheduled = LyricsDocument(mode: .synced, rows: [], stops: [
+  LinerTransition(row: 0, start: 1.5, end: 2.25),
+  LinerTransition(row: 1, start: 5.5, end: 6.25)
+])
+func needsFrames(at time: Double, rate: Double = 1) -> Bool {
+  scheduled.needsLinerFrames(at: time, stopIndex: scheduled.movingStop(at: time),
+                             rate: rate, leadTime: 0.125)
+}
+precondition(!needsFrames(at: 1.3))
+precondition(needsFrames(at: 1.4))
+precondition(needsFrames(at: 1.3, rate: 2))
+precondition(needsFrames(at: 2.0))
+precondition(!needsFrames(at: 2.0, rate: 0))
+precondition(!needsFrames(at: 2.25))
+precondition(!needsFrames(at: 4.9))
+precondition(needsFrames(at: 5.45))
+precondition(needsFrames(at: 5.5))
+precondition(!needsFrames(at: 6.25))
+precondition(needsFrames(at: 1.9)) // backward seek into an already visited transition
+print("Passed lyric frame scheduling checks.")

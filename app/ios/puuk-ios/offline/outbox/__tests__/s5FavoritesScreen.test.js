@@ -298,6 +298,7 @@ jest.mock('../../../shared/storage/settings', () => ({
   getSettings: () => ({}), addSettingsListener: () => () => {},
 }));
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('@react-native-segmented-control/segmented-control', () => 'SegmentedControl');
 jest.mock('../../foreground', () => ({ saveFavoriteOffline: async () => {} }));
 
 test('opening Favorites waits for the in-flight rating attempt before reading', async () => {

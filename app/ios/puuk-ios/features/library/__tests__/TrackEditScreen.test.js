@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Alert, DeviceEventEmitter, TouchableOpacity } from 'react-native';
+import { ActionSheetIOS, Alert, DeviceEventEmitter, TouchableOpacity } from 'react-native';
 import TrackEditScreen from '../TrackEditScreen';
 import { authFetch } from '../../../shared/api/api';
 
@@ -16,6 +16,9 @@ jest.mock('../../../shared/storage/settings', () => ({
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+}));
 
 jest.mock('expo-image-picker', () => ({
   requestMediaLibraryPermissionsAsync: jest.fn(),
@@ -27,13 +30,84 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
     goBack: jest.fn(),
   };
 
+  const pressAction = (root, label) => {
+    const button = root.findAllByType(TouchableOpacity)
+      .find((item) => item.props.accessibilityLabel === label || item.props.children?.props?.children === label);
+    return act(async () => button.props.onPress());
+  };
+
+  const openDelete = async (root) => {
+    await pressAction(root, 'Actions');
+    const [menu, select] = ActionSheetIOS.showActionSheetWithOptions.mock.calls.at(-1);
+    expect(menu.destructiveButtonIndex).toBe(menu.options.indexOf('Delete Track'));
+    await act(async () => select(menu.destructiveButtonIndex));
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation(() => {});
     jest.spyOn(Alert, 'alert');
   });
 
   afterEach(() => {
     Alert.alert.mockRestore();
+    ActionSheetIOS.showActionSheetWithOptions.mockRestore();
+  });
+
+  test('поиск из обеих вкладок подставляет данные в один черновик', async () => {
+    authFetch
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ title: 'Found title', artist: 'Found artist', album: 'Found album', track_number: 4 }],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [{ trackName: 'Found title', syncedLyrics: '[00:01.00]Found lyrics' }],
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <TrackEditScreen
+          route={{ params: { track: { id: 'example', title: 'Track', artist: 'Artist' } } }}
+          navigation={mockNavigation}
+        />,
+      );
+    });
+
+    await pressAction(renderer.root, 'Find Details');
+    expect(authFetch).toHaveBeenLastCalledWith('/api/metadata/search?q=Artist%20Track', expect.objectContaining({ signal: expect.anything() }));
+    const applyResult = async () => {
+      const applyText = renderer.root.findByProps({ children: 'Apply' });
+      let button = applyText.parent;
+      while (button.type !== TouchableOpacity) button = button.parent;
+      await act(async () => button.props.onPress());
+    };
+    await applyResult();
+
+    const lyricsTab = renderer.root.findAllByType(TouchableOpacity)
+      .find((button) => button.props.accessibilityRole === 'tab' && button.props.children.props.children === 'Lyrics');
+    await act(async () => lyricsTab.props.onPress());
+    await pressAction(renderer.root, 'Find Lyrics');
+    expect(authFetch).toHaveBeenLastCalledWith('/api/lyrics/search?q=Found%20artist%20Found%20title', expect.objectContaining({ signal: expect.anything() }));
+    await applyResult();
+    await pressAction(renderer.root, 'Save Changes');
+
+    expect(authFetch).toHaveBeenLastCalledWith(
+      '/api/tracks/example',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: expect.objectContaining({
+          title: 'Found title',
+          album: 'Found album',
+          album_track_position: 4,
+          lyrics: '[00:01.00]Found lyrics',
+        }),
+      }),
+    );
+    await act(async () => renderer.unmount());
   });
 
   test('использует канонический URL для legacy track_id, сохраняет поля и эмитит оба ID в PUUK_TRACK_UPDATED', async () => {
@@ -78,14 +152,7 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
     expect(authFetch).toHaveBeenCalledWith('/api/tracks/legacy-edit-123');
 
     // Trigger Save
-    const saveText = renderer.root.findByProps({ children: 'Save Changes' });
-    let saveButton = saveText.parent;
-    while (saveButton && saveButton.type !== TouchableOpacity) {
-      saveButton = saveButton.parent;
-    }
-    await act(async () => {
-      await saveButton.props.onPress();
-    });
+    await pressAction(renderer.root, 'Save Changes');
 
     // Verify PATCH used canonical identifier
     expect(authFetch).toHaveBeenCalledWith(
@@ -156,14 +223,7 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
 
     expect(authFetch).toHaveBeenCalledWith('/api/tracks/0');
 
-    const saveText = renderer.root.findByProps({ children: 'Save Changes' });
-    let saveButton = saveText.parent;
-    while (saveButton && saveButton.type !== TouchableOpacity) {
-      saveButton = saveButton.parent;
-    }
-    await act(async () => {
-      await saveButton.props.onPress();
-    });
+    await pressAction(renderer.root, 'Save Changes');
 
     expect(authFetch).toHaveBeenCalledWith(
       '/api/tracks/0',
@@ -214,18 +274,7 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
       );
     });
 
-    // Find Delete button in header
-    const trashIcon = renderer.root.findAllByProps({
-      name: 'trash-outline',
-    })[0];
-    let deleteButton = trashIcon.parent;
-    while (deleteButton && deleteButton.type !== TouchableOpacity) {
-      deleteButton = deleteButton.parent;
-    }
-
-    await act(async () => {
-      deleteButton.props.onPress();
-    });
+    await openDelete(renderer.root);
 
     expect(Alert.alert).toHaveBeenCalledWith(
       'Delete Track',
@@ -272,14 +321,7 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
     expect(authFetch).not.toHaveBeenCalled();
 
     // Try save
-    const saveText = renderer.root.findByProps({ children: 'Save Changes' });
-    let saveButton = saveText.parent;
-    while (saveButton && saveButton.type !== TouchableOpacity) {
-      saveButton = saveButton.parent;
-    }
-    await act(async () => {
-      await saveButton.props.onPress();
-    });
+    await pressAction(renderer.root, 'Save Changes');
 
     expect(authFetch).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenCalledWith(
@@ -287,17 +329,7 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
       'Invalid track identifier',
     );
 
-    // Try delete
-    const trashIcon = renderer.root.findAllByProps({
-      name: 'trash-outline',
-    })[0];
-    let deleteButton = trashIcon.parent;
-    while (deleteButton && deleteButton.type !== TouchableOpacity) {
-      deleteButton = deleteButton.parent;
-    }
-    await act(async () => {
-      deleteButton.props.onPress();
-    });
+    await openDelete(renderer.root);
 
     expect(authFetch).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenCalledWith(
@@ -401,7 +433,7 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
       );
     });
 
-    const posInput = renderer.root.findByProps({ placeholder: 'Track position (e.g. 1 or 1/12)' });
+    const posInput = renderer.root.findByProps({ accessibilityLabel: 'Position in Album' });
     expect(posInput.props.value).toBe('2/10');
 
     // Change position to 5/10
@@ -410,14 +442,7 @@ describe('TrackEditScreen - Stage 8 Slice 6 track normalization & identity', () 
     });
 
     // Trigger Save
-    const saveText = renderer.root.findByProps({ children: 'Save Changes' });
-    let saveButton = saveText.parent;
-    while (saveButton && saveButton.type !== TouchableOpacity) {
-      saveButton = saveButton.parent;
-    }
-    await act(async () => {
-      await saveButton.props.onPress();
-    });
+    await pressAction(renderer.root, 'Save Changes');
 
     expect(authFetch).toHaveBeenCalledWith(
       '/api/tracks/pos-edit-456',

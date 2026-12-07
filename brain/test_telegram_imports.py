@@ -5,6 +5,8 @@ import hashlib
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 import db
 from repositories import imported_playlists, recording_reviews
 from repositories.base import get_connection
@@ -17,6 +19,64 @@ def add_track(title):
     db.add_or_update_track(track_id, f'test-imports/{track_id}.flac', title, None, 'Artist',
                            file_size=50, file_mtime_ns=100)
     return track_id
+
+
+def test_reimport_album_keeps_existing_tracks_or_replaces_the_release(tmp_path, monkeypatch):
+    import metadata
+    from services import telegram_import_service as catalog
+    from services.media_locations import ingest_music_file
+
+    user = {'id': 1, 'role': 'admin'}
+    title = f'Release {uuid4()}'
+    album_source = {'type': 'file', 'album': title, 'album_artist': 'Artist'}
+    music_dir = tmp_path / 'music'
+    monkeypatch.setenv('MUSIC_DIR', str(music_dir))
+
+    def audio_tags(path):
+        return metadata.AudioMetadata(title='Old bonus', album=title, artist='Artist', album_artist='Artist',
+                                      duration=0 if Path(path).name == 'broken.mp3' else 20)
+
+    monkeypatch.setattr(catalog, 'read_audio_metadata', audio_tags)
+    monkeypatch.setattr(metadata, 'read_audio_metadata', audio_tags)
+
+    def entry(position, name, filename):
+        file = tmp_path / filename
+        file.write_bytes(filename.encode())
+        return (position, {**album_source, 'title': name, 'track': position},
+                {'path': str(file), 'sha256': hashlib.sha256(file.read_bytes()).hexdigest()})
+
+    def publish(entry, **options):
+        position, source, artifact = entry
+        return catalog.publish(user['id'], source, artifact, music_dir, position=position, album=True, **options)
+
+    original, album_id = publish(entry(1, 'Song A', 'old.mp3'))
+    bonus, _ = publish(entry(2, 'Old bonus', 'bonus.mp3'))
+    original_path = db.get_track(original)['file_path']
+    new_track = entry(2, 'Song B', 'new-b.mp3')
+    updated_track = entry(1, ' song A ', 'new-a.mp3')
+    assert catalog.existing_album_tracks(album_id, [updated_track[1], new_track[1]]) == {1: original}
+    assert publish(updated_track, selected_album_id=album_id, album_update='append')[0] == original
+    added, _ = publish(new_track, selected_album_id=album_id, album_update='append')
+    assert db.get_track(original)['file_path'] == original_path
+    assert {track['id'] for track in db.get_album_tracks(album_id)} == {original, bonus, added}
+
+    album = catalog.existing_album([updated_track[1]], user)
+    album['token'] = uuid4().hex
+    before = set(music_dir.rglob('*.mp3'))
+    with pytest.raises(ValueError, match='повреждена'):
+        catalog.replace_album(user, album, [updated_track, entry(2, 'Song B', 'broken.mp3')], music_dir)
+    assert set(music_dir.rglob('*.mp3')) == before
+    assert db.get_track(original)['file_path'] == original_path
+    assert {track['id'] for track in db.get_album_tracks(album_id)} == {original, bonus, added}
+
+    assert catalog.replace_album(user, album, [updated_track, new_track], music_dir) == [original, added]
+    assert catalog.replace_album(user, album, [updated_track, new_track], music_dir) == [original, added]
+    assert [track['id'] for track in db.get_album_tracks(album_id)] == [original, added]
+    assert db.get_track(original)['file_path'] != original_path
+    assert (music_dir / original_path).is_file()
+    bonus_path = music_dir / db.get_track(bonus)['file_path']
+    bonus_path.write_bytes(bonus_path.read_bytes() + b'changed tag')
+    assert ingest_music_file(str(bonus_path), source='import')['album_id'] is None
 
 
 def test_scan_preserves_imported_catalog_metadata_and_cover(tmp_path, monkeypatch):

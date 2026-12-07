@@ -5,6 +5,7 @@ let mockSession = { activationId: 'a' },
   mockListener,
   mockStatus = 'available';
 jest.mock('../../../offline', () => ({
+  excludedDownloads: async () => new Set(),
   FAVORITES_COLLECTION: { kind: 'favorites', collectionId: 'favorites' },
   getOfflineSession: () => mockSession,
   isOfflineSessionCurrent: (s) => s === mockSession,
@@ -24,12 +25,12 @@ jest.mock('../../../offline/downloads/runtime', () => ({
   getBackgroundDownloadStatus: () => mockStatus,
 }));
 jest.mock('../../../offline/availability', () => ({
-  readStorageBudget: async () => ({}),
-  readOfflineWaveStatus: async () => ({}),
+  readStorageBudget: jest.fn(async () => ({})),
+  readOfflineWaveStatus: jest.fn(async () => ({})),
   subscribeOfflineAvailability: (cb) => { mockListener = cb; return () => {}; },
 }));
-function Probe({ enabled = true }) {
-  const data = useDownloaded(enabled);
+function Probe({ enabled = true, includeStorageStatus = true }) {
+  const data = useDownloaded(enabled, { includeStorageStatus });
   return (
     <>
       {data
@@ -75,5 +76,20 @@ test('a burst of download events shares a scan and a hidden screen stops refresh
   expect(listSavedCollections).toHaveBeenCalledTimes(calls);
   await act(async () => { tree.update(<Probe />); });
   expect(listSavedCollections).toHaveBeenCalledTimes(calls + 1);
+  await act(async () => tree.unmount());
+});
+
+test('library collections load without a disk inventory or wave scan', async () => {
+  const { readStorageBudget, readOfflineWaveStatus } = require('../../../offline/availability');
+  jest.clearAllMocks();
+  mockSession = { activationId: 'library' };
+  let tree;
+  await act(async () => { tree = TestRenderer.create(<Probe includeStorageStatus={false} />); });
+  expect(tree.toJSON()).toContain('Private:');
+  expect(readStorageBudget).not.toHaveBeenCalled();
+  expect(readOfflineWaveStatus).not.toHaveBeenCalled();
+  await act(async () => { tree.update(<Probe />); });
+  expect(readStorageBudget).toHaveBeenCalledWith(mockSession);
+  expect(readOfflineWaveStatus).toHaveBeenCalledWith(mockSession, {});
   await act(async () => tree.unmount());
 });

@@ -1,4 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
+import { File } from 'expo-file-system';
+import { TextDecoder, TextEncoder } from 'util';
+import NativeFormData from 'react-native/Libraries/Network/FormData';
+import { convertFormDataAsync } from 'expo/src/winter/fetch/convertFormData';
 import {
   setAuthToken,
   logout,
@@ -26,6 +30,7 @@ import {
 } from '../artists';
 
 const mockStore = new Map();
+const { installFormDataPatch } = jest.requireActual('expo/src/winter/FormData');
 
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async (key) => mockStore.get(key) || null),
@@ -307,19 +312,34 @@ describe('shared/api/artists', () => {
         type: 'image/jpeg',
       };
 
-      const result = await updateArtistArtwork('art_123', fileObj);
+      const previousFormData = global.FormData;
+      const previousTextEncoder = global.TextEncoder;
+      class UploadFormData extends NativeFormData {}
+      global.FormData = installFormDataPatch(UploadFormData);
+      global.TextEncoder ??= TextEncoder;
+      try {
+        const result = await updateArtistArtwork('art_123', fileObj);
 
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-      const [calledUrl, calledOptions] = global.fetch.mock.calls[0];
-      expect(calledUrl).toBe(`${SERVER_URL}/api/artists/art_123/artwork`);
-      expect(calledOptions.method).toBe('PUT');
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        const [calledUrl, calledOptions] = global.fetch.mock.calls[0];
+        expect(calledUrl).toBe(`${SERVER_URL}/api/artists/art_123/artwork`);
+        expect(calledOptions.method).toBe('PUT');
+        expect(calledOptions.headers['Content-Type']).toBeUndefined();
+        expect(calledOptions.headers['content-type']).toBeUndefined();
 
-      // Crucial requirement: multipart body MUST NOT set JSON Content-Type
-      expect(calledOptions.headers['Content-Type']).toBeUndefined();
-      expect(calledOptions.headers['content-type']).toBeUndefined();
-
-      expect(calledOptions.body).toBeInstanceOf(FormData);
-      expect(result).toEqual(mockResult);
+        const part = calledOptions.body.get('file');
+        expect(part).toBeInstanceOf(File);
+        expect(part.uri).toBe(fileObj.uri);
+        jest.spyOn(part, 'bytes').mockResolvedValue(Uint8Array.of(65, 66, 67));
+        const { body } = await convertFormDataAsync(calledOptions.body);
+        const encoded = new TextDecoder().decode(body);
+        expect(encoded).toContain('name="file"; filename="image.jpg"');
+        expect(encoded).toContain('\r\n\r\nABC\r\n');
+        expect(result).toEqual(mockResult);
+      } finally {
+        global.FormData = previousFormData;
+        global.TextEncoder = previousTextEncoder;
+      }
     });
 
     it('handles native FormData instance directly', async () => {

@@ -4,6 +4,7 @@ import React, {
   useContext,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -14,7 +15,7 @@ import {
   TouchableOpacity,
   useWindowDimensions,
 } from 'react-native';
-import Animated, { useSharedValue } from 'react-native-reanimated';
+import Animated, { useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { GestureDetector, FlatList } from 'react-native-gesture-handler';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,6 +23,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import QueueItem from '../QueueItem';
 import ArtistSelector from '../../shared/components/ArtistSelector';
+import ShuffleIcon from '../../shared/components/ShuffleIcon';
+import PlayerArtistLine from './PlayerArtistLine';
 import PlayerHeader from './PlayerHeader';
 import playerStyles, { QUEUE_COVER_SIZE, PLAYER_HEADER_CONTENT_GAP } from './playerStyles';
 import { getTrackId } from '../../shared/domain/trackAdapter';
@@ -30,17 +33,80 @@ import { queueKey } from '../../utils/queueIdentity';
 
 const DraggedCell = createContext(null);
 const REPEAT_MODE_KEYS = { off: 'repeatOff', all: 'repeatAll', one: 'repeatOne' };
+const QUEUE_ICON_PATHS = {
+  repeat:
+    'M2 11V9a3 3 0 0 1 3-3h16m-3-3 3 3-3 3M22 13v2a3 3 0 0 1-3 3H3m3-3-3 3 3 3',
+  autoplay:
+    'M14.75 9.25c1-1.15 2.05-1.75 3.5-1.75a4.5 4.5 0 0 1 0 9c-2.25 0-3.75-1.65-6.25-4.5S8 7.5 5.75 7.5a4.5 4.5 0 0 0 0 9c1.45 0 2.5-.6 3.5-1.75',
+  clear:
+    'M3 5.5h16M3 10.5h9M3 15.5h5 ' +
+    'M14 20l-3.1-3.1a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4L16.4 20H14Z ' +
+    'M13.2 13.2l5 5M16.4 20H22',
+};
+
+function QueueActionIcon({ name, active }) {
+  const { colors } = useTheme();
+  const size = name === 'autoplay' ? 26 : 24;
+  const color = active ? colors.onAccent : colors.textPrimary;
+  if (name === 'shuffle') return <ShuffleIcon size={size} color={color} />;
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={name === 'clear' ? 1.8 : 2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <Path d={QUEUE_ICON_PATHS[name]} />
+    </Svg>
+  );
+}
+
 function QueueCell({ index, style, children, ...props }) {
   const draggedIndex = useContext(DraggedCell);
   return (
     <View
       {...props}
+      collapsable={false}
       style={[style, { zIndex: draggedIndex === index ? 10 : 0 }]}
     >
       {children}
     </View>
   );
 }
+
+const QueueRow = React.memo(function QueueRow({
+  item, index, previous, next,
+  playTrack, moveTrack, removeTrack,
+  ...presentation
+}) {
+  const move = (delta) => {
+    const target = delta < 0 ? previous : next;
+    if (target) moveTrack?.(queueKey(item), queueKey(target));
+  };
+  return (
+    <QueueItem
+      {...presentation}
+      item={item}
+      onPress={() => playTrack(item, { source: 'queue', queueIndex: index })}
+      onRemove={() => removeTrack?.(queueKey(item))}
+      onMove={move}
+      canMoveUp={Boolean(previous)}
+      canMoveDown={Boolean(next)}
+    />
+  );
+});
+
+const QUEUE_MASK = (
+  <LinearGradient
+    colors={['black', 'black', 'transparent']}
+    locations={[0, 0.92, 1]}
+    style={StyleSheet.absoluteFill}
+  />
+);
 
 function ModeButton({ label, icon, active, onPress, badge, disabled }) {
   const { colors, radii } = useTheme();
@@ -67,11 +133,7 @@ function ModeButton({ label, icon, active, onPress, badge, disabled }) {
             style={[StyleSheet.absoluteFill, styles.modeActiveFill]}
           />
         )}
-        <Ionicons
-          name={icon}
-          size={22}
-          color={active ? colors.onAccent : colors.textPrimary}
-        />
+        <QueueActionIcon name={icon} active={active} />
         {badge && <Text style={styles.badge}>{badge}</Text>}
       </GlassSurface>
     </TouchableOpacity>
@@ -81,23 +143,17 @@ function ModeButton({ label, icon, active, onPress, badge, disabled }) {
 function QueuePanel({
   queueAnimatedStyle,
   isQueueVisible,
-  isLyricsView,
   queueHeaderSwipeGesture,
   upNextQueue = [],
   playTrack,
   currentTrack,
-  isLiked,
-  onToggleLike,
   onArtistPress,
   onAlbumPress,
   onCloseQueue,
   onClose,
   menuActions,
   handleMenuAction,
-  reverbControl,
   playbackRate,
-  onPlaybackRateChange,
-  onSpeedControlVisibilityChange,
   onCoverLayout,
   controls = {},
 }) {
@@ -113,10 +169,16 @@ function QueuePanel({
   const drag = useRef(null);
   const dragScroll = useSharedValue(0);
   const [preview, setPreview] = useState(null);
+  const [hasOpenedQueue, setHasOpenedQueue] = useState(isQueueVisible);
+  const showQueueContent = isQueueVisible || hasOpenedQueue;
   const latest = useRef(upNextQueue);
   latest.current = upNextQueue;
   const latestControls = useRef(controls);
   latestControls.current = controls;
+
+  useEffect(() => {
+    if (isQueueVisible) setHasOpenedQueue(true);
+  }, [isQueueVisible]);
 
   const cancelDrag = useCallback(() => {
     drag.current = null;
@@ -204,52 +266,123 @@ function QueuePanel({
     [cancelDrag],
   );
 
+  const handleListLayout = useCallback((event) => {
+    viewport.current = event.nativeEvent.layout.height;
+  }, []);
+  const handleListScroll = useCallback((event) => {
+    scroll.current = event.nativeEvent.contentOffset.y;
+    if (drag.current) dragScroll.value = scroll.current - drag.current.scroll;
+  }, [dragScroll]);
+  const getItemLayout = useCallback((_data, index) => ({
+    length: rowHeight,
+    offset: index * rowHeight,
+    index,
+  }), [rowHeight]);
+  const { move, remove, autoplayEnabled, repeatMode } = controls;
+  const reduceMotion = useReducedMotion();
+  const [exits, setExits] = useState([]);
+  const finishExit = useCallback(exit => {
+    setExits(current => current.includes(exit) ? current.filter(row => row !== exit) : current);
+  }, []);
+  const removeRow = useCallback(key => {
+    if (!remove) return;
+    const queue = latest.current;
+    const index = queue.findIndex(track => queueKey(track) === key);
+    if (index < 0) return;
+    const next = queue[index + 1];
+    const exit = { item: queue[index], key, index, nextKey: next && queueKey(next), fadeOnly: reduceMotion };
+    setExits(current => [...current.filter(row => row.key !== key), exit]);
+    remove(key);
+  }, [remove, reduceMotion]);
+
+  // Keep the original keyed cell mounted until its visible height reaches zero.
+  // Playback, taps and dragging still address indices in the live queue.
+  const displayQueue = useMemo(() => {
+    if (!exits.length) return upNextQueue;
+    const rows = [...upNextQueue];
+    for (let i = exits.length - 1; i >= 0; i--) {
+      const exit = exits[i];
+      if (rows.some(track => queueKey(track) === exit.key)) continue;
+      const next = exit.nextKey ? rows.findIndex(track => queueKey(track) === exit.nextKey) : -1;
+      rows.splice(next < 0 ? Math.min(exit.index, rows.length) : next, 0, exit.item);
+    }
+    return rows;
+  }, [upNextQueue, exits]);
+  const emptyList = useMemo(() => (
+    <View style={styles.empty}>
+      <Ionicons name={autoplayEnabled ? 'infinite' : 'list-outline'} size={32} color={colors.textSecondary} />
+      <Text style={styles.emptyTitle}>{translate('queueEmpty')}</Text>
+      <Text style={styles.emptyText}>
+        {repeatMode !== 'off'
+          ? translate('queueEmptyRepeat')
+          : autoplayEnabled
+            ? translate('queueEmptyAutoplay')
+            : translate('queueEmptyPlayNext')}
+      </Text>
+    </View>
+  ), [autoplayEnabled, repeatMode, translate, colors.textSecondary, styles]);
+
+  const renderItem = useCallback(({ item, index: displayIndex }) => {
+    const index = exits.length ? upNextQueue.indexOf(item) : displayIndex;
+    const exit = index < 0 ? exits.find(row => row.item === item) : null;
+    const from = preview?.from;
+    const to = preview?.to;
+    let shift = 0;
+    if (from < to && index > from && index <= to) shift = -rowHeight;
+    if (from > to && index >= to && index < from) shift = rowHeight;
+    return (
+      <QueueRow
+        item={item}
+        exit={exit}
+        onExitEnd={finishExit}
+        index={index}
+        previous={upNextQueue[index - 1]}
+        next={upNextQueue[index + 1]}
+        playTrack={playTrack}
+        moveTrack={move}
+        removeTrack={removeRow}
+        onArtistPress={onArtistPress}
+        onAlbumPress={onAlbumPress}
+        rowHeight={rowHeight}
+        dragging={from === index}
+        dragScroll={dragScroll}
+        shift={shift}
+        onDragStart={startDrag}
+        onDragUpdate={updateDrag}
+        onDragEnd={endDrag}
+      />
+    );
+  }, [preview, rowHeight, upNextQueue, exits, finishExit, playTrack, move, removeRow, onArtistPress,
+    onAlbumPress, dragScroll, startDrag, updateDrag, endDrag]);
+
   return (
     <Animated.View
       style={[StyleSheet.absoluteFill, queueAnimatedStyle]}
-      pointerEvents={isQueueVisible && !isLyricsView ? 'auto' : 'none'}
-      accessibilityElementsHidden={!isQueueVisible || isLyricsView}
+      pointerEvents={isQueueVisible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!isQueueVisible}
     >
       <View style={styles.container}>
         <GestureDetector gesture={queueHeaderSwipeGesture}>
           <Animated.View>
-            <View style={styles.headerOverlay} pointerEvents="box-none">
-              <PlayerHeader
-                styles={playerStyles}
-                handleClose={onClose}
-                displayTitle={currentTrack?.title}
-                menuActions={menuActions}
-                handleMenuAction={handleMenuAction}
-                reverbControl={reverbControl}
-                playbackRate={playbackRate}
-                playbackTrackId={getTrackId(currentTrack)}
-                onPlaybackRateChange={onPlaybackRateChange}
-                onSpeedControlVisibilityChange={onSpeedControlVisibilityChange}
-                leadingActions={(
-                  <TouchableOpacity
-                    onPress={onToggleLike}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isLiked ? translate('removeFromFavorites') : translate('addFavoriteShort')
-                    }
-                    accessibilityState={{ selected: !!isLiked }}
-                    style={styles.like}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  >
-                    <Ionicons
-                      name={isLiked ? 'heart' : 'heart-outline'}
-                      size={22}
-                      color={isLiked ? colors.accent : colors.textPrimary}
-                    />
-                  </TouchableOpacity>
-                )}
-              />
-            </View>
+            {showQueueContent && (
+              <View style={styles.headerOverlay} pointerEvents="box-none">
+                <PlayerHeader
+                  styles={playerStyles}
+                  handleClose={onClose}
+                  displayTitle={currentTrack?.title}
+                  menuActions={menuActions}
+                  handleMenuAction={handleMenuAction}
+                />
+              </View>
+            )}
             <View style={{ height: 11 + PLAYER_HEADER_CONTENT_GAP }} pointerEvents="none" />
-            <View style={styles.nowPlaying} onLayout={(event) => {
-              const { x, y, height } = event.nativeEvent.layout;
-              onCoverLayout?.({ x, y: y + (height - QUEUE_COVER_SIZE) / 2, width: QUEUE_COVER_SIZE, height: QUEUE_COVER_SIZE });
-            }}>
+            <View
+              style={styles.nowPlaying}
+              onLayout={(event) => {
+                const { x, y, height } = event.nativeEvent.layout;
+                onCoverLayout?.({ x, y: y + (height - QUEUE_COVER_SIZE) / 2, width: QUEUE_COVER_SIZE, height: QUEUE_COVER_SIZE });
+              }}
+            >
               <TouchableOpacity
                 onPress={onCloseQueue}
                 accessibilityRole="button"
@@ -259,231 +392,140 @@ function QueuePanel({
                 <View style={styles.currentCover} />
               </TouchableOpacity>
               <View style={styles.currentInfo}>
-                <View style={styles.currentTitleRow}>
-                  <Ionicons
-                    name="musical-notes"
-                    size={14}
-                    color={colors.accent}
-                    style={styles.currentIcon}
+                <Text numberOfLines={1} style={styles.currentTitle}>
+                  {currentTrack?.title}
+                </Text>
+                <PlayerArtistLine playbackRate={playbackRate}>
+                  <ArtistSelector
+                    entity={currentTrack}
+                    identity={getTrackId(currentTrack)}
+                    display={currentTrack?.artist}
+                    onSelect={onArtistPress}
+                    onAlbumSelect={onAlbumPress}
+                    controlStyle={playerStyles.artistButton}
+                    textStyle={styles.currentArtist}
+                    numberOfLines={1}
+                    triggerTestID="queue-artist-button"
                   />
-                  <Text numberOfLines={1} style={styles.currentTitle}>
-                    {currentTrack?.title}
-                  </Text>
-                </View>
-                <ArtistSelector
-                  entity={currentTrack}
-                  identity={getTrackId(currentTrack)}
-                  display={currentTrack?.artist}
-                  onSelect={onArtistPress}
-                  onAlbumSelect={onAlbumPress}
-                  controlStyle={playerStyles.artistButton}
-                  textStyle={styles.currentArtist}
-                  numberOfLines={1}
-                  triggerTestID="queue-artist-button"
-                />
+                </PlayerArtistLine>
               </View>
             </View>
           </Animated.View>
         </GestureDetector>
-        <GlassGroup spacing={spacing.sm} style={styles.modes}>
-          <ModeButton
-            label={
-              controls.shuffleEnabled
-                ? translate('disableShuffle')
-                : translate('shuffleQueue')
-            }
-            icon="shuffle"
-            active={controls.shuffleEnabled}
-            onPress={controls.toggleShuffle}
-            disabled={upNextQueue.length < 2 && !controls.shuffleEnabled}
-          />
-          <ModeButton
-            label={translate('repeatMode', {
-              mode: translate(REPEAT_MODE_KEYS[controls.repeatMode] ?? 'repeatOff'),
-            })}
-            icon="repeat"
-            badge={controls.repeatMode === 'one' ? '1' : null}
-            active={controls.repeatMode && controls.repeatMode !== 'off'}
-            onPress={controls.cycleRepeatMode}
-          />
-          <ModeButton
-            label={
-              controls.autoplayEnabled
-                ? translate('disableAutoplay')
-                : translate('enableAutoplay')
-            }
-            icon="infinite"
-            active={controls.autoplayEnabled}
-            onPress={controls.toggleAutoplay}
-          />
-          <TouchableOpacity
-            onPress={controls.clear}
-            disabled={!canClearQueue}
-            accessibilityRole="button"
-            accessibilityLabel={translate('clearQueue')}
-            accessibilityState={{ disabled: !canClearQueue }}
-            style={[
-              styles.clearQueue,
-              !canClearQueue && styles.modeDisabled,
-            ]}
-          >
-            <GlassSurface
-              variant="control"
-              interactive={canClearQueue}
-              radius={radii.md}
-              tintColor={colors.scrim}
-              style={styles.modeSurface}
-            >
-              <Svg
-                width={22}
-                height={22}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke={colors.textPrimary}
-                strokeWidth={1.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <Path d="M3 5.5h16M3 10.5h9M3 15.5h5" />
-                <Path d="m14 20-3.1-3.1a1 1 0 0 1 0-1.4l5.8-5.8a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4L16.4 20H14Z" />
-                <Path d="m13.2 13.2 5 5M16.4 20H22" />
-              </Svg>
-            </GlassSurface>
-          </TouchableOpacity>
-        </GlassGroup>
-        <DraggedCell.Provider value={preview?.from}>
-          <GlassSurface
-            variant="panel"
-            radius={radii.lg}
-            tintColor={colors.scrim}
-            style={styles.listSurface}
-            testID="queue-list-surface"
-          >
-            <MaskedView
-              style={styles.list}
-              maskElement={
-                <LinearGradient
-                  colors={['black', 'black', 'transparent']}
-                  locations={[0, 0.92, 1]}
-                  style={StyleSheet.absoluteFill}
-                />
-              }
-            >
-              <FlatList
-                ref={list}
-                data={upNextQueue}
-                extraData={preview}
-                keyExtractor={queueKey}
-                CellRendererComponent={QueueCell}
-                scrollEnabled={!preview}
-                removeClippedSubviews={false}
-                onLayout={(event) => {
-                  viewport.current = event.nativeEvent.layout.height;
-                }}
-                onScroll={(event) => {
-                  scroll.current = event.nativeEvent.contentOffset.y;
-                  if (drag.current)
-                    dragScroll.value = scroll.current - drag.current.scroll;
-                }}
-                scrollEventThrottle={16}
-                getItemLayout={(_data, index) => ({
-                  length: rowHeight,
-                  offset: index * rowHeight,
-                  index,
-                })}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.listContent}
-                ListEmptyComponent={
-                  <View style={styles.empty}>
-                    <Ionicons
-                      name={
-                        controls.autoplayEnabled ? 'infinite' : 'list-outline'
-                      }
-                      size={32}
-                      color={colors.textSecondary}
-                    />
-                    <Text style={styles.emptyTitle}>{translate('queueEmpty')}</Text>
-                    <Text style={styles.emptyText}>
-                      {controls.repeatMode !== 'off'
-                        ? translate('queueEmptyRepeat')
-                        : controls.autoplayEnabled
-                          ? translate('queueEmptyAutoplay')
-                          : translate('queueEmptyPlayNext')}
-                    </Text>
-                  </View>
+        {showQueueContent && (
+          <>
+            <GlassGroup spacing={spacing.sm} style={styles.modes}>
+              <ModeButton
+                label={
+                  controls.shuffleEnabled
+                    ? translate('disableShuffle')
+                    : translate('shuffleQueue')
                 }
-                renderItem={({ item, index }) => {
-                  const from = preview?.from;
-                  const to = preview?.to;
-                  const shift =
-                    preview && index !== from
-                      ? from < to && index > from && index <= to
-                        ? -rowHeight
-                        : from > to && index >= to && index < from
-                          ? rowHeight
-                          : 0
-                      : 0;
-                  const move = (delta) => {
-                    const target = upNextQueue[index + delta];
-                    if (target) controls.move?.(queueKey(item), queueKey(target));
-                  };
-                  return (
-                    <QueueItem
-                      item={item}
-                      onArtistPress={onArtistPress}
-                      onAlbumPress={onAlbumPress}
-                      rowHeight={rowHeight}
-                      dragging={preview?.from === index}
-                      dragScroll={dragScroll}
-                      shift={shift}
-                      onPress={() =>
-                        playTrack(item, { source: 'queue', queueIndex: index })
-                      }
-                      onRemove={() => controls.remove?.(queueKey(item))}
-                      onMove={move}
-                      canMoveUp={index > 0}
-                      canMoveDown={index < upNextQueue.length - 1}
-                      onPlayNext={() =>
-                        controls.move?.(queueKey(item), queueKey(upNextQueue[0]))
-                      }
-                      onDragStart={startDrag}
-                      onDragUpdate={updateDrag}
-                      onDragEnd={endDrag}
-                    />
-                  );
-                }}
+                icon="shuffle"
+                active={controls.shuffleEnabled}
+                onPress={controls.toggleShuffle}
+                disabled={upNextQueue.length < 2 && !controls.shuffleEnabled}
               />
-            </MaskedView>
-          </GlassSurface>
-        </DraggedCell.Provider>
-        {controls.undoMessage && (
-          <GlassSurface
-            variant="panel"
-            radius={radii.md}
-            tintColor={colors.scrim}
-            style={styles.notice}
-            accessibilityLiveRegion="polite"
-            testID="queue-undo-notice"
-          >
-            <View style={styles.noticeContent}>
-              <Ionicons
-                name="checkmark-circle-outline"
-                size={18}
-                color={colors.success}
-                style={styles.noticeIcon}
+              <ModeButton
+                label={translate('repeatMode', {
+                  mode: translate(REPEAT_MODE_KEYS[controls.repeatMode] ?? 'repeatOff'),
+                })}
+                icon="repeat"
+                badge={controls.repeatMode === 'one' ? '1' : null}
+                active={controls.repeatMode && controls.repeatMode !== 'off'}
+                onPress={controls.cycleRepeatMode}
               />
-              <Text style={styles.noticeText} numberOfLines={1}>
-                {controls.undoMessage}
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={controls.undo}
-              style={styles.undo}
-              accessibilityRole="button"
-            >
-              <Text style={styles.undoText}>{translate('undo')}</Text>
-            </TouchableOpacity>
-          </GlassSurface>
+              <ModeButton
+                label={
+                  controls.autoplayEnabled
+                    ? translate('disableAutoplay')
+                    : translate('enableAutoplay')
+                }
+                icon="autoplay"
+                active={controls.autoplayEnabled}
+                onPress={controls.toggleAutoplay}
+              />
+              <TouchableOpacity
+                onPress={controls.clear}
+                disabled={!canClearQueue}
+                accessibilityRole="button"
+                accessibilityLabel={translate('clearQueue')}
+                accessibilityState={{ disabled: !canClearQueue }}
+                style={[
+                  styles.clearQueue,
+                  !canClearQueue && styles.modeDisabled,
+                ]}
+              >
+                <GlassSurface
+                  variant="control"
+                  interactive={canClearQueue}
+                  radius={radii.md}
+                  tintColor={colors.scrim}
+                  style={styles.modeSurface}
+                >
+                  <QueueActionIcon name="clear" />
+                </GlassSurface>
+              </TouchableOpacity>
+            </GlassGroup>
+            <DraggedCell.Provider value={preview?.from}>
+              <GlassSurface
+                variant="panel"
+                radius={radii.lg}
+                tintColor={colors.scrim}
+                style={styles.listSurface}
+                testID="queue-list-surface"
+              >
+                <MaskedView style={styles.list} maskElement={QUEUE_MASK}>
+                  <FlatList
+                    ref={list}
+                    data={displayQueue}
+                    extraData={preview}
+                    keyExtractor={queueKey}
+                    CellRendererComponent={QueueCell}
+                    scrollEnabled={!preview}
+                    removeClippedSubviews={false}
+                    onLayout={handleListLayout}
+                    onScroll={handleListScroll}
+                    scrollEventThrottle={16}
+                    getItemLayout={exits.length ? undefined : getItemLayout}
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.listContent}
+                    ListEmptyComponent={emptyList}
+                    renderItem={renderItem}
+                  />
+                </MaskedView>
+              </GlassSurface>
+            </DraggedCell.Provider>
+            {controls.undoMessage && (
+              <GlassSurface
+                variant="panel"
+                radius={radii.md}
+                tintColor={colors.scrim}
+                style={styles.notice}
+                accessibilityLiveRegion="polite"
+                testID="queue-undo-notice"
+              >
+                <View style={styles.noticeContent}>
+                  <Ionicons
+                    name="checkmark-circle-outline"
+                    size={18}
+                    color={colors.success}
+                    style={styles.noticeIcon}
+                  />
+                  <Text style={styles.noticeText} numberOfLines={1}>
+                    {controls.undoMessage}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={controls.undo}
+                  style={styles.undo}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.undoText}>{translate('undo')}</Text>
+                </TouchableOpacity>
+              </GlassSurface>
+            )}
+          </>
         )}
       </View>
     </Animated.View>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useContext, useMemo, useState } from 'react';
 import {
   Alert,
   SectionList,
@@ -10,11 +10,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import TrackCard, { TrackCardContext } from '../../shared/components/TrackCard';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
 import { getOfflineCoverUri } from '../../offline/artwork';
 import { removeOfflineCollection } from '../../offline/collections';
-import { isOfflineSessionCurrent } from '../../offline';
+import { isOfflineSessionCurrent, removeDownloadedTrack } from '../../offline';
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
@@ -200,6 +200,7 @@ export default function DownloadedScreen({
   onPlayTrackList,
   isCovered = false,
 }) {
+  const player = useContext(TrackCardContext);
   const focused = useIsFocused();
   const data = useDownloaded(focused && !isCovered);
   const [busy, setBusy] = useState(null);
@@ -422,55 +423,26 @@ export default function DownloadedScreen({
         renderItem={({ item: track, index, section }) => {
           const state =
             section.collection.progress.tracks[index]?.state || 'queued';
-          const isReady = state === 'ready';
-          const isFailed = state === 'failed';
           const status =
             reasonText(state, ru) ||
             text('Status unavailable', 'Статус недоступен');
-          const contents = (
-            <>
-              <Text style={[s.title, !isReady && s.titlePending]}>
-                {musicLabel(track.title, translate)}
-              </Text>
-              <Text
-                style={[
-                  s.note,
-                  isFailed
-                    ? s.statusFailed
-                    : !isReady
-                      ? s.statusPending
-                      : null,
-                ]}
-              >
-                {track.artist ? `${musicLabel(track.artist, translate)} · ` : ''}
-                {status}
-              </Text>
-            </>
-          );
           return (
             <View style={s.card}>
-              {isReady ? (
-                <TrackRowMenu
-                  track={track}
-                  previewArtwork={getOfflineCoverUri(track.coverArt)}
-                  accessibilityRole="button"
-                  style={s.track}
-                  accessibilityLabel={`${text('Play', 'Воспроизвести')} ${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}`}
-                  onPress={() =>
-                    onPlayTrackList(section.ready, section.readyIndexes[index])
-                  }
-                >
-                  {contents}
-                </TrackRowMenu>
-              ) : (
-                <View
-                  accessible
-                  style={s.track}
-                  accessibilityLabel={`${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}, ${status}`}
-                >
-                  {contents}
-                </View>
-              )}
+            <TrackCard track={track} meta={status} disabled={state !== 'ready'}
+              swipeRemove={{
+                icon: 'trash', color: colors.danger, label: translate('removeDownload'), caption: translate('remove'),
+                onPress: async () => {
+                  try {
+                    const undo = await removeDownloadedTrack(data.session, track.id ?? track.track_id);
+                    if (undo) player?.showUndo('downloadRemoved', undo);
+                  } catch { Alert.alert(translate('removeFailed')); }
+                },
+              }}
+              menuProps={{ previewArtwork: getOfflineCoverUri(track.coverArt) }}
+              accessibilityLabel={state === 'ready'
+                ? `${text('Play', 'Воспроизвести')} ${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}`
+                : `${musicLabel(track.title, translate)}, ${musicLabel(track.artist, translate) || ''}, ${status}`}
+              onPress={() => onPlayTrackList(section.ready, section.readyIndexes[index])} />
             </View>
           );
         }}

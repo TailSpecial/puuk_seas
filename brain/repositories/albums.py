@@ -6,6 +6,7 @@
 разных исполнителей не смешиваются, а параллельные upsert не создают дублей.
 """
 import sqlite3
+from contextlib import closing
 import unicodedata
 from typing import Any, Dict, List, Optional
 
@@ -175,15 +176,79 @@ def get_album_tracks(album_id):
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(f"""
-        SELECT {TRACK_SUMMARY_COLUMNS}, a.title AS album, a.album_artist AS album_title_artist
+        SELECT {TRACK_SUMMARY_COLUMNS}, a.title AS album, a.album_artist AS album_title_artist,
+            t.added_by_user_id, manual.position AS manual_position
         FROM tracks t
         LEFT JOIN albums a ON a.id = t.album_id
+        LEFT JOIN album_track_order manual ON manual.album_id = t.album_id AND manual.track_id = t.id
         WHERE t.album_id = ?
         {TRACKS_ORDER_SQL}
     """, (album_id,))
     tracks = hydrate_track_credits([dict(row) for row in cursor.fetchall()], conn=conn)
     conn.close()
     return tracks
+
+
+def save_album_to_library(user_id: int, album_id: int):
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("SELECT id FROM albums WHERE id = ?", (album_id,)).fetchone():
+            return False
+        conn.execute("""
+            INSERT OR IGNORE INTO user_saved_albums (user_id, album_id, saved_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+        """, (user_id, album_id))
+        return True
+
+
+def remove_album_from_library(user_id: int, album_id: int):
+    with closing(get_connection()) as conn, conn:
+        conn.execute(
+            "DELETE FROM user_saved_albums WHERE user_id = ? AND album_id = ?",
+            (user_id, album_id),
+        )
+
+
+def album_playback_order(tracks):
+    """Keep tag order for tracks without a manual position."""
+    return sorted(tracks, key=lambda track: (
+        track["manual_position"] is None,
+        track["manual_position"],
+    ))
+
+
+def reorder_album_tracks(album_id, track_ids, expected_track_ids, authorize):
+    """Check permissions and save a complete order against the current album."""
+    conn = get_connection()
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute("SELECT id FROM albums WHERE id = ?", (album_id,)).fetchone():
+                return "missing"
+            tracks = conn.execute(f"""
+                SELECT t.id, t.added_by_user_id, manual.position AS manual_position
+                FROM tracks t
+                LEFT JOIN album_track_order manual ON manual.album_id = t.album_id AND manual.track_id = t.id
+                WHERE t.album_id = ?
+                {TRACKS_ORDER_SQL}
+            """, (album_id,)).fetchall()
+            authorize(tracks)
+            current_ids = [track["id"] for track in album_playback_order(tracks)]
+            if len(track_ids) != len(current_ids) or set(track_ids) != set(current_ids):
+                return "conflict"
+            if track_ids == current_ids:
+                return "saved"
+            if expected_track_ids != current_ids:
+                return "conflict"
+            conn.execute("DELETE FROM album_track_order WHERE album_id = ?", (album_id,))
+            conn.executemany(
+                "INSERT INTO album_track_order (album_id, track_id, position) VALUES (?, ?, ?)",
+                [(album_id, track_id, position) for position, track_id in enumerate(track_ids)],
+            )
+            bump_catalog_version(conn)
+            return "saved"
+    finally:
+        conn.close()
 
 
 def get_albums_catalog_rows(album_id=None):

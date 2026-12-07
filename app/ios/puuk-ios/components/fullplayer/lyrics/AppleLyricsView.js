@@ -1,19 +1,26 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import Animated, { useAnimatedStyle, withTiming, runOnJS, Easing, cancelAnimation } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { parseLyricsResult } from '../../../offline/lyrics/provider';
+import { useTranslation } from '../../../shared/localization/useLanguage';
 import { getTrackId } from '../../../shared/domain/trackAdapter';
 import { TopBlurOverlay, BottomBlurOverlay } from '../BlurOverlays';
+import PlayerArtistLine from '../PlayerArtistLine';
 import ReactLyricsBody, { LYRIC_LINE_STYLE } from './ReactLyricsBody';
 import SwiftLyricsBody, { hasSwiftLyrics } from './SwiftLyricsBody';
+
+import { getSettings, addSettingsListener } from '../../../shared/storage/settings';
+
+import { buildLyricStops } from './linerMotion';
+
+const getSmoothLyricScroll = () => getSettings().smoothLyricScroll === true;
 
 const createLyricsStyles = ({
   width,
   height,
   insets,
-  isEffectivelyCompact,
 }) => ({
   appleLyricsContainer: {
     position: 'absolute',
@@ -58,9 +65,6 @@ const createLyricsStyles = ({
   syncedLyricsList: {
     width: width,
     paddingTop: (insets?.top || 47) + 115,
-    paddingBottom: isEffectivelyCompact
-      ? (insets?.bottom || 34) + 160
-      : (insets?.bottom || 34) + 235,
     paddingHorizontal: 30,
   },
   lyricsScrollView: {
@@ -112,7 +116,6 @@ const AppleLyricsView = ({
   player,
   sourceAttemptId,
   isLyricsView,
-  isLyricsMounted,
   currentTrack,
   currentTime: fallbackTime,
   isPlayerVisible,
@@ -122,133 +125,63 @@ const AppleLyricsView = ({
   trackIsLiked,
   displayTitle,
   displayArtist,
+  playbackRate,
   insets,
   width,
   height,
   contentAnimatedStyle,
   lyricsTransition,
-  lyricsRotation,
   lyricsViewAnimatedStyle,
   lyricsMiniHeaderAnimatedStyle,
   lyricsMiniTextAnimatedStyle,
   lyricsMiniHeartAnimatedStyle,
   lyricsContentAnimatedStyle,
-  setIsLyricsView,
-  setIsLyricsMounted,
+  onCloseLyrics,
   lyricsHeaderSwipeGesture,
   onExitCompactMode,
+  isEffectivelyCompact,
   onLyricsCompactChange,
   onRegisterResetTimer,
   isControlsInteractionActive = false,
 }) => {
+  const smoothScroll = useSyncExternalStore(addSettingsListener, getSmoothLyricScroll);
+  const translate = useTranslation();
   const trackId = getTrackId(currentTrack);
-  const parsed = useMemo(() => parseLyricsResult(lyricsResult, trackId), [lyricsResult, trackId]);
-  const isLyricsMountedRef = useRef(false);
-  isLyricsMountedRef.current = isLyricsMounted;
-
-  const [isLyricsCompact, setIsLyricsCompact] = useState(false);
-  const isLyricsCompactRef = useRef(false);
-  isLyricsCompactRef.current = isLyricsCompact;
-  const isEffectivelyCompact = isLyricsView && isLyricsCompact;
+  const visibleLyricsResult = isPlayerVisible ? lyricsResult : undefined;
+  const parsed = useMemo(() => parseLyricsResult(visibleLyricsResult, trackId), [visibleLyricsResult, trackId]);
+  const stops = useMemo(() => smoothScroll && parsed.isSynced ? buildLyricStops(parsed.lines) : [],
+    [parsed, smoothScroll]);
+  const isLyricsCompactRef = useRef(isEffectivelyCompact);
+  isLyricsCompactRef.current = isEffectivelyCompact;
   const inactivityTimerRef = useRef(null);
   const controlsInteractionRef = useRef(isControlsInteractionActive);
   controlsInteractionRef.current = isControlsInteractionActive;
-
-  useEffect(() => {
-    if (onLyricsCompactChange) {
-      onLyricsCompactChange(isLyricsCompact);
-    }
-  }, [isLyricsCompact, onLyricsCompactChange]);
-
-  useEffect(() => {
-    if (isLyricsView) {
-      setIsLyricsMounted(true);
-      isLyricsMountedRef.current = true;
-      cancelAnimation(lyricsTransition);
-      cancelAnimation(lyricsRotation);
-      lyricsTransition.value = withTiming(1, {
-        duration: 750,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
-      });
-      lyricsRotation.value = withTiming(360, {
-        duration: 850,
-        easing: Easing.out(Easing.back(1)),
-      });
-    } else {
-      cancelAnimation(lyricsTransition);
-      cancelAnimation(lyricsRotation);
-      if (!isPlayerVisible) {
-        lyricsTransition.value = 0;
-        lyricsRotation.value = 0;
-        setIsLyricsMounted(false);
-        isLyricsMountedRef.current = false;
-        return;
-      }
-      if (isLyricsMountedRef.current) {
-        lyricsTransition.value = withTiming(
-          0,
-          {
-            duration: 500,
-            easing: Easing.bezier(0.16, 1, 0.3, 1),
-          },
-          (finished) => {
-            if (finished) {
-              runOnJS(setIsLyricsMounted)(false);
-            }
-          },
-        );
-        lyricsRotation.value = withTiming(0, {
-          duration: 500,
-          easing: Easing.out(Easing.cubic),
-        });
-      } else {
-        lyricsTransition.value = 0;
-        lyricsRotation.value = 0;
-        setIsLyricsMounted(false);
-        isLyricsMountedRef.current = false;
-      }
-    }
-  }, [
-    isLyricsView,
-    isPlayerVisible,
-    lyricsTransition,
-    lyricsRotation,
-    setIsLyricsMounted,
-  ]);
 
   const resetInactivityTimer = useCallback(() => {
     if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
     if (isLyricsView && !isLyricsCompactRef.current && !controlsInteractionRef.current) {
       inactivityTimerRef.current = setTimeout(() => {
         isLyricsCompactRef.current = true;
-        setIsLyricsCompact(true);
+        onLyricsCompactChange?.(true);
       }, 3000);
     }
-  }, [isLyricsView]);
+  }, [isLyricsView, onLyricsCompactChange]);
 
   useEffect(() => {
     resetInactivityTimer();
   }, [isControlsInteractionActive, resetInactivityTimer]);
 
   useEffect(() => {
-    if (isLyricsView) {
-      isLyricsCompactRef.current = false;
-      setIsLyricsCompact(false);
-      resetInactivityTimer();
-    } else {
-      isLyricsCompactRef.current = false;
-      setIsLyricsCompact(false);
-      if (inactivityTimerRef.current) {
-        clearTimeout(inactivityTimerRef.current);
-      }
-    }
-  }, [trackId, isLyricsView, resetInactivityTimer]);
+    isLyricsCompactRef.current = false;
+    onLyricsCompactChange?.(false);
+    resetInactivityTimer();
+  }, [trackId, onLyricsCompactChange, resetInactivityTimer]);
 
   const exitCompactMode = useCallback(() => {
     isLyricsCompactRef.current = false;
-    setIsLyricsCompact(false);
+    onLyricsCompactChange?.(false);
     resetInactivityTimer();
-  }, [resetInactivityTimer]);
+  }, [onLyricsCompactChange, resetInactivityTimer]);
 
   const onExitCompactModeRef = useRef(onExitCompactMode);
   onExitCompactModeRef.current = onExitCompactMode;
@@ -282,9 +215,8 @@ const AppleLyricsView = ({
         width,
         height,
         insets,
-        isEffectivelyCompact,
       }),
-    [width, height, insets?.top, insets?.bottom, isEffectivelyCompact],
+    [width, height, insets?.top],
   );
   const renderedHeader = useMemo(() => (
     <GestureDetector gesture={lyricsHeaderSwipeGesture}>
@@ -294,15 +226,20 @@ const AppleLyricsView = ({
         backgroundColor: 'transparent', paddingHorizontal: 30,
       }]}>
         <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}
-          onPress={() => setIsLyricsView(false)} activeOpacity={0.8}>
+          onPress={onCloseLyrics} activeOpacity={0.8}>
           <View style={styles.lyricsMiniArtSpacer} />
           <Animated.View style={[styles.lyricsMiniTextContainer, lyricsMiniTextAnimatedStyle]}>
             <Text style={styles.lyricsMiniTitle} numberOfLines={1}>{displayTitle}</Text>
-            <Text style={styles.lyricsMiniArtist} numberOfLines={1}>{displayArtist}</Text>
+            <PlayerArtistLine playbackRate={playbackRate}>
+              <Text style={styles.lyricsMiniArtist} numberOfLines={1}>{displayArtist}</Text>
+            </PlayerArtistLine>
           </Animated.View>
         </TouchableOpacity>
         <Animated.View style={lyricsMiniHeartAnimatedStyle}>
-          <TouchableOpacity onPress={() => onToggleLike && onToggleLike()}
+          <TouchableOpacity onPress={() => onToggleLike?.()}
+            accessibilityRole="button"
+            accessibilityLabel={translate(trackIsLiked ? 'removeFromFavorites' : 'addToFavorites')}
+            accessibilityState={{ selected: trackIsLiked }}
             hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }} style={styles.lyricsHeartBtn}>
             <Ionicons name={trackIsLiked ? 'heart' : 'heart-outline'} size={24}
               color={trackIsLiked ? '#ff2d55' : '#e5e5ea'} />
@@ -312,11 +249,12 @@ const AppleLyricsView = ({
     </GestureDetector>
   ), [lyricsHeaderSwipeGesture, styles, lyricsMiniHeaderAnimatedStyle,
     lyricsMiniTextAnimatedStyle, lyricsMiniHeartAnimatedStyle, insets?.top,
-    setIsLyricsView, displayTitle, displayArtist, onToggleLike, trackIsLiked]);
+    onCloseLyrics, displayTitle, displayArtist, playbackRate, onToggleLike, trackIsLiked, translate]);
+  const isActive = isLyricsView && !isQueueVisible;
 
   return (
     <>
-      {(isPlayerVisible || isLyricsView || isLyricsMounted) && (
+      {isPlayerVisible && (
         <Animated.View
           style={[
             styles.appleLyricsContainer,
@@ -331,11 +269,9 @@ const AppleLyricsView = ({
               zIndex: 5,
             },
           ]}
-          pointerEvents={
-            !isPlayerVisible || isQueueVisible || !isLyricsView
-              ? 'none'
-              : 'auto'
-          }
+          pointerEvents={isActive ? 'auto' : 'none'}
+          accessibilityElementsHidden={!isActive}
+          importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
         >
           {/* Header changes with track/actions, never with audio position. */}
           {renderedHeader}
@@ -349,7 +285,7 @@ const AppleLyricsView = ({
           >
             {hasSwiftLyrics ? (
               <SwiftLyricsBody
-                key={trackId} parsed={parsed} loading={lyricsResult?.state === 'loading'}
+                key={trackId} stops={stops} smoothScroll={smoothScroll} parsed={parsed} loading={lyricsResult?.state === 'loading'}
                 player={player} sourceAttemptId={sourceAttemptId} fallbackTime={fallbackTime}
                 visible={isPlayerVisible && isLyricsView && !isQueueVisible}
                 compact={isEffectivelyCompact} insets={insets} seekTo={seekTo}
@@ -357,9 +293,9 @@ const AppleLyricsView = ({
                 onInteractionEnd={resetInactivityTimer}
               />
             ) : (
-              <ReactLyricsBody parsed={parsed} lyricsResult={lyricsResult} trackId={trackId}
+              <ReactLyricsBody stops={stops} smoothScroll={smoothScroll} parsed={parsed} lyricsResult={lyricsResult} trackId={trackId}
                 player={player} sourceAttemptId={sourceAttemptId} fallbackTime={fallbackTime}
-                isLyricsView={isLyricsView} isLyricsMounted={isLyricsMounted}
+                isLyricsView={isLyricsView}
                 isPlayerVisible={isPlayerVisible} isQueueVisible={isQueueVisible} seekTo={seekTo}
                 insets={insets} width={width} height={height} styles={styles}
                 isEffectivelyCompact={isEffectivelyCompact} inactivityTimerRef={inactivityTimerRef}

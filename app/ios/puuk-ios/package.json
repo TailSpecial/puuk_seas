@@ -19,7 +19,7 @@
     "lint": "eslint",
     "format": "prettier --write",
     "format:check": "prettier --check",
-    "postinstall": "node scripts/patch-expo-audio.js && node scripts/patch-react-native-menu.js && node scripts/patch-expo-symbols.js"
+    "postinstall": "node scripts/patch-expo-audio.js && node scripts/patch-react-native-menu.js && node scripts/patch-expo-symbols.js && node scripts/patch-segmented-control.js"
   },
   "jest": {
     "preset": "jest-expo",
@@ -39,6 +39,7 @@
     "@react-native-community/slider": "5.2.1",
     "@react-native-masked-view/masked-view": "0.3.2",
     "@react-native-menu/menu": "^2.0.0",
+    "@react-native-segmented-control/segmented-control": "2.5.7",
     "@react-navigation/bottom-tabs": "^7.18.7",
     "@react-navigation/native": "^7.3.7",
     "@react-navigation/native-stack": "^7.17.9",

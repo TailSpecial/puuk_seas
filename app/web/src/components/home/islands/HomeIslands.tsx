@@ -1,5 +1,6 @@
+import { TrackCard } from '../../common/TrackCard';
 import React from 'react';
-import { Play, Pause, Music2, Clock, Heart, Loader2, ListPlus } from 'lucide-react';
+import { Play, Music2, Clock, Heart, Loader2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Track } from '../../../types/track';
 import styles from '../HomeScreen.module.css';
@@ -11,7 +12,6 @@ import { useAuthStore } from '../../../store/useAuthStore';
 import { usePlayerStore } from '../../../store/usePlayerStore';
 
 export interface TrackRowHandlers {
-  isCurrentPlaying: (trackId: string) => boolean;
   onTrackClick: (track: Track) => void;
 }
 
@@ -142,12 +142,10 @@ export const FavoritesCard: React.FC<{ favorites: Track[]; onPlayFirst: () => vo
 
 /** Card 4: "fresh tracks". */
 export const FreshTracksCard: React.FC<
-  { tracks: Track[] } & TrackRowHandlers & { onAddToPlaylist?: (track: Track) => void }
+  { tracks: Track[] } & TrackRowHandlers
 > = ({
   tracks,
-  isCurrentPlaying,
   onTrackClick,
-  onAddToPlaylist,
 }) => (
   <div className={`${styles.glassCard} ${styles.freshTracksCard}`}>
     <div className={styles.cardHeaderWithIcon}>
@@ -163,56 +161,9 @@ export const FreshTracksCard: React.FC<
 
     <div className={styles.pillsList}>
       {tracks.slice(0, 2).map((track) => (
-        <div key={track.id} className={styles.trackPillRow} onClick={() => onTrackClick(track)}>
-          <MiniWaveform isPlaying={isCurrentPlaying(track.id)} />
-
-          <div className={styles.trackPillMeta}>
-            <span className={styles.pillTrackTitle}>{track.title}</span>
-            <span className={styles.pillTrackArtist}>{track.artist}</span>
-          </div>
-
-          <button
-            type="button"
-            className={styles.miniPlayBtn}
-            aria-label={`Воспроизвести ${track.title}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onTrackClick(track);
-            }}
-          >
-            {isCurrentPlaying(track.id) ? (
-              <Pause size={13} fill="currentColor" />
-            ) : (
-              <Play size={13} fill="currentColor" />
-            )}
-          </button>
-
-          {onAddToPlaylist && (
-            <button
-              type="button"
-              className={styles.miniPlayBtn}
-              aria-label={`Добавить ${track.title} в плейлист`}
-              title="Добавить в плейлист"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddToPlaylist(track);
-              }}
-            >
-              <ListPlus size={13} />
-            </button>
-          )}
-        </div>
+        <TrackCard key={track.id} track={track} onPlay={onTrackClick} />
       ))}
     </div>
-  </div>
-);
-
-/** Mini animated waveform doodle used in track pills. */
-export const MiniWaveform: React.FC<{ isPlaying: boolean }> = ({ isPlaying }) => (
-  <div className={styles.waveformDoodle}>
-    <span className={isPlaying ? styles.barAnim1 : ''} />
-    <span className={isPlaying ? styles.barAnim2 : ''} />
-    <span className={isPlaying ? styles.barAnim3 : ''} />
   </div>
 );
 

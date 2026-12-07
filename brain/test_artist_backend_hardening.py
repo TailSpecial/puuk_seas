@@ -208,6 +208,24 @@ class CatalogPathTest(_ArtistFixture):
 
 
 class DetailPathTest(_ArtistFixture):
+    def test_save_artist_in_personal_library(self):
+        path = f"/api/artists/{self.artist_id}"
+        library = path + "/library"
+        saved = "/api/artists/saved"
+        self.assertEqual(self.client.put(library).status_code, 401)
+        self.assertEqual(self.client.put("/api/artists/missing/library", headers=self.user).status_code, 404)
+        for _ in range(2):
+            self.assertEqual(self.client.put(library, headers=self.user).json(), {"is_saved": True})
+        items = [row for row in self.client.get(saved, headers=self.user).json() if row["id"] == self.artist_id]
+        self.assertEqual(len(items), 1)
+        self.assertTrue(items[0]["saved_at"])
+        self.assertTrue(self.client.get(path, headers=self.user).json()["artist"]["is_saved"])
+        self.assertFalse(self.client.get(path, headers=self.admin).json()["artist"]["is_saved"])
+        self.assertNotIn(self.artist_id, [row["id"] for row in self.client.get(saved, headers=self.admin).json()])
+        for _ in range(2):
+            self.assertEqual(self.client.delete(library, headers=self.user).json(), {"is_saved": False})
+        self.assertNotIn(self.artist_id, [row["id"] for row in self.client.get(saved, headers=self.user).json()])
+
     def test_detail_and_catalog_share_identity(self):
         """EV-4: detail resolves the same id/name/counts as the catalog."""
         catalog_item = next(

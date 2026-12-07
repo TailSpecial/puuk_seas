@@ -7,12 +7,13 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-  withTiming,
   withDelay,
   interpolateColor,
   useReducedMotion,
 } from 'react-native-reanimated';
 import { getProgressiveValues, getWaveSpring } from './lyricDepth';
+
+import { movingStop, linerProgress } from './linerMotion';
 
 const useLyricsReducedMotion = useReducedMotion || (() => false);
 
@@ -93,6 +94,10 @@ const AnimatedLyricLine = ({
   index,
   activeIndex,
   targetY = 0,
+  smoothScroll = false,
+  linerStops,
+  linerSeconds,
+  linerRate,
   isActive = false,
   isInitial = false,
   isManualScrolling = false,
@@ -107,10 +112,9 @@ const AnimatedLyricLine = ({
 }) => {
   const translate = useTranslation();
   const reducedMotion = useLyricsReducedMotion();
+  const smoothFollow = smoothScroll && !isManualScrolling;
   const progressive = isManualScrolling
-    ? isActive
-      ? { scale: 1.03, opacity: 1.0, blur: 0 }
-      : { scale: 1.0, opacity: 1.0, blur: 0 }
+    ? { scale: isActive ? 1.03 : 1, opacity: 1 }
     : getProgressiveValues(index, activeIndex);
 
   const spring = getWaveSpring(index, activeIndex, isInitial, isManualScrolling);
@@ -122,9 +126,8 @@ const AnimatedLyricLine = ({
   const lineY = useSharedValue(targetY);
   const lineScale = useSharedValue(progressive.scale);
   const lineOpacity = useSharedValue(progressive.opacity);
-  const colorProgress = useSharedValue(
-    isActive ? 1.0 : (Math.abs(index - activeIndex) <= 1 ? 0.6 : 0.25)
-  );
+  const targetColor = isActive ? 1 : Math.abs(index - activeIndex) <= 1 ? 0.6 : 0.25;
+  const colorProgress = useSharedValue(targetColor);
 
   useLayoutEffect(() => {
     // Initial mount or track reset: snap without animation
@@ -132,7 +135,7 @@ const AnimatedLyricLine = ({
       lineY.value = targetY;
       lineScale.value = progressive.scale;
       lineOpacity.value = progressive.opacity;
-      colorProgress.value = isActive ? 1.0 : (Math.abs(index - activeIndex) <= 1 ? 0.6 : 0.25);
+      colorProgress.value = targetColor;
       return;
     }
 
@@ -155,16 +158,10 @@ const AnimatedLyricLine = ({
       damping: springDamping,
       mass: springMass,
     };
-    const targetColor = isActive
-      ? 1.0
-      : Math.abs(index - activeIndex) <= 1
-        ? 0.6
-        : 0.25;
 
-    // Line switching and opacity/scale/color changes execute identically:
-    // same delay, same spring physics parameters, synchronized movement
+    // Both variants use the same appearance springs. Smooth follow samples Y from audio.
     if (delayMs > 0) {
-      lineY.value = withDelay(delayMs, withSpring(targetY, springConfig));
+      lineY.value = smoothFollow ? targetY : withDelay(delayMs, withSpring(targetY, springConfig));
       lineScale.value = withDelay(
         delayMs,
         withSpring(progressive.scale, springConfig),
@@ -178,7 +175,7 @@ const AnimatedLyricLine = ({
         withSpring(targetColor, springConfig),
       );
     } else {
-      lineY.value = withSpring(targetY, springConfig);
+      lineY.value = smoothFollow ? targetY : withSpring(targetY, springConfig);
       lineScale.value = withSpring(progressive.scale, springConfig);
       lineOpacity.value = withSpring(progressive.opacity, springConfig);
       colorProgress.value = withSpring(targetColor, springConfig);
@@ -189,6 +186,8 @@ const AnimatedLyricLine = ({
     isActive,
     isInitial,
     reducedMotion,
+    smoothFollow,
+    targetColor,
     isManualScrolling,
     index,
     progressive.scale,
@@ -200,10 +199,35 @@ const AnimatedLyricLine = ({
   ]);
 
   const animatedLineStyle = useAnimatedStyle(() => {
+    let y = lineY.value;
+    let trail = 0;
+    if (smoothFollow && !reducedMotion && linerStops?.length) {
+      const seconds = linerSeconds.value;
+      const i = movingStop(linerStops, seconds);
+      if (i >= 0) {
+        const to = linerStops[i];
+        const from = linerStops[i - 1];
+        const distance = Math.abs(index - (from?.row ?? to.row));
+        const p = linerProgress(seconds, to.start, to.end, distance);
+        const travel = to.y - (from?.y ?? 0);
+        y = (from?.y ?? 0) + travel * p;
+        if (seconds < to.end) {
+          const rate = linerRate.value;
+          if (rate > 0) {
+            const earlier = linerProgress(seconds - 0.016 * rate, to.start, to.end, distance);
+            trail = Math.max(-12, Math.min(12, travel * (earlier - p)));
+          }
+        }
+      } else y = 0;
+    }
     return {
+      shadowColor: '#fff',
+      shadowOffset: { width: 0, height: trail },
+      shadowOpacity: Math.min(0.42, Math.abs(trail) * 0.055),
+      shadowRadius: 0.65,
       opacity: lineOpacity.value,
       transform: [
-        { translateY: lineY.value },
+        { translateY: y },
         { scale: lineScale.value },
       ],
       transformOrigin: 'left center',

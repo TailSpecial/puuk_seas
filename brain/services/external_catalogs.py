@@ -43,7 +43,7 @@ def search_lyrics_providers(q: str) -> list:
                 "Connection": "close",
                 "Accept": "application/json",
             },
-            timeout=8,
+            timeout=6,
         )
         if res.status_code == 200:
             raw_list = res.json()
@@ -54,6 +54,7 @@ def search_lyrics_providers(q: str) -> list:
                     album_name = item.get("albumName") or ""
                     synced = item.get("syncedLyrics") or ""
                     plain = item.get("plainLyrics") or ""
+                    has_word_sync = bool(item.get("hasWordSync"))
                     results.append({
                         "id": item.get("id"),
                         "track_name": track_name,
@@ -62,11 +63,13 @@ def search_lyrics_providers(q: str) -> list:
                         "duration": item.get("duration") or 0,
                         "synced_lyrics": synced,
                         "plain_lyrics": plain,
+                        "has_word_sync": has_word_sync,
                         "trackName": track_name,
                         "artistName": artist_name,
                         "albumName": album_name,
                         "syncedLyrics": synced,
                         "plainLyrics": plain,
+                        "hasWordSync": has_word_sync,
                     })
     except Exception as e:
         print("LRCLIB search error:", e)

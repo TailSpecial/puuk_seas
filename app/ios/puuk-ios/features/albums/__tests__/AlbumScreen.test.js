@@ -1,7 +1,11 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { FlatList, TouchableOpacity } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import CollectionActions from '../../../shared/components/CollectionActions';
 import AlbumScreen from '../AlbumScreen';
+import AlbumEditScreen from '../AlbumEditScreen';
+import CollectionOptions from '../../../shared/components/CollectionOptions';
 import { authFetch } from '../../../shared/api/api';
 
 jest.mock('../../../shared/storage/settings', () => ({
@@ -12,9 +16,27 @@ jest.mock('../../../shared/storage/settings', () => ({
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
   authFetch: jest.fn(),
+  getAuthSessionGeneration: () => 1,
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('react-native-reanimated', () => {
+  const { View } = require('react-native');
+  const React = require('react');
+  return {
+    __esModule: true,
+    default: { View, createAnimatedComponent: (component) => component },
+    ReduceMotion: { System: 'system' },
+    useSharedValue: (value) => React.useRef({ value }).current,
+    useAnimatedStyle: (style) => style(),
+    withSpring: (value) => value,
+    runOnJS: (callback) => callback,
+  };
+});
+jest.mock('react-native-gesture-handler', () => ({
+  ...jest.requireActual('react-native-gesture-handler'),
+  GestureDetector: ({ children }) => children,
+}));
 
 jest.mock('@react-navigation/native', () => {
   const React = require('react');
@@ -47,8 +69,9 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
 
   test('starts the complete ordered collection at the selected index', async () => {
     const onPlayTrackList = jest.fn();
-    const tracks = [{ id: 'third', title: 'Z' }, { id: 'first', title: 'A' }, { id: 'second', title: 'M' }];
-    authFetch.mockResolvedValue({ ok: true, json: async () => ({ tracks }) });
+    const tracks = [{ id: 'third', title: 'Z' }, { id: 'first', title: 'A', cover_color: '#d39226' }, { id: 'second', title: 'M' }];
+    const album = { id: 1, title: 'Album', cover_id: 'first', coverArt: 'https://puuk.app/api/cover/first', is_saved: false };
+    authFetch.mockResolvedValue({ ok: true, json: async () => ({ tracks, album }) });
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(<AlbumScreen route={{ params: { albumId: 1, albumTitle: 'Album' } }} navigation={mockNavigation} onPlayTrackList={onPlayTrackList} />);
@@ -58,7 +81,87 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
     await act(async () => { row.props.onPress(); });
     expect(onPlayTrackList.mock.calls[0][0].map((track) => track.id)).toEqual(['third', 'first', 'second']);
     expect(onPlayTrackList.mock.calls[0][1]).toBe(1);
+    const button = (label) => renderer.root.findAllByType(TouchableOpacity)
+      .find(({ props }) => props.accessibilityLabel === label);
+    const actionLabels = ['Скачать альбом', 'Перемешать', 'Играть', 'Добавить в медиатеку'];
+    expect(renderer.root.findAllByType(TouchableOpacity)
+      .map(({ props }) => props.accessibilityLabel)
+      .filter((label) => actionLabels.includes(label))).toEqual(actionLabels);
+    button('Играть').props.onPress();
+    expect(onPlayTrackList).toHaveBeenLastCalledWith(list.props.data, 0);
+    button('Перемешать').props.onPress();
+    expect(onPlayTrackList).toHaveBeenLastCalledWith(list.props.data, 0, { shuffle: true });
+    await act(async () => button('Добавить в медиатеку').props.onPress());
+    expect(authFetch).toHaveBeenCalledWith('/api/albums/1/library', expect.objectContaining({ method: 'PUT' }));
+    await act(async () => button('Убрать из медиатеки').props.onPress());
+    expect(authFetch).toHaveBeenCalledWith('/api/albums/1/library', expect.objectContaining({ method: 'DELETE' }));
+    expect(button('Добавить в медиатеку').props.disabled).toBe(false);
+    const gradient = renderer.root.findAllByProps({ testID: 'album-cover-gradient' })
+      .find(({ props }) => props.colors);
+    expect(gradient.props.colors[0]).not.toBe('#202024');
+    expect(gradient.props.colors.at(-1)).toBe('#000');
+    const options = renderer.root.findByType(CollectionOptions);
+    options.props.onSelect('edit');
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      'AlbumEdit', { albumId: 1, album: expect.objectContaining(album) },
+    );
     await act(async () => { renderer.unmount(); });
+  });
+
+  test('saves a new track order and shows a complete release date as day.month.year', async () => {
+    const album = { id: 'alb-1', title: 'Test Album', year: '2021-08-06', can_reorder: true };
+    const tracks = [
+      { id: 'one', title: 'First', track_number: '1' },
+      { id: 'two', title: 'Second', track_number: '2' },
+    ];
+    const sorted = [tracks[1], tracks[0]];
+    authFetch.mockImplementation(async (path) => ({
+      ok: true,
+      json: async () => path.endsWith('track-order')
+        ? { album: { ...album, has_custom_order: true }, tracks: sorted }
+        : { album, tracks },
+    }));
+    const onPlayTrackList = jest.fn();
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <AlbumScreen route={mockRoute} navigation={mockNavigation} onPlayTrackList={onPlayTrackList} />,
+      );
+    });
+    const list = () => renderer.root.findByType(FlatList);
+    const screenButtons = () => renderer.root.findAllByType(TouchableOpacity);
+    expect(renderer.root.findAllByProps({ children: '06.08.2021 · 2 трека' }).length).toBeGreaterThan(0);
+    expect(screenButtons().some(({ props }) => props.accessibilityLabel === 'Порядок треков')).toBe(false);
+    await act(async () => renderer.root.findByType(CollectionOptions).props.onSelect('edit'));
+    const [page, params] = mockNavigation.navigate.mock.calls.at(-1);
+    expect(page).toBe('AlbumEdit');
+    let editor;
+    await act(async () => {
+      editor = TestRenderer.create(<AlbumEditScreen route={{ params }} navigation={mockNavigation} />);
+    });
+    const buttons = () => editor.root.findAllByType(TouchableOpacity);
+    await act(async () => buttons().find(({ props }) =>
+      props.accessibilityLabel === 'Порядок треков').props.onPress());
+    const gesture = editor.root.findAllByType(GestureDetector)
+      .map(({ props }) => props.gesture.handlers).find((handlers) => handlers.onUpdate);
+    await act(async () => {
+      gesture.onTouchesDown({ changedTouches: [{ x: 300, y: 78 }] }, { fail: jest.fn() });
+      gesture.onStart();
+      gesture.onUpdate({ translationY: -52 });
+      gesture.onFinalize({ translationY: -52 }, true);
+    });
+    expect(editor.root.findByType(FlatList).props.data.map(({ id }) => id)).toEqual(['two', 'one']);
+    await act(async () => buttons().find(({ props }) => props.children.props.children === 'Сохранить').props.onPress());
+    expect(authFetch).toHaveBeenCalledWith('/api/albums/alb-1/track-order', expect.objectContaining({
+      method: 'PUT',
+      body: { expected_track_ids: ['one', 'two'], track_ids: ['two', 'one'] },
+    }));
+    const tracksAfter = list().props.data;
+    expect(tracksAfter.map(({ id }) => id)).toEqual(['two', 'one']);
+    expect(list().props.renderItem({ item: tracksAfter[0], index: 0 }).props.number).toBe(1);
+    screenButtons().find(({ props }) => props.accessibilityLabel === 'Играть').props.onPress();
+    expect(onPlayTrackList).toHaveBeenCalledWith(tracksAfter, 0);
+    await act(async () => { editor.unmount(); renderer.unmount(); });
   });
 
   test('нормализует legacy track_id, сохраняет все поля и генерирует fallback coverArt', async () => {
@@ -243,14 +346,9 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
 
     // EV-15: Year and track count remain visible when album artist is tappable
     const yearNodes = renderer.root.findAll(
-      (node) => node.type === 'Text' && node.props.children === '2024',
+      (node) => node.type === 'Text' && node.props.children === '2024 · 8 треков',
     );
     expect(yearNodes.length).toBeGreaterThan(0);
-
-    const trackCountNodes = renderer.root.findAll(
-      (node) => node.type === 'Text' && node.props.children === '8 треков',
-    );
-    expect(trackCountNodes.length).toBeGreaterThan(0);
 
     const trackArtist = renderer.root.findByProps({ children: 'Track Guest' });
     expect(trackArtist.parent.type).not.toBe('TouchableOpacity');
@@ -282,9 +380,10 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
     const metaNodes = renderer.root.findAll(
       (node) =>
         node.type === 'Text' &&
-        node.props.children === 'Artist B · 2023 · 5 треков',
+        node.props.children === '2023 · 5 треков',
     );
     expect(metaNodes.length).toBeGreaterThan(0);
+    expect(renderer.root.findAll((node) => node.type === 'Text' && node.props.children === 'Artist B').length).toBeGreaterThan(0);
 
     const artistButtons = renderer.root.findAll(
       (node) =>
@@ -366,19 +465,19 @@ describe('AlbumScreen - Stage 8 Slice 5 track normalization & identity', () => {
       );
     });
 
-    const playBtn = renderer.root.findByProps({ testID: 'album-play-button' });
+    const actions = renderer.root.findByType(CollectionActions);
     await act(async () => {
-      playBtn.props.onPress();
+      actions.props.onPlay();
     });
     expect(onPlayTrackList.mock.calls[0][0].map((t) => t.id)).toEqual(['t-1', 't-2']);
     expect(onPlayTrackList.mock.calls[0][1]).toBe(0);
 
-    const shuffleBtn = renderer.root.findByProps({ testID: 'album-shuffle-button' });
     await act(async () => {
-      shuffleBtn.props.onPress();
+      actions.props.onShuffle();
     });
     expect(onPlayTrackList).toHaveBeenCalledTimes(2);
     expect(onPlayTrackList.mock.calls[1][0].map((t) => t.id).sort()).toEqual(['t-1', 't-2']);
     expect(onPlayTrackList.mock.calls[1][1]).toBe(0);
+    expect(onPlayTrackList.mock.calls[1][2]).toEqual({ shuffle: true });
   });
 });

@@ -1,13 +1,17 @@
+import { markTabTrace } from '../../shared/diagnostics/tabTrace';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { chunkTracksIntoColumns } from '../catalog/RecentlyListenedSection';
 import { useLibraryListening } from './LibraryListeningContext';
-import { useLibraryAccent } from './libraryTheme';
-import { useTheme, useThemedStyles } from '../../shared/theme';
+import LibrarySearchResults from './LibrarySearchResults';
+import { libraryColors, useLibraryAccent } from './libraryTheme';
+import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
-import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
-import CatalogTrackRow from '../catalog/CatalogTrackRow';
+import EntityPreviewMenu, { hasNativePreviewMenu } from '../../shared/components/EntityPreviewMenu';
+import TabContentPlaceholder from '../../shared/components/TabContentPlaceholder';
+import TrackCard from '../../shared/components/TrackCard';
 import useDownloaded from '../downloads/useDownloaded';
+import { confirmDeletePlaylist, playlistManagementActions } from '../playlists/playlistManagement';
 import { overlayFavorites } from '../../offline/collections/runtime';
 import {
   getRatingOverlay,
@@ -23,15 +27,17 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
+  Platform,
+  PlatformColor,
+  UIManager,
   TouchableOpacity,
   FlatList,
-  ScrollView,
   useWindowDimensions,
   Alert,
   ActionSheetIOS,
   RefreshControl,
-  ActivityIndicator,
   DeviceEventEmitter,
 } from 'react-native';
 // Gesture-aware carousels keep their horizontal swipe instead of handing it
@@ -39,6 +45,8 @@ import {
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { SymbolView } from 'expo-symbols';
+import { MenuView } from '@react-native-menu/menu';
+import NativeSegmentedControl from '@react-native-segmented-control/segmented-control';
 
 import CoverImage from '../../shared/media/CoverImage';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
@@ -54,25 +62,28 @@ import {
   normalizeTrack,
 } from '../../shared/domain/trackAdapter';
 
-const playlistManagementActions = [
-  { id: 'rename', label: 'rename', image: 'pencil' },
-  {
-    id: 'delete',
-    label: 'deletePlaylist',
-    image: 'trash',
-    attributes: { destructive: true },
-  },
-];
 const playlistActions = [
   { id: 'open', label: 'openPlaylist', image: 'arrow.up.right' },
   ...playlistManagementActions,
 ];
 const libraryFilters = [
-  { value: 'all', label: 'libraryAll' },
-  { value: 'album', label: 'albums' },
-  { value: 'playlist', label: 'playlists' },
+  { value: 'all', label: 'libraryAll', emptyLabel: 'libraryEmpty' },
+  { value: 'album', label: 'albums', emptyLabel: 'libraryNoAlbums' },
+  { value: 'playlist', label: 'playlists', emptyLabel: 'libraryNoPlaylists' },
+  { value: 'artist', label: 'artists', emptyLabel: 'libraryNoArtists' },
 ];
 const librarySortLabels = ['librarySortByDate', 'librarySortByName'];
+const secondaryControlLabel = Platform.OS === 'ios' ? PlatformColor('secondaryLabel') : libraryColors.secondaryText;
+
+function SavedControlSurface({ style, children }) {
+  const styles = useThemedStyles(createStyles);
+  return (
+    <GlassSurface variant="control" style={[styles.controlSurface, style]}>
+      {children}
+    </GlassSurface>
+  );
+}
+
 function libraryDate(value) {
   if (!value) return 0;
   // SQLite's CURRENT_TIMESTAMP has no zone suffix and uses UTC.
@@ -104,8 +115,8 @@ function LibraryCollectionCard({
   fallback,
   accentColor,
   onPress,
-  styles,
 }) {
+  const styles = useThemedStyles(createStyles);
   return (
     <EntityPreviewMenu
       preview={{ title, subtitle: detail, symbol }}
@@ -150,60 +161,80 @@ export default function LibraryScreen({
   onPressEllipsis,
   currentUser,
   isActive = true,
+  canLoad = true,
 }) {
+  const userId = currentUser?.id;
   const translate = useTranslation();
   const language = useLanguage();
-  const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const actionColor = useLibraryAccent();
   const { favorites, setFavorites, history, setHistory } = useLibraryListening();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const recentColumns = useMemo(() => chunkTracksIntoColumns(history.slice(0, 8)), [history]);
   const columnWidth = recentColumns.length > 1 ? Math.round((width - 40) * 0.90) : width - 40;
   const [playlists, setPlaylists] = useState([]);
   const [savedAlbums, setSavedAlbums] = useState([]);
+  const [savedArtists, setSavedArtists] = useState([]);
+  const [collectionStatus, setCollectionStatus] = useState('loading');
   const [filter, setFilter] = useState('all');
   const [sortIndex, setSortIndex] = useState(0);
+  const [query, setQuery] = useState('');
+  const searchTerm = query.trim().toLowerCase();
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  React.useLayoutEffect(() => {
+    markTabTrace(isLoading ? 'library-placeholder-commit' : 'library-content-commit');
+  }, [isLoading]);
   const listRef = useRef(null);
   const libraryAbortRef = useRef(null);
   const userGenerationRef = useRef(0);
   const wasActiveRef = useRef(isActive);
-  const downloads = useDownloaded(isActive && !!currentUser);
+  const downloads = useDownloaded(canLoad && isActive && !!currentUser, { includeStorageStatus: false });
   const offline = useMemo(() => {
     if (!downloads) return null;
-    const ready = new Set();
+    const ready = new Map();
     let cover;
     for (const { progress, tracks } of downloads.collections) {
       progress.tracks.forEach(({ trackId, state }, index) => {
         if (state !== 'ready') return;
-        ready.add(trackId);
-        cover ||= tracks?.[index]?.coverArt;
+        const track = tracks?.[index];
+        if (!ready.has(trackId) || track) ready.set(trackId, track);
+        cover ||= track?.coverArt;
       });
     }
-    return { count: ready.size, cover };
+    return { count: ready.size, cover, tracks: [...ready.values()].filter(Boolean) };
   }, [downloads]);
 
-  const gridItems = useMemo(() => {
-    const albums = filter === 'playlist' ? [] : savedAlbums.map((album) => ({
+  const collections = useMemo(() => {
+    const albums = savedAlbums.map((album) => ({
       type: 'album',
       entity: album,
       key: `album-${album.id}`,
       title: album.title,
       date: libraryDate(album.saved_at),
     }));
-    const lists = filter === 'album' ? [] : playlists.map((playlist) => ({
+    const artists = savedArtists.map((artist) => ({
+      type: 'artist',
+      entity: artist,
+      key: `artist-${artist.id}`,
+      title: artist.name,
+      date: libraryDate(artist.saved_at),
+    }));
+    const lists = playlists.map((playlist) => ({
       type: 'playlist',
       entity: playlist,
       key: `playlist-${playlist.id}`,
       title: playlist.name,
       date: libraryDate(playlist.created_at),
     }));
-    return [...albums, ...lists].sort(sortIndex === 1
+    const sort = sortIndex === 1
       ? (a, b) => (a.title ?? '').localeCompare(b.title ?? '', language, { sensitivity: 'base' })
-      : (a, b) => b.date - a.date);
-  }, [filter, savedAlbums, playlists, sortIndex, language]);
+      : (a, b) => b.date - a.date;
+    return [...albums, ...artists, ...lists].sort((a, b) =>
+      Number(a.entity.is_saved === false) - Number(b.entity.is_saved === false) || sort(a, b));
+  }, [savedAlbums, savedArtists, playlists, sortIndex, language]);
+  const gridItems = useMemo(() => filter === 'all' ? collections
+    : collections.filter((item) => item.type === filter), [collections, filter]);
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(
@@ -219,10 +250,11 @@ export default function LibraryScreen({
 
   const fetchLibraryData = useCallback(
     async (forceRefresh = false) => {
-      if (!currentUser) {
+      if (userId == null) {
         setFavorites([]);
         setPlaylists([]);
         setSavedAlbums([]);
+        setSavedArtists([]);
         setHistory([]);
         setIsLoading(false);
         setIsRefreshing(false);
@@ -241,6 +273,7 @@ export default function LibraryScreen({
       }
       const controller = new AbortController();
       libraryAbortRef.current = controller;
+      setCollectionStatus(status => status === 'ready' ? status : 'loading');
 
       const session = getOfflineSession();
       const canUpdate = () =>
@@ -248,71 +281,77 @@ export default function LibraryScreen({
         userGenerationRef.current === currentGeneration &&
         getOfflineSession() === session &&
         (!session || isOfflineSessionCurrent(session));
-      if (session) {
-        const snapshot = await readCollection(
-          session,
-          FAVORITES_COLLECTION,
-        ).catch(() => null);
-        if (!canUpdate()) return;
-        if (snapshot) {
-          const projected = overlayFavorites(snapshot.tracks, await getRatingOverlay(session));
-          if (!canUpdate()) return;
-          setFavorites(projected);
-          setIsLoading(false);
-        }
-      }
-
       try {
         await Promise.allSettled([
           (async () => {
-            if (session) await waitForOutboxDrain(session);
+            if (session) {
+              const snapshot = await readCollection(session, FAVORITES_COLLECTION).catch(() => null);
+              if (!canUpdate()) return;
+              if (snapshot) {
+                const ratings = await getRatingOverlay(session);
+                if (!canUpdate()) return;
+                setFavorites(overlayFavorites(snapshot.tracks, ratings));
+                setIsLoading(false);
+              }
+              await waitForOutboxDrain(session);
+            }
             if (!canUpdate()) return;
             return fetchCatalogWithCache('/api/favorites', {
-            key: 'favorites',
-            userId: currentUser.id,
-            serverUrl: SERVER_URL,
-            ttlMs: DEFAULT_TTL_MS.favorites,
-            forceRefresh,
-            signal: controller.signal,
-            transform: normalizeTracks,
-            onData: async (data) => {
-              const projected = session
-                ? overlayFavorites(
-                    Array.isArray(data) ? data : [],
-                    await getRatingOverlay(session),
-                  )
-                : data;
-              if (canUpdate()) {
-                setFavorites(Array.isArray(projected) ? projected : []);
-                setIsLoading(false);
-              }
-            },
+              key: 'favorites',
+              userId,
+              serverUrl: SERVER_URL,
+              ttlMs: DEFAULT_TTL_MS.favorites,
+              forceRefresh,
+              signal: controller.signal,
+              transform: normalizeTracks,
+              onData: async (data) => {
+                const projected = session
+                  ? overlayFavorites(
+                      Array.isArray(data) ? data : [],
+                      await getRatingOverlay(session),
+                    )
+                  : data;
+                if (canUpdate()) {
+                  setFavorites(Array.isArray(projected) ? projected : []);
+                  setIsLoading(false);
+                }
+              },
             });
           })(),
-          fetchCatalogWithCache('/api/playlists', {
-            key: 'playlists',
-            userId: currentUser.id,
-            serverUrl: SERVER_URL,
-            ttlMs: DEFAULT_TTL_MS.playlists,
-            forceRefresh,
-            signal: controller.signal,
-            transform: normalizePlaylists,
-            onData: (data) => {
+          Promise.all([
+            fetchCatalogWithCache('/api/playlists', {
+              key: 'playlists',
+              userId,
+              serverUrl: SERVER_URL,
+              ttlMs: DEFAULT_TTL_MS.playlists,
+              forceRefresh,
+              signal: controller.signal,
+              transform: normalizePlaylists,
+              onData: (data) => {
+                if (canUpdate()) {
+                  setPlaylists(Array.isArray(data) ? data : []);
+                  setIsLoading(false);
+                }
+              },
+            }),
+            ...[['albums', setSavedAlbums], ['artists', setSavedArtists]].map(async ([kind, setItems]) => {
+              const response = await authFetch(`/api/${kind}/saved`, { signal: controller.signal });
+              // Older servers only expose saved albums.
+              const unsupported = kind === 'artists' && response.status === 404;
+              if (!response.ok && !unsupported) throw new Error(`Saved ${kind} unavailable`);
+              const items = unsupported ? [] : await response.json();
               if (canUpdate()) {
-                setPlaylists(Array.isArray(data) ? data : []);
+                setItems(Array.isArray(items) ? items : []);
                 setIsLoading(false);
               }
-            },
-          }),
-          (async () => {
-            const response = await authFetch('/api/albums/saved', { signal: controller.signal });
-            if (!response.ok) return;
-            const albums = await response.json();
-            if (canUpdate()) setSavedAlbums(Array.isArray(albums) ? albums : []);
-          })(),
+            }),
+          ]).then(
+            () => { if (canUpdate()) setCollectionStatus('ready'); },
+            () => { if (canUpdate()) setCollectionStatus('error'); },
+          ),
           fetchCatalogWithCache('/api/history', {
             key: 'history',
-            userId: currentUser.id,
+            userId,
             serverUrl: SERVER_URL,
             ttlMs: DEFAULT_TTL_MS.history,
             forceRefresh,
@@ -343,14 +382,16 @@ export default function LibraryScreen({
         }
       }
     },
-    [currentUser, setFavorites, setHistory],
+    [userId, setFavorites, setHistory],
   );
 
   useEffect(() => {
-    if (!currentUser) {
+    if (!canLoad) return;
+    if (userId == null) {
       setFavorites([]);
       setPlaylists([]);
       setSavedAlbums([]);
+      setSavedArtists([]);
       setHistory([]);
       setIsLoading(false);
       setIsRefreshing(false);
@@ -360,6 +401,7 @@ export default function LibraryScreen({
     setFavorites([]);
     setPlaylists([]);
     setSavedAlbums([]);
+    setSavedArtists([]);
     setHistory([]);
     setIsLoading(true);
     fetchLibraryData(false);
@@ -368,21 +410,36 @@ export default function LibraryScreen({
         libraryAbortRef.current.abort();
       }
     };
-  }, [fetchLibraryData, currentUser?.id, setFavorites, setHistory]);
+  }, [canLoad, fetchLibraryData, userId, setFavorites, setHistory]);
 
   useEffect(() => {
-    if (isActive && !wasActiveRef.current && currentUser) {
+    if (canLoad && isActive && !wasActiveRef.current && userId != null) {
       fetchLibraryData();
     }
     wasActiveRef.current = isActive;
-  }, [isActive, fetchLibraryData, currentUser]);
+  }, [isActive, canLoad, fetchLibraryData, userId]);
 
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
     fetchLibraryData(true);
   }, [fetchLibraryData]);
 
-  // Create new playlist
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('PUUK_HISTORY_CHANGED', change => {
+      if (change.userId === userId) fetchLibraryData(true);
+    });
+    return () => sub.remove();
+  }, [fetchLibraryData, userId]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (userId != null) fetchLibraryData(true);
+    };
+    const metadata = DeviceEventEmitter.addListener('PUUK_PLAYLIST_METADATA_CHANGED', refresh);
+    const saved = DeviceEventEmitter.addListener('PUUK_LIBRARY_COLLECTION_CHANGED', refresh);
+    return () => { metadata.remove(); saved.remove(); };
+  }, [fetchLibraryData, userId]);
+
   const handleCreatePlaylist = useCallback(() => {
     Alert.prompt(
       translate('newPlaylist'),
@@ -482,7 +539,6 @@ export default function LibraryScreen({
     return () => sub.remove();
   }, [currentUser?.id, setFavorites, setHistory]);
 
-  // Playlist management menu (rename, delete)
   const handlePlaylistLongPress = (playlist) => {
     ActionSheetIOS.showActionSheetWithOptions(
       {
@@ -503,72 +559,10 @@ export default function LibraryScreen({
   };
 
   const selectPlaylistAction = (playlist, action) => {
-    if (action === 'rename') {
-      Alert.prompt(
-        translate('rename'),
-        translate('renamePlaylistPrompt'),
-        [
-          { text: translate('cancel'), style: 'cancel' },
-          {
-            text: translate('save'),
-            onPress: async (newName) => {
-              const trimmed = newName?.trim();
-              if (!trimmed) return;
-              try {
-                const res = await authFetch(
-                  `/api/playlists/${playlist.id}`,
-                  {
-                    method: 'PATCH',
-                    body: { name: trimmed },
-                  },
-                );
-                if (res.ok) {
-                  await removeCachedCatalog('playlists', {
-                    userId: currentUser?.id,
-                    serverUrl: SERVER_URL,
-                  });
-                  fetchLibraryData(true);
-                }
-              } catch (e) {
-                Alert.alert(translate('error'), translate('updatePlaylistFailed'));
-              }
-            },
-          },
-        ],
-        'plain-text',
-        playlist.name,
-      );
+    if (action === 'edit') {
+      navigation.navigate('PlaylistEdit', { playlistId: playlist.id, playlistName: playlist.name });
     } else if (action === 'delete') {
-      Alert.alert(
-        translate('deletePlaylistQuestion'),
-        translate('deletePlaylistPrompt', { name: playlist.name }),
-        [
-          { text: translate('cancel'), style: 'cancel' },
-          {
-            text: translate('delete'),
-            style: 'destructive',
-            onPress: async () => {
-              try {
-                const res = await authFetch(
-                  `/api/playlists/${playlist.id}`,
-                  {
-                    method: 'DELETE',
-                  },
-                );
-                if (res.ok) {
-                  await removeCachedCatalog('playlists', {
-                    userId: currentUser?.id,
-                    serverUrl: SERVER_URL,
-                  });
-                  fetchLibraryData(true);
-                }
-              } catch (e) {
-                Alert.alert(translate('error'), translate('deletePlaylistFailed'));
-              }
-            },
-          },
-        ],
-      );
+      confirmDeletePlaylist(playlist, { translate, userId, onDeleted: () => fetchLibraryData(true) });
     }
   };
 
@@ -618,60 +612,188 @@ export default function LibraryScreen({
         {playlist.name}
       </Text>
       <Text style={styles.playlistCardSubtitle} numberOfLines={1}>
-        {translate('libraryPlaylistDetail', {
+        {translate(playlist.is_saved === false ? 'libraryPublicPlaylistDetail' : 'libraryPlaylistDetail', {
           count: translate('trackCount', { count: playlist.track_count ?? 0 }),
         })}
       </Text>
     </EntityPreviewMenu>
   );
 
+  const sortActions = librarySortLabels.map((id, index) => ({
+    id,
+    title: translate(id),
+    state: index === sortIndex ? 'on' : 'off',
+  }));
+  const sortLabel = `${translate('librarySort')}, ${sortActions[sortIndex].title}`;
+  const filterLabels = libraryFilters.map(({ label }) => translate(label));
+  const compactSort = width < (language === 'ru' ? 410 : 365) || fontScale > 1.15;
+  const sortButtonContent = (
+    <>
+      <LibrarySymbol name="arrow.up.arrow.down" fallback="swap-vertical" size={15} color={secondaryControlLabel} />
+      {!compactSort && <Text style={styles.sortText} numberOfLines={1}>{sortActions[sortIndex].title}</Text>}
+    </>
+  );
   const openSortOptions = () => {
     ActionSheetIOS.showActionSheetWithOptions({
       title: translate('librarySort'),
-      options: [...librarySortLabels.map((label) => translate(label)), translate('cancel')],
-      cancelButtonIndex: librarySortLabels.length,
+      options: [...sortActions.map(({ title }) => title), translate('cancel')],
+      cancelButtonIndex: sortActions.length,
     }, (index) => {
       if (librarySortLabels[index]) setSortIndex(index);
     });
   };
 
   const favoritesTitle = translate('favorites');
+  const featured = [
+    {
+      key: 'favorites',
+      title: favoritesTitle,
+      detail: translate('trackCount', { count: favorites.length }),
+      cover: favorites.find((track) => track.coverArt)?.coverArt,
+      symbol: 'heart.fill',
+      fallback: 'heart',
+      onPress: () => navigation.navigate('Playlist', { playlistId: 'favorites', playlistName: favoritesTitle }),
+    },
+    {
+      key: 'downloaded',
+      title: translate('downloaded'),
+      detail: offline ? translate('libraryOfflineCount', { count: translate('trackCount', { count: offline.count }) }) : null,
+      cover: offline?.cover,
+      symbol: 'arrow.down.circle',
+      fallback: 'arrow-down-circle-outline',
+      onPress: () => navigation.navigate('Downloaded'),
+    },
+  ];
+
+  const renderCollection = (item) => {
+    if (item.type === 'artist') {
+      return (
+        <LibraryCollectionCard
+          title={item.title}
+          detail={translate('artist')}
+          cover={item.entity.artwork_url}
+          symbol="music.mic"
+          fallback="mic-outline"
+          accentColor={actionColor}
+          onPress={() => navigation.navigate('ArtistDetail', { artistId: item.entity.id })}
+        />
+      );
+    }
+    if (item.type === 'album') return renderAlbumCard(item.entity);
+    if (item.type === 'playlist') return renderPlaylistCard(item.entity);
+    const { key, ...card } = item;
+    return <LibraryCollectionCard {...card} accentColor={actionColor} />;
+  };
+  const renderCollectionPair = (pair) => (
+    <View style={[styles.gridRow, styles.featuredRow]}>
+      {pair.map((item) => <View key={item.key} style={styles.gridCell}>{renderCollection(item)}</View>)}
+    </View>
+  );
   const savedFilters = (
     <View style={styles.filters}>
-      <View style={[styles.groupedSurface, styles.segments]}>
-        {libraryFilters.map(({ value, label }) => (
-          <TouchableOpacity
-            key={value}
-            accessibilityRole="button"
-            accessibilityState={{ selected: filter === value }}
-            activeOpacity={0.65}
-            onPress={() => setFilter(value)}
-            style={[styles.filterButton, filter === value && styles.filterSelected]}
+      {Platform.OS === 'ios' && UIManager.hasViewManagerConfig('RNCSegmentedControl') ? (
+        <NativeSegmentedControl
+          style={styles.nativeSegments}
+          appearance="dark"
+          values={filterLabels}
+          selectedIndex={libraryFilters.findIndex(({ value }) => value === filter)}
+          onChange={({ nativeEvent }) => {
+            const selected = libraryFilters[nativeEvent.selectedSegmentIndex];
+            if (selected) setFilter(selected.value);
+          }}
+        />
+      ) : (
+        <SavedControlSurface style={styles.segments}>
+          {libraryFilters.map(({ value, label }) => (
+            <TouchableOpacity
+              key={value}
+              accessibilityRole="button"
+              accessibilityLabel={translate(label)}
+              accessibilityState={{ selected: filter === value }}
+              activeOpacity={0.65}
+              onPress={() => setFilter(value)}
+              style={[styles.filterButton, filter === value && styles.filterSelected]}
+            >
+              <Text
+                style={[styles.filterText, filter === value && styles.filterSelectedText]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {translate(label)}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </SavedControlSurface>
+      )}
+      <SavedControlSurface style={styles.sortSurface}>
+        {hasNativePreviewMenu() ? (
+          <MenuView
+            actions={sortActions}
+            themeVariant="dark"
+            shouldOpenOnLongPress={false}
+            onPressAction={({ nativeEvent }) => {
+              const index = librarySortLabels.indexOf(nativeEvent.event);
+              if (index !== -1) setSortIndex(index);
+            }}
           >
-            <Text style={[styles.filterText, filter === value && styles.filterSelectedText]}>
-              {translate(label)}
-            </Text>
+            <View style={styles.sortButton} accessibilityRole="button" accessibilityLabel={sortLabel}>
+              {sortButtonContent}
+            </View>
+          </MenuView>
+        ) : (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={sortLabel}
+            activeOpacity={0.65}
+            style={styles.sortButton}
+            onPress={openSortOptions}
+          >
+            {sortButtonContent}
           </TouchableOpacity>
-        ))}
-      </View>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={`${translate('librarySort')}, ${translate(librarySortLabels[sortIndex])}`}
-        activeOpacity={0.65}
-        style={[styles.groupedSurface, styles.sortButton]}
-        onPress={openSortOptions}
-      >
-        <LibrarySymbol name="arrow.up.arrow.down" fallback="swap-vertical" size={15} />
-        <Text style={styles.sortText}>{translate(librarySortLabels[sortIndex])}</Text>
-      </TouchableOpacity>
+        )}
+      </SavedControlSurface>
     </View>
   );
 
   return (
     <View style={styles.container}>
-      {isLoading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator color={actionColor} size="large" />
+      {!!currentUser && (
+        <View style={[styles.groupedSurface, styles.searchField]}>
+          <LibrarySymbol name="magnifyingglass" fallback="search" size={18} />
+          <TextInput
+            accessibilityLabel={translate('librarySearch')}
+            placeholder={translate('librarySearch')}
+            placeholderTextColor={libraryColors.secondaryText}
+            style={styles.searchInput}
+            value={query}
+            onChangeText={setQuery}
+            clearButtonMode="always"
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            keyboardAppearance="dark"
+          />
+        </View>
+      )}
+      {currentUser && searchTerm ? (
+        <LibrarySearchResults
+          key={JSON.stringify([currentUser.id, searchTerm])}
+          term={searchTerm}
+          featured={featured}
+          collections={collections}
+          collectionStatus={collectionStatus}
+          onRetryCollections={onRefresh}
+          favorites={favorites}
+          downloads={offline?.tracks}
+          renderCollectionPair={renderCollectionPair}
+          listRef={listRef}
+          currentTrack={currentTrack}
+          onPlayTrack={onPlayTrack}
+          onPressEllipsis={onPressEllipsis}
+        />
+      ) : isLoading ? (
+        <View style={styles.scrollContent}>
+          <TabContentPlaceholder covers />
         </View>
       ) : (
         <FlatList
@@ -682,7 +804,7 @@ export default function LibraryScreen({
           columnWrapperStyle={styles.gridRow}
           renderItem={({ item }) => (
             <View style={styles.gridCell}>
-              {item.type === 'album' ? renderAlbumCard(item.entity) : renderPlaylistCard(item.entity)}
+              {renderCollection(item)}
             </View>
           )}
           contentContainerStyle={[
@@ -699,37 +821,7 @@ export default function LibraryScreen({
           }
           ListHeaderComponent={
             <>
-              <View style={[styles.gridRow, styles.featuredRow]}>
-                <View style={styles.gridCell}>
-                  <LibraryCollectionCard
-                    title={favoritesTitle}
-                    detail={translate('trackCount', { count: favorites.length })}
-                    cover={favorites.find((track) => track.coverArt)?.coverArt}
-                    symbol="heart.fill"
-                    fallback="heart"
-                    accentColor={actionColor}
-                    styles={styles}
-                    onPress={() => navigation.navigate('Playlist', {
-                      playlistId: 'favorites',
-                      playlistName: favoritesTitle,
-                    })}
-                  />
-                </View>
-                <View style={styles.gridCell}>
-                  <LibraryCollectionCard
-                    title={translate('downloaded')}
-                    detail={offline ? translate('libraryOfflineCount', {
-                      count: translate('trackCount', { count: offline.count }),
-                    }) : null}
-                    cover={offline?.cover}
-                    symbol="arrow.down.circle"
-                    fallback="arrow-down-circle-outline"
-                    accentColor={actionColor}
-                    styles={styles}
-                    onPress={() => navigation.navigate('Downloaded')}
-                  />
-                </View>
-              </View>
+              {renderCollectionPair(featured)}
               {history.length > 0 && (
                 <View style={styles.historySection}>
                   <View style={styles.sectionHeader}>
@@ -759,28 +851,18 @@ export default function LibraryScreen({
                   >
                     {recentColumns.map((pair) => (
                       <View key={String(getTrackId(pair[0]))} style={[styles.recentList, { width: columnWidth }]}>
-                        {pair.map((track) => {
-                          const isCurrent = areTrackIdsEqual(track, currentTrack);
-                          return (
-                            <View
-                              key={String(getTrackId(track))}
-                              testID={`library-recent-track-${getTrackId(track)}`}
-                              style={[
-                                styles.groupedSurface,
-                                isCurrent && styles.recentTrackCurrent,
-                              ]}
-                            >
-                              <CatalogTrackRow
-                                track={track}
-                                onPress={onPlayTrack}
-                                onPressEllipsis={onPressEllipsis}
-                                isCurrent={isCurrent}
-                                isPlaying={isPlaying}
-                                style={styles.recentTrackRow}
-                              />
-                            </View>
-                          );
-                        })}
+                        {pair.map((track) => (
+                          <TrackCard
+                            key={String(getTrackId(track))}
+                            testID={`library-recent-track-${getTrackId(track)}`}
+                            track={track}
+                            current={areTrackIdsEqual(track, currentTrack)}
+                            onPress={onPlayTrack}
+                            onPressEllipsis={onPressEllipsis}
+                            style={styles.groupedSurface}
+                            swipe={false}
+                          />
+                        ))}
                       </View>
                     ))}
                   </GestureScrollView>
@@ -792,18 +874,13 @@ export default function LibraryScreen({
               {savedFilters}
             </>
           }
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Ionicons
-                name={filter === 'album' ? 'disc-outline' : 'musical-notes-outline'}
-                size={32}
-                color={colors.textTertiary}
-              />
-              <Text style={styles.emptyText}>
-                {translate(filter === 'all' ? 'libraryEmpty' : filter === 'album' ? 'libraryNoAlbums' : 'libraryNoPlaylists')}
-              </Text>
-            </View>
-          }
+          ListEmptyComponent={currentUser && collectionStatus === 'loading' ? (
+            <TabContentPlaceholder covers />
+          ) : (
+            <Text style={styles.emptyText}>
+              {translate(libraryFilters.find(({ value }) => value === filter).emptyLabel)}
+            </Text>
+          )}
         />
       )}
     </View>
@@ -816,10 +893,20 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       flex: 1,
       backgroundColor: colors.background,
     },
-    centerContainer: {
-      flex: 1,
-      justifyContent: 'center',
+    searchField: {
+      marginHorizontal: spacing.gutter,
+      marginTop: spacing.xxs,
+      marginBottom: spacing.xs,
+      paddingHorizontal: spacing.sm,
+      flexDirection: 'row',
       alignItems: 'center',
+      gap: spacing.xs,
+    },
+    searchInput: {
+      ...typography.body,
+      flex: 1,
+      minHeight: 44,
+      color: colors.textPrimary,
     },
     scrollContent: {
       paddingHorizontal: spacing.gutter,
@@ -863,13 +950,6 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     recentList: {
       gap: spacing.xs,
     },
-    recentTrackRow: {
-      paddingHorizontal: spacing.sm,
-    },
-    recentTrackCurrent: {
-      backgroundColor: colors.accentSoft,
-      borderColor: colors.accentGlow,
-    },
     savedTitle: {
       marginBottom: spacing.sm,
     },
@@ -879,6 +959,16 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       gap: spacing.xs,
       alignItems: 'center',
       marginBottom: spacing.md,
+    },
+    controlSurface: {
+      borderRadius: radii.full,
+      borderCurve: 'continuous',
+      overflow: 'hidden',
+    },
+    nativeSegments: {
+      flex: 1,
+      minWidth: 0,
+      height: 44,
     },
     segments: {
       flexDirection: 'row',
@@ -915,6 +1005,9 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     filterSelectedText: {
       color: colors.textPrimary,
       fontWeight: '700',
+    },
+    sortSurface: {
+      flexShrink: 0,
     },
     sortButton: {
       flexDirection: 'row',
@@ -974,15 +1067,10 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       color: colors.textSecondary,
       textAlign: 'center',
     },
-    emptyContainer: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: spacing.xxl,
-      gap: spacing.xs,
-    },
     emptyText: {
       ...typography.subhead,
       color: colors.textSecondary,
       textAlign: 'center',
+      paddingVertical: spacing.xl,
     },
   });

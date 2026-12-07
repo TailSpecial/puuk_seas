@@ -69,6 +69,10 @@ export function offlineDatabase() {
         PRAGMA user_version = 1;
       `),
         );
+      await db.execAsync(`CREATE TABLE IF NOT EXISTS download_exclusion (
+        owner TEXT NOT NULL, track_id TEXT NOT NULL, cleanup_after INTEGER NOT NULL,
+        PRIMARY KEY(owner, track_id)
+      )`);
       return db;
     })().catch((error) => {
       connection = null;

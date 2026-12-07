@@ -148,7 +148,7 @@ describe('RecentlyListenedSection', () => {
     expect(onPlayTrack).not.toHaveBeenCalled();
   });
 
-  test('shows playing badge when track matches currentTrack and isPlaying is true', () => {
+  test('announces playing state when track matches currentTrack and isPlaying is true', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(
@@ -161,12 +161,11 @@ describe('RecentlyListenedSection', () => {
     });
 
     const root = renderer.root;
-    const badge = root.findByProps({ testID: 'recently-listened-playing-1' });
-    expect(badge).toBeTruthy();
-    expect(badge.props.accessibilityLabel).toBe('Playing');
+    const row = root.findByProps({ testID: 'recently-listened-card-1' });
+    expect(row.props.accessibilityValue.text).toBe('Playing');
   });
 
-  test('shows paused badge when track matches currentTrack and isPlaying is false', () => {
+  test('announces paused state when track matches currentTrack and isPlaying is false', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(
@@ -179,8 +178,32 @@ describe('RecentlyListenedSection', () => {
     });
 
     const root = renderer.root;
-    const badge = root.findByProps({ testID: 'recently-listened-paused-1' });
-    expect(badge).toBeTruthy();
-    expect(badge.props.accessibilityLabel).toBe('Paused');
+    const row = root.findByProps({ testID: 'recently-listened-card-1' });
+    expect(row.props.accessibilityValue.text).toBe('Paused');
   });
+});
+
+test('pressing the current track pauses or resumes it and keeps horizontal paging available', () => {
+  const { TrackCardContext } = require('../../../shared/components/TrackCard');
+  const track = { id: 'song', title: 'Song', artist: 'Artist' };
+  const togglePlayPause = jest.fn();
+  const toggleLike = jest.fn();
+  const onPlayTrack = jest.fn();
+  let renderer;
+  const render = (isPlaying, liked = false) => (
+    <TrackCardContext.Provider value={{ currentTrack: track, isPlaying, togglePlayPause, toggleLike, getLiked: () => liked }}>
+      <RecentlyListenedSection tracks={[track]} currentTrack={track} isPlaying={isPlaying} onPlayTrack={onPlayTrack} />
+    </TrackCardContext.Provider>
+  );
+  act(() => { renderer = TestRenderer.create(render(true)); });
+  const button = () => renderer.root.findByProps({ testID: 'recently-listened-card-song' });
+  act(() => button().props.onPress());
+  expect(renderer.root.findAllByProps({ accessibilityLabel: 'Add to Favorites' })).toHaveLength(0);
+  act(() => renderer.update(render(false, true)));
+  act(() => button().props.onPress());
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'Remove from Favorites' }).props.onPress());
+  expect(togglePlayPause).toHaveBeenCalledTimes(2);
+  expect(onPlayTrack).not.toHaveBeenCalled();
+  expect(toggleLike).toHaveBeenCalledWith(track, true);
+  act(() => renderer.unmount());
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { DeviceEventEmitter } from 'react-native';
 import { getTrackId } from '../../../shared/domain/trackAdapter';
 import {
   addSessionListener, getAuthSessionGeneration, getOfflineSession,
@@ -14,12 +15,25 @@ export default function usePlayerLyrics(track, playbackMediaKey, enabled = true)
     playbackMediaKey.owner?.origin === session.owner.origin &&
     playbackMediaKey.owner?.userId === session.owner.userId &&
     String(playbackMediaKey.trackId) === trackId ? playbackMediaKey.contentVersion : undefined;
-  const version = playedVersion ?? track?.content_version;
+  const [editedVersion, setEditedVersion] = useState(null);
+  const version = (editedVersion && editedVersion.trackId === trackId ? editedVersion.contentVersion : undefined) ?? playedVersion ?? track?.content_version;
   const [mediaChange, setMediaChange] = useState(0);
   const selection = useMemo(() => ({ session, generation, trackId, version }),
     [session, generation, trackId, version]);
   const [snapshot, setSnapshot] = useState(null);
   const lastRead = useRef(null);
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('PUUK_LYRICS_UPDATED', (event) => {
+      if (!trackId || String(event?.trackId) !== trackId) return;
+      if (event?.contentVersion) {
+        setEditedVersion({ trackId, contentVersion: event.contentVersion });
+      }
+      lastRead.current = null;
+      setMediaChange((value) => value + 1);
+    });
+    return () => sub.remove();
+  }, [trackId]);
 
   useEffect(() => subscribeOfflineIndex(event => {
     if ((event?.type === 'published' || event?.type === 'missing') &&

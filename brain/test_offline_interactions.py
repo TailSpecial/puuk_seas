@@ -131,6 +131,26 @@ def test_history_pages_keep_replays_and_continue_from_tied_timestamps(subject):
     assert len(client.get('/api/history').json()) == 2
 
 
+def test_history_hide_and_restore_only_the_selected_play(subject):
+    app, client, user, other_user, track, other_track = subject
+    for played in (track, other_track, track):
+        db.add_history(user, played)
+    plays = '/api/history/plays'
+    original = client.get(plays).json()['items']
+    newest, middle, oldest = [row['history_id'] for row in original]
+    target = f'{plays}/{newest}'
+    for _ in range(2):
+        assert client.put(target, json={'visible': False}).status_code == 200
+    assert [row['history_id'] for row in client.get(plays).json()['items']] == [middle, oldest]
+    assert [row['history_id'] for row in client.get('/api/history').json()] == [middle, oldest]
+    app.dependency_overrides[user_content.get_current_user] = lambda: {'id': other_user}
+    assert client.put(target, json={'visible': True}).status_code == 404
+    app.dependency_overrides[user_content.get_current_user] = lambda: {'id': user}
+    assert client.put(target, json={'visible': True}).status_code == 200
+    assert client.get(plays).json()['items'] == original
+    assert [row['history_id'] for row in client.get('/api/history').json()] == [newest, middle]
+
+
 def test_feedback_exact_retry_reschedules_after_committed_response_loss(subject, monkeypatch):
     _, client, user, _, track, _ = subject
     payload = {'track_id': track, 'event_type': 'finish', 'event_id': 'play',

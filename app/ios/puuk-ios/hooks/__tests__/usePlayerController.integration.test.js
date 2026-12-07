@@ -290,7 +290,7 @@ describe('usePlayerController with accepted real coordinator', () => {
     jest.useRealTimers();
   });
 
-  test('Wave keeps the interrupted stream selected until the listener skips', async () => {
+  test('Wave tries recovery once and keeps the track selected if it fails', async () => {
     authFetch.mockResolvedValueOnce({ ok: true, json: async () => [track('A'), track('B')] });
     await act(async () => { await controller.startWave(); await flush(); });
     await progress(3);
@@ -306,11 +306,18 @@ describe('usePlayerController with accepted real coordinator', () => {
       await flush();
     });
     expect(controller.currentPlayback).toMatchObject({
+      status: 'recovering', positionSeconds: 3,
+    });
+    expect(controller.isBufferingTrack).toBe(true);
+    expect(controller.currentTime).toBe(3);
+    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(2);
+    await advance(180000);
+    expect(controller.currentPlayback).toMatchObject({
       status: 'error', positionSeconds: 3,
     });
     expect(controller.currentTrack.id).toBe('A');
-    expect(controller.currentTime).toBe(3);
-    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(1);
+    expect(controller.isBufferingTrack).toBe(false);
+    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(2);
     await act(async () => { await controller.fetchNextTrack(); await flush(); });
     expect(controller.currentTrack.id).toBe('B');
   });
@@ -389,28 +396,36 @@ describe('usePlayerController with accepted real coordinator', () => {
     expect(recordPlayStart).toHaveBeenCalledWith('A', { retry: 1 });
   });
 
-  test.each(['before command resolves', 'after command resolves'])(
-    'native error %s remains visible without reopening the stream',
-    async (when) => {
-      if (when === 'before command resolves')
-        mockPlayer.onInstall = () =>
-          mockPlayer.emit({ nativeEvent: 'error', error: 'broken' });
-      await select();
-      mockPlayer.onInstall = null;
-      if (when === 'after command resolves')
-        await act(async () => {
-          mockPlayer.emit({ nativeEvent: 'error', error: 'broken' });
-          mockPlayer.emit({ nativeEvent: 'snapshot', error: undefined });
-        });
-      expect(controller.currentPlayback.status).toBe('error');
-      const initialPlayCalls = when === 'before command resolves' ? 0 : 1;
-      await advance(180000);
-      expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(1);
-      expect(mockPlayer.playForAttempt).toHaveBeenCalledTimes(initialPlayCalls);
-      expect(mockPlayer.seekForAttempt).not.toHaveBeenCalled();
-      expect(recordPlayStart).not.toHaveBeenCalled();
-    },
-  );
+  test('a failed source cannot start before the play command is accepted', async () => {
+    mockPlayer.onInstall = () =>
+      mockPlayer.emit({ nativeEvent: 'error', error: 'broken' });
+    await select();
+    await advance(180000);
+    expect(controller.currentPlayback.status).toBe('error');
+    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(1);
+    expect(mockPlayer.playForAttempt).not.toHaveBeenCalled();
+    expect(recordPlayStart).not.toHaveBeenCalled();
+  });
+
+  test('local audio failure invalidates the cache and continues from the same position online', async () => {
+    jest.spyOn(cache, 'getCachedUri').mockReturnValue('file:///cached-A');
+    await select();
+    await progress(15);
+    const requestId = controller.currentPlayback.requestId;
+    await act(async () => {
+      mockPlayer.emit({ nativeEvent: 'error', error: 'Cannot read local audio' });
+      await flush();
+    });
+    expect(cache.invalidate).toHaveBeenCalledWith('A', 'file:///cached-A');
+    expect(mockPlayer.replaceWithAttempt.mock.calls.at(-1)[0].uri).toBe('https://puuk.app/api/stream/A');
+    expect(mockPlayer.playForAttempt).toHaveBeenCalledTimes(1);
+    await retryReady();
+    expect(mockPlayer.seekForAttempt).toHaveBeenLastCalledWith(mockPlayer.attempt, 15, expect.any(Number));
+    expect(mockPlayer.playForAttempt).toHaveBeenCalledTimes(2);
+    await progress(16);
+    expect(controller.currentPlayback).toMatchObject({ requestId, status: 'playing', error: null });
+    expect(recordPlayStart).toHaveBeenCalledTimes(1);
+  });
 
   test('current Retry replaces source, joins double taps, waits loaded/true seek ack, preserves logical history/start', async () => {
     await select();
@@ -447,7 +462,7 @@ describe('usePlayerController with accepted real coordinator', () => {
       await flush();
     });
     expect(mockPlayer.playForAttempt).toHaveBeenCalledTimes(1);
-    // Failed restore is terminal; a second explicit Retry gets a fresh episode.
+    // The regular Play button can retry a failed restore.
     await act(async () => {
       await one;
     });
@@ -455,7 +470,7 @@ describe('usePlayerController with accepted real coordinator', () => {
     mockPlayer.ackSeek = true;
     let retry;
     await act(async () => {
-      retry = controller.retryCurrent();
+      retry = controller.togglePlayPause();
       await flush();
     });
     await retryReady();
@@ -1105,9 +1120,9 @@ describe('usePlayerController with accepted real coordinator', () => {
     await select();
     expect(controller.currentPlayback.status).toBe('starting');
     await advance(0);
-    expect(controller.currentPlayback.status).toBe('error');
+    expect(controller.currentPlayback.status).toBe('recovering');
     await advance(180000);
-    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(1);
+    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(2);
     expect(mockPlayer.seekForAttempt).not.toHaveBeenCalled();
     expect(recordPlayStart).not.toHaveBeenCalled();
   });
@@ -1134,7 +1149,7 @@ describe('usePlayerController with accepted real coordinator', () => {
     expect(authFetch).not.toHaveBeenCalled();
   });
 
-  test('immutable installation error delivered FIFO remains terminal after play admission', async () => {
+  test('immutable installation error delivered FIFO triggers one recovery after play admission', async () => {
     const queued = [];
     const deliver = mockPlayer.emit;
     mockPlayer.emit = (patch = {}, name = 'playbackStatusUpdate') => {
@@ -1166,9 +1181,9 @@ describe('usePlayerController with accepted real coordinator', () => {
       for (const [event, name] of queued) deliver(event, name);
       await flush();
     });
-    expect(controller.currentPlayback.status).toBe('error');
+    expect(controller.currentPlayback.status).toBe('recovering');
     await advance(180000);
-    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(1);
+    expect(mockPlayer.replaceWithAttempt).toHaveBeenCalledTimes(2);
     expect(mockPlayer.playForAttempt).toHaveBeenCalledTimes(1);
     expect(mockPlayer.seekForAttempt).not.toHaveBeenCalled();
     expect(recordPlayStart).not.toHaveBeenCalled();

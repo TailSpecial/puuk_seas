@@ -1,8 +1,10 @@
 """Artist identities, catalog reads, artwork metadata, and play-start events."""
+import json
 import logging
 import os
 import re
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any
 
@@ -68,7 +70,7 @@ def get_artist_catalog(query: str | None = None) -> list[dict]:
             ORDER BY ar.name COLLATE NOCASE, ar.name, ar.id
         """).fetchall()
         needle = normalize_artist_name(query).casefold() if query else ''
-        return [dict(row) for row in rows if needle in row['normalized_name'].casefold()]
+        return [dict(row) for row in rows if needle in row['normalized_name'].casefold() or needle in row['name'].casefold()]
     finally:
         conn.close()
 
@@ -94,7 +96,7 @@ def get_artwork_metadata(artist_id: str) -> dict | None:
         conn.close()
 
 
-def get_artist_detail(artist_id: str, base_url: str) -> dict | None:
+def get_artist_detail(artist_id: str, base_url: str, user_id: int | None = None) -> dict | None:
     if not artist_id:
         return None
     artist_summary = registered_artist_summary(artist_id)
@@ -122,7 +124,21 @@ def get_artist_detail(artist_id: str, base_url: str) -> dict | None:
         """, (artist_id,)).fetchall()
         albums = hydrate_album_credits(albums, conn=conn)
         albums.sort(key=lambda album: (*_year_sort_value(album.get('year')), (album.get('title') or '').casefold(), album['id']))
-        return {'artist': public_artist(artist_summary, base_url),
+        artist = public_artist(artist_summary, base_url)
+        if credit := artist_summary.get("portrait_credit"):
+            artist["portrait_credit"] = json.loads(credit)
+        if user_id is not None:
+            artist["is_saved"] = conn.execute(
+                "SELECT 1 FROM user_saved_artists WHERE user_id = ? AND artist_id = ?",
+                (user_id, artist_id),
+            ).fetchone() is not None
+        profile = conn.execute("""
+            SELECT provider, provider_id, source_url, title, genre, origin, biography, biography_ru
+            FROM artist_profiles WHERE artist_id=?
+        """, (artist_id,)).fetchone()
+        if profile:
+            artist["profile"] = dict(profile)
+        return {'artist': artist,
                 'popular_tracks': hydrate_track_credits(tracks, conn=conn),
                 'albums': [serialize_album(album, base_url) for album in albums]}
     finally:
@@ -175,7 +191,27 @@ def record_play_start(user_id: int, track_id: str) -> str | None:
         conn.close()
 
 
-def replace_artwork_atomically(artist_id: str, staged_path: str, target_path: str) -> int:
+def _upsert_profile(conn, artist_id, profile):
+    conn.execute("""
+        INSERT INTO artist_profiles (artist_id, provider, provider_id, source_url, title, genre, origin, biography, biography_ru)
+        VALUES (:artist_id, :provider, :provider_id, :source_url, :title, :genre, :origin, :biography, :biography_ru)
+        ON CONFLICT(artist_id) DO UPDATE SET provider=excluded.provider, provider_id=excluded.provider_id,
+            source_url=excluded.source_url, title=excluded.title,
+            genre=excluded.genre, origin=excluded.origin, biography=excluded.biography,
+            biography_ru=excluded.biography_ru
+    """, {**profile, "artist_id": artist_id})
+
+
+def save_profile(artist_id, profile):
+    conn = get_connection()
+    try:
+        _upsert_profile(conn, artist_id, profile)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def replace_artwork_atomically(artist_id: str, staged_path: str, target_path: str, *, profile=None, credit=None) -> int:
     """Serialize artwork replacement and its version update across processes."""
     conn = get_connection()
     backup_path = f"{target_path}.{uuid.uuid4().hex}.bak"
@@ -189,10 +225,12 @@ def replace_artwork_atomically(artist_id: str, staged_path: str, target_path: st
         os.replace(staged_path, target_path)
         installed = True
         conn.execute("""
-            INSERT INTO artist_artwork (artist_id, version, has_artwork) VALUES (?, 1, 1)
+            INSERT INTO artist_artwork (artist_id, version, has_artwork, portrait_credit) VALUES (?, 1, 1, ?)
             ON CONFLICT(artist_id) DO UPDATE SET version = artist_artwork.version + 1,
-                has_artwork = 1, updated_at = CURRENT_TIMESTAMP
-        """, (artist_id,))
+                has_artwork = 1, portrait_credit = excluded.portrait_credit, updated_at = CURRENT_TIMESTAMP
+        """, (artist_id, json.dumps(credit) if credit else None))
+        if profile is not None:
+            _upsert_profile(conn, artist_id, profile)
         version = conn.execute("SELECT version FROM artist_artwork WHERE artist_id = ?", (artist_id,)).fetchone()["version"]
         conn.commit()
     except Exception:
@@ -231,7 +269,7 @@ def remove_artwork_atomically(artist_id: str, path: str) -> None:
             os.replace(path, backup_path)
             moved = True
         conn.execute("""
-            UPDATE artist_artwork SET version = version + 1, has_artwork = 0,
+            UPDATE artist_artwork SET version = version + 1, has_artwork = 0, portrait_credit = NULL,
                    updated_at = CURRENT_TIMESTAMP WHERE artist_id = ?
         """, (artist_id,))
         conn.commit()
@@ -247,15 +285,52 @@ def remove_artwork_atomically(artist_id: str, path: str) -> None:
     _discard_artwork_backup(backup_path)
 
 
+_ARTIST_STATS_COLUMNS = """
+    (SELECT COUNT(*) FROM track_artists ta WHERE ta.artist_id=ar.id) AS track_count,
+    (SELECT COUNT(*) FROM album_artists aa WHERE aa.artist_id=ar.id
+        AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id=aa.album_id)) AS album_count,
+    COALESCE((SELECT CASE WHEN has_artwork THEN version ELSE 0 END
+        FROM artist_artwork aw WHERE aw.artist_id=ar.id), 0) AS artwork_version
+"""
+
+
 def registered_artist_summary(artist_id):
     """Detail existence includes registered profiles with no memberships."""
-    conn=get_connection()
-    try:
-        row=conn.execute("""SELECT ar.*,
-            (SELECT COUNT(*) FROM track_artists ta WHERE ta.artist_id=ar.id) AS track_count,
-            (SELECT COUNT(*) FROM album_artists aa WHERE aa.artist_id=ar.id AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id=aa.album_id)) AS album_count,
-            COALESCE((SELECT CASE WHEN has_artwork THEN version ELSE 0 END FROM artist_artwork aw WHERE aw.artist_id=ar.id),0) AS artwork_version
-            FROM artists ar WHERE ar.id=?""",(artist_id,)).fetchone()
+    with closing(get_connection()) as conn:
+        row = conn.execute(
+            f"""
+                SELECT ar.*, {_ARTIST_STATS_COLUMNS}, aw.portrait_credit
+                FROM artists ar LEFT JOIN artist_artwork aw ON aw.artist_id = ar.id AND aw.has_artwork = 1
+                WHERE ar.id = ?
+            """,
+            (artist_id,),
+        ).fetchone()
         return dict(row) if row else None
-    finally:
-        conn.close()
+
+
+def saved_artists(user_id):
+    with closing(get_connection()) as conn:
+        rows = conn.execute(f"""
+            SELECT ar.id, ar.name, {_ARTIST_STATS_COLUMNS}, s.saved_at FROM user_saved_artists s
+            JOIN artists ar ON ar.id = s.artist_id
+            WHERE s.user_id = ? ORDER BY s.saved_at DESC, ar.name, ar.id
+        """, (user_id,))
+        return [dict(row) for row in rows]
+
+
+def save_artist_to_library(user_id, artist_id):
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        artist = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
+        if artist is None or is_various_artists(artist["name"]):
+            return False
+        conn.execute("""
+            INSERT INTO user_saved_artists (user_id, artist_id) VALUES (?, ?)
+            ON CONFLICT(user_id, artist_id) DO NOTHING
+        """, (user_id, artist_id))
+        return True
+
+
+def remove_artist_from_library(user_id, artist_id):
+    with closing(get_connection()) as conn, conn:
+        conn.execute("DELETE FROM user_saved_artists WHERE user_id = ? AND artist_id = ?", (user_id, artist_id))

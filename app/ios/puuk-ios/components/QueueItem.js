@@ -1,9 +1,7 @@
 import { musicLabel } from '../shared/localization/musicLabel';
 import { useTranslation } from '../shared/localization/useLanguage';
-import React, { useMemo } from 'react';
+import React, { useMemo, useContext, useLayoutEffect } from 'react';
 import {
-  View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   ActionSheetIOS,
@@ -13,12 +11,14 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
+  cancelAnimation,
   runOnJS,
   ReduceMotion,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
-import CoverImage from '../shared/media/CoverImage';
+import TrackCard from '../shared/components/TrackCard';
+import { TrackMenuContext } from '../shared/components/TrackRowMenu';
 import { describeWaveTrace } from '../shared/domain/waveTrace';
 import {
   getSelectableArtists,
@@ -29,7 +29,8 @@ import { useTheme, useThemedStyles } from '../shared/theme';
 export default function QueueItem({
   item,
   rowHeight,
-  isCurrent = false,
+  exit,
+  onExitEnd,
   onPress,
   onRemove,
   onMove,
@@ -41,7 +42,6 @@ export default function QueueItem({
   shift = 0,
   canMoveUp,
   canMoveDown,
-  onPlayNext,
   onArtistPress,
   onAlbumPress,
 }) {
@@ -49,8 +49,33 @@ export default function QueueItem({
   const { colors, motion } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { damping, stiffness, mass } = motion.springSnappy;
+  const menus = useContext(TrackMenuContext);
   const translation = useSharedValue(0);
   const lift = useSharedValue(0);
+  const exitProgress = useSharedValue(0);
+  const fadeOnly = Boolean(exit?.fadeOnly);
+  useLayoutEffect(() => {
+    if (!exit) {
+      exitProgress.value = 0;
+      return;
+    }
+    let active = true;
+    const finish = () => {
+      if (!active) return;
+      active = false;
+      onExitEnd(exit);
+    };
+    exitProgress.value = withTiming(1, {
+      duration: fadeOnly ? 150 : 280,
+      reduceMotion: fadeOnly ? ReduceMotion.Never : ReduceMotion.System,
+    }, finished => {
+      if (finished) runOnJS(finish)();
+    });
+    return () => {
+      cancelAnimation(exitProgress);
+      finish();
+    };
+  }, [exit, exitProgress, fadeOnly, onExitEnd]);
   const drag = useMemo(
     () =>
       Gesture.Pan()
@@ -99,6 +124,8 @@ export default function QueueItem({
     ],
   );
   const animatedStyle = useAnimatedStyle(() => ({
+    height: fadeOnly ? rowHeight : rowHeight * (1 - Math.max(0, (exitProgress.value - 0.18) / 0.82)),
+    opacity: 1 - Math.min(1, exitProgress.value / (fadeOnly ? 1 : 0.8)),
     transform: [
       {
         translateY: dragging
@@ -121,7 +148,7 @@ export default function QueueItem({
       artists: normalizeCredits(item.artists, item.artist_id, item.artist),
     });
     const actions = [
-      { title: translate('playNext'), action: onPlayNext },
+      { title: translate('playNext'), action: () => menus?.onPlayNext(item) },
       ...(canMoveUp
         ? [{ title: translate('moveUp'), action: () => onMove(-1) }]
         : []),
@@ -160,10 +187,11 @@ export default function QueueItem({
   };
   return (
     <Animated.View
+      pointerEvents={exit ? 'none' : 'auto'}
+      accessibilityElementsHidden={Boolean(exit)}
       style={[
         styles.row,
-        isCurrent && styles.rowCurrent,
-        { height: rowHeight, zIndex: dragging ? 100 : 0 },
+        { overflow: exit ? 'hidden' : 'visible', zIndex: dragging ? 100 : 0 },
         animatedStyle,
       ]}
     >
@@ -171,58 +199,13 @@ export default function QueueItem({
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, styles.dragHighlight, liftOverlayStyle]}
       />
-      <ReanimatedSwipeable
-        enabled={!dragging}
-        overshootRight={false}
-        rightThreshold={55}
-        onSwipeableWillOpen={onRemove}
-        renderRightActions={() => (
-          <View style={styles.swipeSpace}>
-            <Ionicons name="trash-outline" size={20} color={colors.danger} />
-          </View>
-        )}
-      >
-        <View
-          style={[
-            styles.content,
-            dragging && styles.contentDragging,
-            { height: rowHeight },
-          ]}
-        >
-          <TouchableOpacity
-            style={styles.track}
-            onPress={onPress}
-            onLongPress={openMenu}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isCurrent }}
-            accessibilityLabel={translate('playItemBy', { title: musicLabel(item.title, translate), artist: musicLabel(item.artist, translate) })}
-          >
-            <CoverImage source={item.coverArt} style={styles.cover} />
-            <View style={styles.info}>
-              <View style={styles.titleRow}>
-                {isCurrent && (
-                  <Ionicons
-                    name="musical-notes"
-                    size={14}
-                    color={colors.accent}
-                    style={styles.currentIcon}
-                  />
-                )}
-                <Text
-                  numberOfLines={1}
-                  style={[styles.title, isCurrent && styles.titleCurrent]}
-                >
-                  {musicLabel(item.title, translate)}
-                </Text>
-              </View>
-              <Text numberOfLines={1} style={styles.artist}>
-                {musicLabel(item.artist, translate)}
-                {item.queueOrigin === 'manual' ? (
-                  <Text style={styles.manualTag}>{translate('addedByYou')}</Text>
-                ) : null}
-              </Text>
-            </View>
-          </TouchableOpacity>
+      <TrackCard track={item} upcoming style={styles.card} swipeEnabled={!dragging && !exit} onPress={onPress}
+          swipeRemove={{
+            icon: 'trash', color: colors.danger,
+            label: translate('removeFromQueue'), caption: translate('remove'), onPress: onRemove,
+          }}
+          meta={item.queueOrigin === 'manual' ? translate('addedByYou').replace(/^[ ·•]+/, '') : undefined}
+          onPressEllipsis={openMenu} menuControl={(
           <GestureDetector gesture={drag}>
             <Animated.View>
               <TouchableOpacity
@@ -240,80 +223,23 @@ export default function QueueItem({
               </TouchableOpacity>
             </Animated.View>
           </GestureDetector>
-        </View>
-      </ReanimatedSwipeable>
+          )} />
     </Animated.View>
   );
 }
 
-const createStyles = ({ colors, radii, spacing, typography }) =>
+const createStyles = ({ colors, radii }) =>
   StyleSheet.create({
-    row: {
-      borderRadius: radii.md,
-      overflow: 'hidden',
-    },
-    rowCurrent: {
-      backgroundColor: colors.accentSoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.accentGlow,
-    },
+    row: { borderRadius: radii.md },
+    card: { paddingLeft: 0, paddingRight: 0 },
     dragHighlight: {
       backgroundColor: colors.glassBorder,
       borderRadius: radii.md,
     },
-    content: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.xs,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.hairline,
-    },
-    contentDragging: {
-      borderBottomColor: 'transparent',
-    },
-    track: { flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0 },
-    cover: {
-      width: 48,
-      height: 48,
-      borderRadius: radii.artwork,
-      marginRight: spacing.sm,
-      backgroundColor: colors.hairline,
-    },
-    info: { flex: 1, minWidth: 0 },
-    titleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-    currentIcon: {
-      marginRight: spacing.xxs,
-    },
-    title: {
-      ...typography.body,
-      fontWeight: '500',
-      color: colors.textPrimary,
-      flexShrink: 1,
-    },
-    titleCurrent: {
-      color: colors.accent,
-      fontWeight: '600',
-    },
-    artist: {
-      ...typography.subhead,
-      color: colors.textSecondary,
-      marginTop: 2,
-    },
-    manualTag: {
-      color: colors.accent,
-    },
     handle: {
-      minWidth: 44,
+      width: 44,
       height: 48,
       justifyContent: 'center',
       alignItems: 'flex-end',
-    },
-    swipeSpace: {
-      width: 72,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
   });

@@ -38,6 +38,7 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   var attempt = ""
   var fallbackTime = 0.0
   var visible = false
+  var smoothScroll = false
   var compact = false
   var topInset: CGFloat = 0
   var bottomInset: CGFloat = 34
@@ -57,10 +58,12 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   private let message = UILabel()
   private var document = LyricsDocument.empty
   private var timeline = LyricsTimeline(rows: [])
+  private var settledLinerStop: Int?
   private var hasWords = false
   private var layouts: [LyricLayout] = []
   private var rows: [Int: LyricRowView] = [:]
   private var displayLink: CADisplayLink?
+  private var timeJumpObserver: NSObjectProtocol?
   private var returnTimer: Timer?
   private var active = -1
   private var seconds = 0.0
@@ -77,6 +80,8 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   private var focalY: CGFloat { max(160, bounds.height * 0.4) }
   private var hasFocus: Bool { layouts.indices.contains(active) }
   private var targetOffset: CGFloat { hasFocus ? layouts[active].midY - focalY : 0 }
+  private var followsLiner: Bool { smoothScroll && !manual && !UIAccessibility.isReduceMotionEnabled }
+  private let idleClockFPS = 10
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -170,9 +175,27 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
       displayLink = nil
     } else if displayLink == nil {
       let link = CADisplayLink(target: self, selector: #selector(tick))
-      link.preferredFramesPerSecond = 10
+      link.preferredFramesPerSecond = idleClockFPS
       link.add(to: .main, forMode: .common)
       displayLink = link
+    }
+    if running && smoothScroll && player != nil {
+      if timeJumpObserver == nil {
+        timeJumpObserver = NotificationCenter.default.addObserver(
+          forName: AVPlayerItem.timeJumpedNotification, object: nil, queue: .main
+        ) { [weak self] notification in
+          guard let item = notification.object as? AVPlayerItem else { return }
+          let itemID = ObjectIdentifier(item)
+          MainActor.assumeIsolated {
+            guard let self, self.displayLink != nil,
+                  let current = self.player?.ref.currentItem, ObjectIdentifier(current) == itemID else { return }
+            self.tick()
+          }
+        }
+      }
+    } else if let observer = timeJumpObserver {
+      NotificationCenter.default.removeObserver(observer)
+      timeJumpObserver = nil
     }
   }
 
@@ -190,17 +213,35 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
       if !running { updateClock() }
     }
     let time = readTime()
-    let fps = momentum != nil || hasWords && !UIAccessibility.isReduceMotionEnabled && player?.ref.timeControlStatus == .playing
-      ? 0 : 10
+    let playing = player?.ref.timeControlStatus == .playing
+    let stopIndex = followsLiner ? document.movingStop(at: time) : -1
+    let rate = Double(player?.ref.rate ?? 0)
+    // Allow for one idle poll plus 25 ms to switch cadence before the lift.
+    let linerMoves = playing && followsLiner && document.needsLinerFrames(
+      at: time, stopIndex: stopIndex, rate: rate, leadTime: 1.0 / Double(idleClockFPS) + 0.025
+    )
+    let wordFrames = hasWords && !UIAccessibility.isReduceMotionEnabled
+    let fps = momentum != nil || playing && (wordFrames || linerMoves) ? 0 : idleClockFPS
     if displayLink?.preferredFramesPerSecond != fps { displayLink?.preferredFramesPerSecond = fps }
-    guard seconds != time else { return }
+    guard seconds != time else {
+      if followsLiner && settledLinerStop == nil && !playing {
+        for row in rows.values where row.layer.shadowOpacity > 0 { row.layer.shadowOpacity = 0 }
+      }
+      return
+    }
     seconds = time
     let next = timeline.active(at: seconds)
+    let atRest = stopIndex < 0 || time >= (document.stops?[stopIndex].end ?? time)
+    let linerChanged = followsLiner && (!atRest || settledLinerStop != stopIndex)
+    if next == active && !hasWords && !linerChanged { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     if active != next {
       active = next
       focus(animate: true)
+    }
+    if followsLiner && (linerChanged || settledLinerStop == nil) {
+      updateLinerMotion(stopIndex, rate: rate)
     }
     if hasWords {
       for row in rows.values { row.updateWords(at: seconds * 1000) }
@@ -261,6 +302,7 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     } else {
       reconcileRows()
     }
+    if smoothScroll { refreshLinerMotion() }
   }
 
   // Binary searches over the measured heights keep a manual drag proportional to visible rows.
@@ -317,6 +359,7 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
   }
 
   private func focus(animate: Bool) {
+    settledLinerStop = nil
     let previousOffset = scroll.contentOffset.y
     if !manual {
       positioning = true
@@ -327,7 +370,45 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
     let added = reconcileRows()
     let moves = animate && visible && CACurrentMediaTime() >= snapUntil && !UIAccessibility.isReduceMotionEnabled
     for (index, row) in rows where !added.contains(index) {
-      row.focus(active: active, manual: manual, positionShift: shift, animate: moves)
+      row.focus(active: active, manual: manual,
+                positionShift: smoothScroll && !manual ? nil : shift, animate: moves)
+    }
+  }
+
+  private func refreshLinerMotion() {
+    settledLinerStop = nil
+    guard !manual else { return }
+    let stopIndex = followsLiner ? document.movingStop(at: seconds) : -1
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    updateLinerMotion(stopIndex, rate: Double(player?.ref.rate ?? 0))
+    CATransaction.commit()
+  }
+
+  private func updateLinerMotion(_ stopIndex: Int, rate: Double) {
+    // The model offset follows the selected timestamp for hit testing, manual
+    // browsing and virtualization. Each row samples its visual offset from audio.
+    guard let stops = document.stops, stops.indices.contains(stopIndex) else {
+      guard settledLinerStop != -1 else { return }
+      for row in rows.values { row.positionForLiner(0, trail: 0) }
+      settledLinerStop = -1
+      return
+    }
+    let to = stops[stopIndex]
+    let moving = seconds < to.end
+    if !moving && settledLinerStop == stopIndex { return }
+    settledLinerStop = moving ? nil : stopIndex
+
+    let from = stopIndex > 0 ? stops[stopIndex - 1] : nil
+    let fromOffset = from.map { layouts[$0.row].midY - focalY } ?? 0
+    let travel = layouts[to.row].midY - focalY - fromOffset
+    for (index, row) in rows {
+      let distance = abs(index - (from?.row ?? to.row))
+      let p = moving ? to.progress(at: seconds, distance: distance) : 1
+      let y = scroll.contentOffset.y - (fromOffset + travel * p)
+      let earlier = moving && rate > 0
+        ? to.progress(at: seconds - 0.016 * rate, distance: distance) : p
+      row.positionForLiner(y, trail: min(12, max(-12, travel * (p - earlier))))
     }
   }
 
@@ -430,5 +511,6 @@ final class PuukLyricsView: ExpoView, UIScrollViewDelegate {
       scroll.layer.add(fade, forKey: "returnFade")
     }
     focus(animate: !far)
+    if smoothScroll { refreshLinerMotion() }
   }
 }

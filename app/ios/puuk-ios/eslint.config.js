@@ -30,6 +30,7 @@ module.exports = [
         cancelAnimationFrame: 'readonly',
         AbortController: 'readonly',
         FormData: 'readonly',
+        performance: 'readonly',
       },
     },
     plugins: {

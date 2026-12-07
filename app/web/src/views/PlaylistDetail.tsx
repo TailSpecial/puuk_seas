@@ -23,7 +23,6 @@ export interface PlaylistDetailProps {
   subtitle?: string;
   coverUrl?: string;
   tracks?: Track[];
-  onAddToPlaylist?: (track: Track) => void;
   /** Called after the playlist was deleted via the detail actions menu */
   onDeletedDetail?: (playlistId: string) => void;
 }
@@ -41,7 +40,6 @@ export const PlaylistDetail: React.FC<PlaylistDetailProps> = ({
   subtitle,
   coverUrl,
   tracks: propTracks,
-  onAddToPlaylist,
   onDeletedDetail,
 }) => {
   const userId = useAuthStore((state) => state.user?.id ?? null);
@@ -187,7 +185,6 @@ export const PlaylistDetail: React.FC<PlaylistDetailProps> = ({
       onRemoveTrack={isOwner ? handleRemoveTrack : undefined}
       canReorder={isOwner}
       playlistId={playlistId}
-      onAddToPlaylist={onAddToPlaylist}
     />
   );
 };

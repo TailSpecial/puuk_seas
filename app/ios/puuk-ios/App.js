@@ -14,6 +14,8 @@ import {
   Dimensions,
   StyleSheet,
   ActivityIndicator,
+  Alert,
+  Pressable,
   DeviceEventEmitter,
 } from 'react-native';
 import {
@@ -50,9 +52,11 @@ import GlowTrackBoundary from './components/fullplayer/GlowTrackBoundary';
 import AppAuthGate from './features/auth/AppAuthGate';
 import AddToPlaylistModal from './features/playlists/AddToPlaylistModal';
 import TrackContextMenuModal from './shared/components/TrackContextMenuModal';
+import { TrackCardContext } from './shared/components/TrackCard';
 import { TrackMenuContext } from './shared/components/TrackRowMenu';
 import { applyEqualizer } from './features/equalizer/equalizer';
 import RootNavigator from './navigation/RootNavigator';
+import { markTabTrace, startTabTrace, startTracedService } from './shared/diagnostics/tabTrace';
 import usePlayerController from './hooks/usePlayerController';
 import useTracksPagination from './features/catalog/hooks/useTracksPagination';
 import {
@@ -83,6 +87,7 @@ import { startCollectionSync } from './offline/collections/runtime';
 import { prepareCachePromotion } from './offline/promoteCache';
 import { startOfflineArtwork } from './offline/artwork';
 import { createWaveJobOrder, startOfflineWave } from './offline/wave';
+import { saveRatingWithFeedback } from './features/downloads/ratingFeedback';
 import useSavedCreditsSync from './hooks/useSavedCreditsSync';
 
 const { width, height } = Dimensions.get('window');
@@ -93,9 +98,15 @@ function AppContent() {
   const [trackToAdd, setTrackToAdd] = useState(null);
   const [trackToManage, setTrackToManage] = useState(null);
   const [queueNotice, setQueueNotice] = useState(null);
+  const activeNotice = useRef(null);
   useEffect(() => {
     if (!queueNotice) return;
-    const timer = setTimeout(() => setQueueNotice(null), 2500);
+    const timer = setTimeout(() => {
+      if (activeNotice.current === queueNotice) {
+        activeNotice.current = null;
+        setQueueNotice(null);
+      }
+    }, 5000);
     return () => clearTimeout(timer);
   }, [queueNotice]);
   const [currentUser, setCurrentUser] = useState(null);
@@ -128,7 +139,7 @@ function AppContent() {
     currentTrack,
     setCurrentTrack,
     isPlaying,
-    isLoading,
+    isBufferingTrack,
     isStartingPlayback,
     isPlayerVisible,
     setIsPlayerVisible,
@@ -145,6 +156,8 @@ function AppContent() {
     playTrack,
     playTrackList,
     handleToggleLike,
+    playerIsLiked,
+    getRowLike,
     handleToggleDislike,
     dislikeIds,
     dislikePending,
@@ -153,13 +166,6 @@ function AppContent() {
     dismissPlayer,
     seekTo,
     currentPlayback,
-    nextPlayback,
-    retryCurrent,
-    networkStatus,
-    nextTrackStatus,
-    networkError,
-    isBufferingSlow,
-    retryPreload,
   } = usePlayerController({ setTracks: setTracksWrapper });
 
   const {
@@ -273,18 +279,29 @@ function AppContent() {
     }
   }, [selectedTrackId, dismissProgress]);
 
-  const handleClose = useCallback(() => {
+  const gestureExpandTarget = useRef(null);
+  const lastPlayerExpandToken = useRef(playerExpandToken);
+
+  const handleClose = useCallback((fromGesture) => {
+    gestureExpandTarget.current = fromGesture === true ? false : null;
     setIsPlayerVisible(false);
   }, [setIsPlayerVisible]);
 
   const handleRetrySync = useCallback(() => syncStateManager.retryFailed(), []);
 
-  const handleExpand = useCallback(() => {
+  const handleExpand = useCallback((fromGesture) => {
+    gestureExpandTarget.current = fromGesture === true ? true : null;
     setIsPlayerVisible(true);
   }, [setIsPlayerVisible]);
 
   // Синхронизация состояния плеера с анимацией карточки
   useEffect(() => {
+    const gestureAlreadyAnimating = gestureExpandTarget.current === isPlayerVisible;
+    gestureExpandTarget.current = null;
+    const openRequested = lastPlayerExpandToken.current !== playerExpandToken;
+    lastPlayerExpandToken.current = playerExpandToken;
+    if (gestureAlreadyAnimating && !openRequested) return;
+
     if (isPlayerVisible) {
       expandProgress.value = withSpring(1, {
         damping: 28,
@@ -297,27 +314,20 @@ function AppContent() {
         easing: Easing.bezier(0.25, 1, 0.5, 1),
       });
     }
-  }, [isPlayerVisible]);
+  }, [expandProgress, isPlayerVisible, playerExpandToken]);
 
-  useEffect(() => {
-    if (playerExpandToken && playerExpandToken > 0) {
-      expandProgress.value = withSpring(1, {
-        damping: 28,
-        stiffness: 220,
-        mass: 0.8,
-      });
-    }
-  }, [playerExpandToken]);
-
-  // Анимированный сдвиг карточки вверх при раскрытии плеера снизу
-  // и распрямление вниз к краю экрана при скрытии мини-плеера
-  const animatedCardStyle = useAnimatedStyle(() => {
+  const cardExpansionStyle = useAnimatedStyle(() => {
     const translateY = interpolate(
       expandProgress.value,
       [0, 1],
       [0, -cardTravel],
       Extrapolation.CLAMP,
     );
+    return { transform: [{ translateY }] };
+  });
+
+  // Only a mini-player dismissal changes the card's layout and corners.
+  const cardDismissalStyle = useAnimatedStyle(() => {
     const dragProg = Math.min(
       1,
       Math.max(0, dismissDragY.value / bottomBarHeight),
@@ -342,7 +352,6 @@ function AppContent() {
       bottom,
       borderBottomLeftRadius: borderRadius,
       borderBottomRightRadius: borderRadius,
-      transform: [{ translateY }],
     };
   });
 
@@ -460,7 +469,7 @@ function AppContent() {
             stiffness: 220,
             mass: 0.8,
           });
-          runOnJS(handleExpand)();
+          runOnJS(handleExpand)(true);
         } else if (event.translationY > 40 || event.velocityY > 200) {
           dismissDragY.value = 0;
           dismissProgress.value = withTiming(1, {
@@ -621,8 +630,8 @@ function AppContent() {
   );
 
   const handleToggleActiveLike = useCallback(() => {
-    handleToggleLike(activeTrack);
-  }, [handleToggleLike, activeTrack]);
+    handleToggleLike(activeTrack, playerIsLiked);
+  }, [handleToggleLike, activeTrack, playerIsLiked]);
 
   const handleAlbumPress = useCallback(
     (albumId) => {
@@ -635,18 +644,35 @@ function AppContent() {
 
   const hasCurrentTrack = Boolean(currentTrack);
   const enqueueTrack = queueControls.enqueue;
+  const undoEnqueue = queueControls.undoEnqueue;
+  const showUndo = useCallback((key, undo) => {
+    const notice = { key, undo, generation: getAuthSessionGeneration() };
+    activeNotice.current = notice;
+    setQueueNotice(notice);
+  }, []);
+  const toggleRowFavorite = useCallback(async (track, liked) => {
+    const session = getOfflineSession();
+    const previousRating = dislikeIds.has(String(getTrackId(track))) ? 'dislike' : liked ? 'like' : 'neutral';
+    if (await handleToggleLike(track, liked) && isOfflineSessionCurrent(session)) {
+      showUndo(liked ? 'favoriteRemoved' : 'favoriteAdded', () =>
+        saveRatingWithFeedback(session, track, previousRating));
+    }
+  }, [handleToggleLike, dislikeIds, showUndo]);
   const playNextFromTrackMenu = useCallback(
     (track) => {
       if (!hasCurrentTrack) {
         playTrack(track);
         return;
       }
-      if (enqueueTrack(track, 'next')) {
-        setQueueNotice({ key: 'playingNext' });
-      }
+      const key = enqueueTrack(track, 'next');
+      if (key) showUndo('playingNext', () => undoEnqueue(key));
     },
-    [hasCurrentTrack, playTrack, enqueueTrack],
+    [hasCurrentTrack, playTrack, enqueueTrack, undoEnqueue, showUndo],
   );
+
+  const trackCardState = useMemo(() => ({
+    currentTrack, isPlaying, accentColor, togglePlayPause, toggleLike: toggleRowFavorite, getLiked: getRowLike, showUndo,
+  }), [currentTrack, isPlaying, accentColor, togglePlayPause, toggleRowFavorite, getRowLike, showUndo]);
 
   const trackMenuHandlers = useMemo(
     () => ({
@@ -736,12 +762,15 @@ function AppContent() {
     }
   }, []);
 
-  useEffect(() => startLyricsSync(), []);
+  useEffect(startTabTrace, []);
+  useEffect(() => startTracedService('lyrics', startLyricsSync), []);
 
-  useEffect(() => startBackgroundDownloads({ orderJobs: createWaveJobOrder(), promoteCache: prepareCachePromotion }), []);
-  useEffect(() => startCollectionSync(), []);
-  useEffect(() => startOfflineWave(), []);
-  useEffect(() => startOfflineArtwork(), []);
+  useEffect(() => startTracedService('downloads', () => startBackgroundDownloads({
+    orderJobs: createWaveJobOrder(), promoteCache: prepareCachePromotion,
+  })), []);
+  useEffect(() => startTracedService('collections', startCollectionSync), []);
+  useEffect(() => startTracedService('wave', startOfflineWave), []);
+  useEffect(() => startTracedService('artwork', startOfflineArtwork), []);
 
   // Инициализация приложения: локальное открытие интерфейса и фоновая проверка сессии
   useEffect(() => {
@@ -749,18 +778,23 @@ function AppContent() {
 
     async function initApp() {
       try {
+        markTabTrace('settings-start');
         const s = await loadSettings();
+        markTabTrace('settings-ready');
         if (isMounted) applyEqualizer(s?.equalizer);
         if (s?.serverUrl) {
           setServerUrl(s.serverUrl, { bootstrap: true });
         }
 
-        defaultAudioCache.init().catch((err) => {
+        markTabTrace('cache-init');
+        defaultAudioCache.init().then(() => markTabTrace('cache-ready')).catch((err) => {
           console.warn('[AudioCache init warning]', err);
         });
 
         const generation = getAuthSessionGeneration();
+        markTabTrace('session-restore');
         const session = await restoreLocalSession();
+        markTabTrace('session-restored');
         if (!isMounted) return;
         const sameGeneration = generation === getAuthSessionGeneration();
         finishBackgroundDownloadRestore({ clearOrphans: !session.hasToken });
@@ -811,6 +845,7 @@ function AppContent() {
         if (!user) {
           setTrackToAdd(null);
           setTrackToManage(null);
+          activeNotice.current = null;
           setQueueNotice(null);
           setRestoreError(null);
           setIsAuthChecking(false);
@@ -867,6 +902,8 @@ function AppContent() {
     <GestureHandlerRootView
       style={{ flex: 1, backgroundColor: PLAYER_BACKGROUND_COLOR }}
     >
+      <TrackMenuContext.Provider value={trackMenuHandlers}>
+      <TrackCardContext.Provider value={trackCardState}>
       <StatusBar style="light" />
 
       {/* СЛОЙ 0 (ПОДЛОЖКА): Плеер на весь экран под карточкой */}
@@ -877,7 +914,6 @@ function AppContent() {
         onPlaybackRateChange={changePlaybackRate}
         isPlayerVisible={isPlayerVisible}
         playerExpandToken={playerExpandToken}
-        onExpand={handleExpand}
         onClose={handleClose}
         currentTrack={activeTrack}
         isPlaying={isPlaying}
@@ -885,7 +921,7 @@ function AppContent() {
         togglePlayPause={togglePlayPause}
         fetchNextTrack={fetchNextTrack}
         playPreviousTrack={playPreviousTrack}
-        isLoading={isLoading || isStartingPlayback}
+        isLoading={isStartingPlayback || isBufferingTrack}
         seekTo={handleSeekTo}
         upNextQueue={upNextQueue}
         queueControls={queueControls}
@@ -899,20 +935,13 @@ function AppContent() {
         trackIsDisliked={dislikeIds.has(String(getTrackId(activeTrack)))}
         dislikePending={dislikePending}
         onToggleLike={handleToggleActiveLike}
-        isLiked={!!activeTrack?.is_liked}
+        isLiked={playerIsLiked}
         expandProgress={expandProgress}
         bottomBarHeight={bottomBarHeight}
         insets={insets}
         dismissProgress={dismissProgress}
         dismissDragY={dismissDragY}
         currentPlayback={currentPlayback}
-        nextPlayback={nextPlayback}
-        networkStatus={networkStatus}
-        nextTrackStatus={nextTrackStatus}
-        networkError={networkError}
-        isBufferingSlow={isBufferingSlow}
-        onRetryPreload={retryPreload}
-        onRetryCurrent={retryCurrent}
         accentColor={accentColor}
         onArtistPress={handleArtistPress}
         onAlbumPress={handleAlbumPress}
@@ -927,11 +956,11 @@ function AppContent() {
             borderBottomLeftRadius: 32,
             borderBottomRightRadius: 32,
           },
-          animatedCardStyle,
+          cardDismissalStyle,
+          cardExpansionStyle,
         ]}
         pointerEvents={isPlayerVisible ? 'none' : 'auto'}
       >
-        <TrackMenuContext.Provider value={trackMenuHandlers}>
           <NavigationContainer ref={navigationRef}>
             <RootNavigator
               tracks={tracks}
@@ -959,7 +988,6 @@ function AppContent() {
               onRetry={handleRetrySync}
             />
           </NavigationContainer>
-        </TrackMenuContext.Provider>
 
         {/* Светящаяся полоса-индикатор прогресса трека вдоль нижней скругленной границы */}
         <Animated.View style={glowBoundaryAnimatedStyle} pointerEvents="none">
@@ -985,7 +1013,10 @@ function AppContent() {
         <MiniPlayerBar
           currentTrack={activeTrack}
           displayTitle={displayTitle}
-          isPlaying={isPlaying}
+          isPlaying={
+            (isPlaying && !(currentPlayback?.intent === 'pause' && currentPlayback.status === 'paused')) ||
+            (currentPlayback?.intent === 'play' && currentPlayback.status === 'recovering')
+          }
           isStartingPlayback={isStartingPlayback}
           isPlayerVisible={isPlayerVisible}
           handleExpand={handleExpand}
@@ -999,7 +1030,7 @@ function AppContent() {
           insets={insets}
           expandProgress={expandProgress}
           onToggleLike={handleToggleActiveLike}
-          isLiked={!!activeTrack?.is_liked}
+          isLiked={playerIsLiked}
         />
       </Animated.View>
 
@@ -1015,7 +1046,6 @@ function AppContent() {
 
       {queueNotice && (
         <View
-          pointerEvents="none"
           accessibilityLiveRegion="polite"
           style={{
             position: 'absolute',
@@ -1024,22 +1054,38 @@ function AppContent() {
             right: 30,
             backgroundColor: '#28252d',
             borderRadius: 16,
-            padding: 16,
+            paddingHorizontal: 16,
+            flexDirection: 'row', alignItems: 'center',
             zIndex: 100,
           }}
         >
-          <Text style={{ color: 'white', textAlign: 'center', fontSize: 15 }}>
+          <Text style={{ color: 'white', flex: 1, fontSize: 15 }}>
             {translate(queueNotice.key)}
           </Text>
+          <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}
+            onPress={async () => {
+              if (activeNotice.current !== queueNotice) return;
+              activeNotice.current = null;
+              setQueueNotice(null);
+              if (queueNotice.generation !== getAuthSessionGeneration()) return;
+              try { await queueNotice.undo(); }
+              catch { Alert.alert(translate('undoFailed')); }
+            }}>
+            <Text style={{ color: accentColor, fontWeight: '600' }}>{translate('undo')}</Text>
+          </Pressable>
         </View>
       )}
 
       <AddToPlaylistModal
+        currentUser={currentUser}
         visible={!!trackToAdd}
         track={trackToAdd}
+        onAdded={showUndo}
         onClose={handleCloseAddModal}
       />
 
+      </TrackCardContext.Provider>
+      </TrackMenuContext.Provider>
     </GestureHandlerRootView>
   );
 }

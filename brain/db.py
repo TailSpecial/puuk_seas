@@ -62,6 +62,7 @@ from repositories.tracks import (
     get_track,
     delete_track,
     search_tracks,
+    search_collection_tracks,
     search_all,
     add_or_update_track,
     update_track_cover_color,

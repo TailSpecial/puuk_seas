@@ -17,9 +17,8 @@ import Animated, {
   interpolate,
   Extrapolation,
 } from 'react-native-reanimated';
-import { areTrackIdsEqual } from '../../shared/domain/trackAdapter';
 import { useTheme, useThemedStyles } from '../../shared/theme';
-import CatalogTrackRow from './CatalogTrackRow';
+import TrackCard from '../../shared/components/TrackCard';
 import HomeAmbientBackground from './HomeAmbientBackground';
 import NativeAmbientBackground, {
   isNativeAmbientAvailable,
@@ -161,17 +160,14 @@ export default function HomeScreen({
   }, []);
 
   const renderItem = useCallback(
-    ({ item, index }) => (
-      <CatalogTrackRow
+    ({ item }) => (
+      <TrackCard
         track={item}
         onPress={onPlayTrack}
-        animationIndex={index}
         onPressEllipsis={onAddToPlaylist || onPressEllipsis}
-        isCurrent={areTrackIdsEqual(item, currentTrack)}
-        isPlaying={Boolean(isPlaying)}
       />
     ),
-    [onPlayTrack, onAddToPlaylist, onPressEllipsis, currentTrack, isPlaying],
+    [onPlayTrack, onAddToPlaylist, onPressEllipsis],
   );
 
   const keyExtractor = useCallback(
@@ -286,8 +282,8 @@ export default function HomeScreen({
         showsVerticalScrollIndicator={false}
         onEndReached={handleEndReached}
         onEndReachedThreshold={0.5}
-        initialNumToRender={15}
-        maxToRenderPerBatch={10}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
         windowSize={5}
         removeClippedSubviews={Platform.OS !== 'android'}
       />

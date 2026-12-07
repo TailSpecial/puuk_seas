@@ -91,6 +91,30 @@ describe('PlayerControls - bottom plus icon removed', () => {
     act(() => { renderer.unmount(); });
   });
 
+  it('reuses the transport layout transitions across collapse and expansion', () => {
+    const props = { styles, bottomSwipeGesture: {}, isPlaying: true };
+    const screen = compact => <PlayerControls {...props} isEffectivelyCompact={compact} />;
+    let renderer;
+    act(() => { renderer = TestRenderer.create(screen(false)); });
+    const pause = () => renderer.root.findByProps({ accessibilityLabel: 'Pause' });
+    const layoutChain = () => {
+      const transitions = [];
+      for (let node = pause(); node; node = node.parent) {
+        if (node.props.layout) transitions.push(node.props.layout);
+      }
+      return transitions;
+    };
+    const expanded = layoutChain();
+    expect(expanded.length).toBeGreaterThanOrEqual(4);
+    for (const compact of [true, false]) {
+      act(() => renderer.update(screen(compact)));
+      const current = layoutChain();
+      expect(current).toHaveLength(expanded.length);
+      current.forEach((transition, index) => expect(transition).toBe(expanded[index]));
+    }
+    act(() => renderer.unmount());
+  });
+
   it('does NOT render the add-circle-outline plus icon', async () => {
     let renderer;
     await act(async () => {

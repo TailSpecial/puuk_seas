@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
 import { View, Text, ActivityIndicator, ScrollView, useWindowDimensions, AccessibilityInfo } from 'react-native';
-import Animated, { useSharedValue, useReducedMotion, useAnimatedStyle, useAnimatedReaction,
+import Animated, { useSharedValue, useDerivedValue, useReducedMotion, useAnimatedStyle, useAnimatedReaction,
   withSpring, withTiming, withDecay, runOnJS, Easing, cancelAnimation } from 'react-native-reanimated';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { useTranslation } from '../../../shared/localization/useLanguage';
@@ -9,6 +9,7 @@ import AnimatedLyricLine from './AnimatedLyricLine';
 import { computeActiveLyricIndex } from './lyricDepth';
 import { parsePlainLyrics } from './plainLyrics';
 import { computeActiveWordLineIndex } from './wordLyricsParser';
+import { linerTime } from './linerMotion';
 
 const LyricSpacer = React.memo(function LyricSpacer({ index, height }) {
   return <View testID={`lyric-spacer-${index}`} accessible={false} style={{ height }} />;
@@ -19,8 +20,8 @@ export const LYRIC_LINE_STYLE = {
   marginVertical: 24, lineHeight: 33, letterSpacing: -0.4,
 };
 
-export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player, sourceAttemptId,
-  isLyricsView, isLyricsMounted, isPlayerVisible, isQueueVisible, fallbackTime, seekTo,
+export default function ReactLyricsBody({ parsed, stops, smoothScroll, lyricsResult, trackId, player, sourceAttemptId,
+  isLyricsView, isPlayerVisible, isQueueVisible, fallbackTime, seekTo,
   insets, width, height, styles, isEffectivelyCompact, inactivityTimerRef, isLyricsCompactRef, resetInactivityTimer }) {
   const translate = useTranslation();
   const { lines: lyrics, plainText: plainLyricsText, isSynced: hasSyncedLyrics, hasWords: hasWordLyrics } = parsed;
@@ -165,6 +166,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
   const [playbackWindow, setPlaybackWindow] = useState({ index: -1, second: 0 });
   const followsAudio = isPlayerVisible && !isQueueVisible && hasSyncedLyrics;
   const animatesWords = followsAudio && isLyricsView && hasWordLyrics;
+  const usesClock = animatesWords || (smoothScroll && followsAudio && isLyricsView && !reducedMotion);
   const activeIndex = player ? playbackWindow.index : findActiveIndex(fallbackTime || 0);
   const wordWindowSecond = player ? playbackWindow.second : Math.floor(fallbackTime || 0);
 
@@ -187,7 +189,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
         setPlaybackWindow(previous => previous.index === index && previous.second === second
           ? previous : { index, second });
       }
-      if (!animatesWords) return;
+      if (!usesClock) return;
       const attempt = event.sourceAttemptId;
       const seek = event.nativeEvent === 'seek' || event.nativeEvent === 'seekIntent';
       if (seek || attempt !== lastAttempt) seeking = event.nativeEvent === 'seekIntent';
@@ -207,16 +209,26 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
     const unsubscribe = subscribePlaybackSnapshot(player, receive);
     return () => {
       unsubscribe();
-      if (animatesWords) audioSample.value = null;
+      if (usesClock) audioSample.value = null;
     };
-  }, [player, followsAudio, animatesWords, sourceAttemptId, findActiveIndex, reducedMotion, audioSample]);
+  }, [player, followsAudio, animatesWords, usesClock, sourceAttemptId, findActiveIndex, reducedMotion, audioSample]);
 
   useLayoutEffect(() => {
-    if (!player && animatesWords) playbackMs.value = (fallbackTime || 0) * 1000;
-  }, [player, animatesWords, fallbackTime, playbackMs]);
+    if (!player && usesClock) playbackMs.value = (fallbackTime || 0) * 1000;
+  }, [player, usesClock, fallbackTime, playbackMs]);
 
   // Resolve focus in the same render as highlighting. An effect-driven target
   // gives the new active line one commit of color with its old position.
+  const linerStops = useMemo(() => stops?.map(stop => {
+    const layout = lineLayouts[stop.row];
+    return { ...stop, y: Math.max(160, height * 0.4) - layout.y - layout.height / 2 };
+  }) || [], [stops, lineLayouts, height]);
+  // Keep the shared visual clock constant while the rows are at rest.
+  const linerSeconds = useDerivedValue(() => {
+    if (!smoothScroll || reducedMotion) return -Infinity;
+    return linerTime(linerStops, playbackMs.value / 1000);
+  });
+  const linerRate = useDerivedValue(() => audioSample.value?.rate ?? 0);
   const activeLayout = lineLayouts[activeIndex];
   const activeTargetY = activeLayout && hasSyncedLyrics
     ? Math.max(160, height * 0.4) - activeLayout.y - activeLayout.height / 2 : 0;
@@ -428,7 +440,6 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
   );
 
   const renderedSyncedLyrics = useMemo(() => {
-    if (!isPlayerVisible && !isLyricsView && !isLyricsMounted) return null;
     if (!hasSyncedLyrics || lyrics.length === 0) return null;
     return lyrics.map((line, idx) => {
       const rowKey = `${layoutContext}:${line.id || idx}`;
@@ -449,6 +460,10 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
           text={line.text}
           index={idx}
           activeIndex={activeIndex}
+          smoothScroll={smoothScroll}
+          linerStops={linerStops}
+          linerSeconds={linerSeconds}
+          linerRate={linerRate}
           targetY={focusedTargetY}
           isActive={isActive}
           isInitial={isInitialMount}
@@ -465,9 +480,6 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
       );
     });
   }, [
-    isPlayerVisible,
-    isLyricsView,
-    isLyricsMounted,
     layoutContext,
     trackId,
     width,
@@ -482,9 +494,13 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
     activeIndex,
     activeTargetY,
     focusedTargetY,
+    smoothScroll,
     isInitialMount,
     isManualScrolling,
     styles.lyricLine,
+    linerStops,
+    linerSeconds,
+    linerRate,
     handleLineLayout,
     linePressHandlers,
     wordWindowSecond,
@@ -492,6 +508,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
     playbackMs,
   ]);
 
+  const listBottomPadding = (insets?.bottom || 34) + (isEffectivelyCompact ? 160 : 235);
   const renderedPlainLyrics = useMemo(() => {
     if (!plainLyricsText || plainLyricsText.trim().length === 0) return null;
     return parsePlainLyrics(
@@ -536,7 +553,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
             onTouchEnd={handleLyricsTouchFinished}
             onTouchCancel={handleLyricsTouchFinished}>
             <Animated.View
-              style={[styles.syncedLyricsList, animatedListStyle]}
+              style={[styles.syncedLyricsList, { paddingBottom: listBottomPadding }, animatedListStyle]}
               onLayout={(e) => {
                 contentHeight.value = e.nativeEvent.layout.height;
               }}
@@ -568,9 +585,7 @@ export default function ReactLyricsBody({ parsed, lyricsResult, trackId, player,
           }}
           contentContainerStyle={{
             paddingTop: insets.top + 115,
-            paddingBottom: isEffectivelyCompact
-              ? (insets.bottom || 34) + 160
-              : (insets.bottom || 34) + 235,
+            paddingBottom: listBottomPadding,
             paddingHorizontal: 30,
           }}
         >

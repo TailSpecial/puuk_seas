@@ -1,4 +1,5 @@
 """Track records: CRUD, search, lyrics columns, audio-derived metadata, mutation journal."""
+from contextlib import closing
 import os
 import json
 from typing import Optional, List, Dict, Any
@@ -147,61 +148,89 @@ def delete_track(track_id) -> bool:
     finally:
         conn.close()
 
-def search_tracks(query, limit=30):
+def fold_search_text(value):
+    return normalize_artist_name(value).casefold()
+
+
+def _search_track_page(conn, term, limit, offset):
+    rows = conn.execute(f"""
+        SELECT {TRACK_SUMMARY_COLUMNS}, a.title AS album_title
+        FROM tracks t LEFT JOIN albums a ON t.album_id = a.id
+        WHERE instr(search_fold(t.title), :term) > 0
+           OR instr(search_fold(a.title), :term) > 0
+           OR EXISTS (SELECT 1 FROM track_artists ta JOIN artists ar ON ar.id = ta.artist_id
+                      WHERE ta.track_id = t.id AND instr(search_fold(ar.name), :term) > 0)
+        ORDER BY search_fold(t.title) = :term DESC, instr(search_fold(t.title), :term) = 1 DESC,
+                 instr(search_fold(t.title), :term) > 0 DESC, search_fold(t.title), t.id
+        LIMIT :limit OFFSET :offset
+    """, {"term": term, "limit": limit, "offset": offset})
+    return hydrate_track_credits(rows.fetchall(), conn=conn)
+
+
+def search_tracks(query, limit=30, offset=0):
+    with closing(get_connection()) as conn:
+        conn.create_function('search_fold', 1, fold_search_text, deterministic=True)
+        return _search_track_page(conn, fold_search_text(query), limit, offset)
+
+
+def search_collection_tracks(user_id: int, query: str, limit: int, offset: int):
+    """Search the saved albums and playlists shown in this user's library."""
     conn = get_connection()
-    cursor = conn.cursor()
-    search_term = f"%{query}%"
-    cursor.execute(f"""
-        SELECT {TRACK_SUMMARY_COLUMNS}, a.title as album_title
-        FROM tracks t
-        LEFT JOIN albums a ON t.album_id = a.id
-        WHERE t.title LIKE ? OR EXISTS (SELECT 1 FROM track_artists ta JOIN artists ar ON ar.id=ta.artist_id
-            WHERE ta.track_id=t.id AND ar.name LIKE ?) OR a.title LIKE ?
-        LIMIT ?
-    """, (search_term, search_term, search_term, limit))
-    tracks = hydrate_track_credits([dict(row) for row in cursor.fetchall()], conn=conn)
-    conn.close()
-    return tracks
+    try:
+        conn.create_function("lower_utf", 1, lambda value: (value or "").casefold(), deterministic=True)
+        rows = conn.execute(f"""
+            SELECT {TRACK_SUMMARY_COLUMNS}, a.title AS album
+            FROM tracks t LEFT JOIN albums a ON a.id = t.album_id
+            WHERE t.id IN (
+                SELECT member.id FROM user_saved_albums s
+                JOIN tracks member ON member.album_id = s.album_id WHERE s.user_id = :user_id
+                UNION ALL
+                SELECT pt.track_id FROM playlists p JOIN playlist_tracks pt ON pt.playlist_id = p.id
+                WHERE p.user_id = :user_id OR p.is_public = 1
+            ) AND (
+                instr(lower_utf(t.title), :term) > 0 OR EXISTS (
+                    SELECT 1 FROM track_artists ta JOIN artists ar ON ar.id = ta.artist_id
+                    WHERE ta.track_id = t.id AND instr(lower_utf(ar.name), :term) > 0
+                )
+            )
+            ORDER BY lower_utf(t.title) = :term DESC, lower_utf(t.title), t.id
+            LIMIT :limit OFFSET :offset
+        """, {"user_id": user_id, "term": query.casefold(), "limit": limit, "offset": offset})
+        return hydrate_track_credits(rows.fetchall(), conn=conn)
+    finally:
+        conn.close()
+
 
 def search_all(query, limit=30):
-    conn = get_connection()
-    cursor = conn.cursor()
-    search_term = f"%{query}%"
-
-    # 1. Tracks (matching title, artist or album)
-    cursor.execute(f"""
-        SELECT {TRACK_SUMMARY_COLUMNS}, a.title as album_title
-        FROM tracks t
-        LEFT JOIN albums a ON t.album_id = a.id
-        WHERE t.title LIKE ? OR EXISTS (SELECT 1 FROM track_artists ta JOIN artists ar ON ar.id=ta.artist_id
-            WHERE ta.track_id=t.id AND ar.name LIKE ?) OR a.title LIKE ?
-        LIMIT ?
-    """, (search_term, search_term, search_term, limit))
-    tracks = hydrate_track_credits([dict(row) for row in cursor.fetchall()], conn=conn)
-
-    cursor.execute(f"""
-        SELECT a.id,a.title,a.album_artist,a.year,
-               (SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS track_count,
-               ({albums.REPRESENTATIVE_TRACK_SQL}) AS cover_track_id
-        FROM albums a WHERE a.title LIKE ? OR EXISTS (
-            SELECT 1 FROM album_artists aa JOIN artists ar ON ar.id=aa.artist_id
-            WHERE aa.album_id=a.id AND ar.name LIKE ?)
-        LIMIT ?
-    """, (search_term, search_term, limit))
-    albums_rows = hydrate_album_credits([dict(row) for row in cursor.fetchall()], conn=conn)
-    conn.create_function('artist_fold', 1, lambda value: normalize_artist_name(value).casefold(), deterministic=True)
-    cursor.execute("""
-        SELECT ar.id,ar.id AS artist_id,ar.name,
-          (SELECT COUNT(*) FROM track_artists ta JOIN tracks t ON t.id=ta.track_id WHERE ta.artist_id=ar.id) AS track_count,
-          (SELECT COUNT(*) FROM album_artists aa WHERE aa.artist_id=ar.id AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id=aa.album_id)) AS album_count,
-          (SELECT MIN(ta.track_id) FROM track_artists ta JOIN tracks t ON t.id=ta.track_id WHERE ta.artist_id=ar.id) AS cover_track_id
-        FROM artists ar WHERE instr(artist_fold(ar.normalized_name),artist_fold(?))>0
-          AND (EXISTS (SELECT 1 FROM track_artists ta JOIN tracks t ON t.id=ta.track_id WHERE ta.artist_id=ar.id)
-            OR EXISTS (SELECT 1 FROM album_artists aa WHERE aa.artist_id=ar.id AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id=aa.album_id)))
-        ORDER BY artist_fold(ar.name),ar.name,ar.id LIMIT ?
-    """, (query, limit))
-    artists = [dict(row) for row in cursor.fetchall()]
-    conn.close()
+    params = {"term": fold_search_text(query), "limit": limit}
+    with closing(get_connection()) as conn:
+        conn.create_function('search_fold', 1, fold_search_text, deterministic=True)
+        tracks = _search_track_page(conn, params["term"], limit, 0)
+        album_rows = conn.execute(f"""
+            SELECT a.id,a.title,a.album_artist,a.year,
+                   (SELECT COUNT(*) FROM tracks t WHERE t.album_id=a.id) AS track_count,
+                   ({albums.REPRESENTATIVE_TRACK_SQL}) AS cover_track_id
+            FROM albums a WHERE instr(search_fold(a.title), :term)>0 OR EXISTS (
+                SELECT 1 FROM album_artists aa JOIN artists ar ON ar.id=aa.artist_id
+                WHERE aa.album_id=a.id AND instr(search_fold(ar.name), :term)>0)
+            ORDER BY search_fold(a.title)=:term DESC, instr(search_fold(a.title), :term)=1 DESC,
+                     instr(search_fold(a.title), :term)>0 DESC, search_fold(a.title), a.id
+            LIMIT :limit
+        """, params)
+        albums_rows = hydrate_album_credits(album_rows.fetchall(), conn=conn)
+        artist_rows = conn.execute("""
+            SELECT ar.id,ar.id AS artist_id,ar.name,
+              (SELECT COUNT(*) FROM track_artists ta JOIN tracks t ON t.id=ta.track_id WHERE ta.artist_id=ar.id) AS track_count,
+              (SELECT COUNT(*) FROM album_artists aa WHERE aa.artist_id=ar.id AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id=aa.album_id)) AS album_count,
+              (SELECT version FROM artist_artwork WHERE artist_id=ar.id AND has_artwork) AS artwork_version,
+              (SELECT MIN(ta.track_id) FROM track_artists ta JOIN tracks t ON t.id=ta.track_id WHERE ta.artist_id=ar.id) AS cover_track_id
+            FROM artists ar WHERE instr(search_fold(ar.normalized_name), :term)>0
+              AND (EXISTS (SELECT 1 FROM track_artists ta JOIN tracks t ON t.id=ta.track_id WHERE ta.artist_id=ar.id)
+                OR EXISTS (SELECT 1 FROM album_artists aa WHERE aa.artist_id=ar.id AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id=aa.album_id)))
+            ORDER BY search_fold(ar.name)=:term DESC, instr(search_fold(ar.name), :term)=1 DESC,
+                     search_fold(ar.name),ar.name,ar.id LIMIT :limit
+        """, params)
+        artists = [dict(row) for row in artist_rows]
     return {'tracks': tracks, 'albums': albums_rows, 'artists': artists}
 
 

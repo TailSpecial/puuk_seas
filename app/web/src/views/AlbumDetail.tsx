@@ -72,6 +72,7 @@ export const AlbumDetail: React.FC<AlbumDetailProps> = ({ album, resolved }) => 
 
   return (
     <CollectionDetail
+      numbered
       name={detailAlbum.title}
       subtitle={subtitleParts.join(' · ') || undefined}
       coverUrl={coverUrl}

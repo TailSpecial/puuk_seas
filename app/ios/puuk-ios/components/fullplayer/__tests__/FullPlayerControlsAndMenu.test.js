@@ -8,7 +8,6 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import FullPlayerModal from '../../FullPlayerModal';
 import PlaybackSpeedControl from '../PlaybackSpeedControl';
-import TrackLoadingBadge from '../TrackLoadingBadge';
 import { MenuView } from '@react-native-menu/menu';
 import styles from '../playerStyles';
 import PlayerHeader, { isNativeMenuAvailable } from '../PlayerHeader';
@@ -29,9 +28,11 @@ jest.mock('expo-haptics', () => ({
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
 jest.mock('../lyrics/AppleLyricsView', () => 'AppleLyricsView');
-jest.mock('../QueuePanel', () => 'QueuePanel');
+jest.mock('../QueuePanel', () => {
+  const React = require('react');
+  return React.memo(props => React.createElement('QueuePanel', props));
+});
 jest.mock('../PlayerControls', () => 'PlayerControls');
-jest.mock('../PlayerNetworkBanner', () => 'PlayerNetworkBanner');
 jest.mock('../ChasingArrowsIcon', () => 'ChasingArrowsIcon');
 jest.mock('../ProgressBar', () => ({ __esModule: true, default: 'ProgressBar', PlaybackProgressClock: 'PlaybackProgressClock' }));
 jest.mock('../AmbientBackground', () => 'AmbientBackground');
@@ -95,9 +96,13 @@ jest.mock('react-native-reanimated', () => {
       Text,
     },
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
-    useAnimatedStyle: (fn) => fn(),
+    useAnimatedReaction: jest.fn(),
+    useAnimatedStyle: (fn) => {
+      const style = require('react').useRef({}).current;
+      return Object.assign(style, fn());
+    },
     withSpring: (to) => to,
-    withTiming: (to) => to,
+    withTiming: jest.fn((to) => to),
     withSequence: (...args) => args[0],
     cancelAnimation: jest.fn(),
     runOnJS: (fn) => fn,
@@ -106,6 +111,9 @@ jest.mock('react-native-reanimated', () => {
     ReduceMotion: { System: 'system' },
     Easing: {
       bezier: () => () => {},
+      out: (easing) => easing,
+      back: () => (value) => value,
+      cubic: (value) => value ** 3,
     },
     FadeIn: { duration: () => ({}) },
     FadeOut: { duration: () => ({}) },
@@ -168,7 +176,7 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
         <FullPlayerModal isPlayerVisible={true} currentTrack={null} />,
       );
     });
-    expect(renderer.root.findByType('AmbientBackground').props.currentTrack.id).toBeUndefined();
+    expect(renderer.root.findByType('AmbientBackground').props.color).toBeUndefined();
     expect(renderer.root.findByType('AppleLyricsView').props.currentTrack.id).toBeUndefined();
     await act(async () => renderer.unmount());
   });
@@ -197,6 +205,67 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
     }
   });
 
+  it('starts the lyrics morph and rotation in the press handler, including when switching from queue', async () => {
+    const { withTiming } = require('react-native-reanimated');
+    const fetch = jest.spyOn(api, 'authFetch').mockResolvedValue({
+      ok: true, json: async () => ({ lyrics: '[00:01.00]First line' }),
+    });
+    let renderer;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<FullPlayerModal isPlayerVisible currentTrack={mockTrack} />);
+      });
+      const controls = () => renderer.root.findByType('PlayerControls').props;
+      const lyrics = () => renderer.root.findByType('AppleLyricsView').props;
+      const open = async () => {
+        withTiming.mockClear();
+        await act(async () => {
+          controls().onToggleLyrics();
+          expect(withTiming).toHaveBeenCalledWith(1, expect.objectContaining({ duration: 750 }));
+          expect(withTiming).toHaveBeenCalledWith(360, expect.objectContaining({ duration: 850 }));
+        });
+        expect(controls().isQueueVisible).toBe(false);
+        expect(lyrics().isLyricsView).toBe(true);
+      };
+      const hiddenQueue = renderer.root.findByType('QueuePanel').props;
+      await open();
+      expect(renderer.root.findByType('QueuePanel').props).toBe(hiddenQueue);
+      await act(async () => lyrics().onCloseLyrics());
+      expect(lyrics().isLyricsView).toBe(false);
+      await open();
+      await act(async () => controls().onToggleQueue());
+      expect(controls().isQueueVisible).toBe(true);
+      expect(lyrics().isLyricsView).toBe(false);
+      await open();
+      await act(async () => controls().onToggleLyrics());
+      expect(lyrics().isLyricsView).toBe(false);
+    } finally {
+      if (renderer) await act(async () => renderer.unmount());
+      fetch.mockRestore();
+    }
+  });
+
+  it('shows play as soon as the coordinator accepts pause, before the audio status updates', async () => {
+    let renderer;
+    const props = { currentTrack: mockTrack, isPlayerVisible: true, isPlaying: true };
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <FullPlayerModal {...props} currentPlayback={{ intent: 'play', status: 'playing' }} />,
+      );
+    });
+    const controls = () => renderer.root.findByType('PlayerControls').props;
+    expect(controls().isPlaying).toBe(true);
+    await act(async () => renderer.update(
+      <FullPlayerModal {...props} currentPlayback={{ intent: 'pause', status: 'paused' }} />,
+    ));
+    expect(controls().isPlaying).toBe(false);
+    await act(async () => renderer.update(
+      <FullPlayerModal {...props} isPlaying={false} currentPlayback={{ intent: 'play', status: 'starting' }} />,
+    ));
+    expect(controls().isPlaying).toBe(true);
+    await act(async () => renderer.unmount());
+  });
+
   it('renders the speed control between the loading badge and menu', async () => {
     let renderer;
     await act(async () => {
@@ -221,20 +290,15 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
     expect(headerRight).toBeTruthy();
 
     const children = React.Children.toArray(headerRight.props.children);
-    // Child 0: TrackLoadingBadge (значок загрузки / kinda slow слева)
-    expect(children[0].type).toBe(TrackLoadingBadge);
-    expect(children[1].type).toBe(PlaybackSpeedControl);
-    expect(children[2].type).toBe(MenuView);
+    expect(children.map(child => child.type)).toEqual([PlaybackSpeedControl, MenuView]);
   });
 
-  it('hides the header spinner after startup while playback and background downloading continue', async () => {
+  it('forwards current-track loading to the timeline controls', async () => {
     const props = {
       isPlayerVisible: true,
       currentTrack: mockTrack,
       isPlaying: true,
       isLoading: false,
-      nextTrackStatus: 'downloading',
-      networkStatus: 'good',
     };
     let renderer;
     await act(async () => {
@@ -242,14 +306,15 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
         <FullPlayerModal {...props} isLoading={true} currentPlayback={{ status: 'starting' }} />,
       );
     });
-    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(1);
+    expect(renderer.root.findByType('PlayerControls').props.isLoading).toBe(true);
+    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
 
     await act(async () => {
       renderer.update(
         <FullPlayerModal {...props} currentPlayback={{ status: 'starting' }} />,
       );
     });
-    expect(renderer.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(renderer.root.findByType('PlayerControls').props.isLoading).toBe(false);
     await act(async () => renderer.unmount());
   });
 
@@ -375,10 +440,6 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
           <PlayerHeader
             styles={styles}
             handleClose={jest.fn()}
-            isLoading={false}
-            isBufferingSlow={false}
-            networkStatus="connected"
-            nextTrackStatus="idle"
             displayTitle="Bohemian Rhapsody"
             handleMenuAction={handleMenuAction}
             menuActions={[
@@ -551,7 +612,7 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
       expect(root.findAllByProps({ testID: 'player-artist-button' })).toHaveLength(0);
     });
 
-    it('renders long artist names with ellipsis without breaking layout', async () => {
+    it('keeps long artist names on one line beside the playback rate badge', async () => {
       const longArtistTrack = {
         id: 'trk-102',
         title: 'Epic Journey',
@@ -569,6 +630,7 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
             currentTime={0}
             duration={600}
             onArtistPress={jest.fn()}
+            playbackRate={0.8}
           />,
         );
       });
@@ -579,6 +641,10 @@ describe('FullPlayerModal - Native Pop-up button & swapped order', () => {
       const text = artistButton.findByType(Text);
       expect(text.props.numberOfLines).toBe(1);
       expect(text.props.ellipsizeMode).toBe('tail');
+      const rate = root.findAllByType(Text).find(
+        (node) => node.props.accessibilityLabel === 'Playback speed 0.8×',
+      );
+      expect(rate?.props.children).toBe('0.8×');
     });
   });
 });

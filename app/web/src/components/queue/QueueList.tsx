@@ -1,18 +1,13 @@
+import { TrackCard } from '../common/TrackCard';
 import React from 'react';
-import { Trash2, Music, X } from 'lucide-react';
+import { Trash2, Music } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import styles from './QueueList.module.css';
-
-function formatDuration(seconds: number): string {
-  if (!seconds || isNaN(seconds)) return '0:00';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
 
 export const QueueList: React.FC = () => {
   const queue = usePlayerStore((state) => state.queue);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
+  const currentIndex = usePlayerStore(s => s.currentTrackIndex);
   const playTrack = usePlayerStore((state) => state.playTrack);
   const removeFromQueue = usePlayerStore((state) => state.removeFromQueue);
 
@@ -29,36 +24,11 @@ export const QueueList: React.FC = () => {
   return (
     <div className={styles.container}>
       <div className={styles.trackList}>
-        {queue.map((track, index) => {
-          const isCurrent = currentTrack?.id === track.id;
-          return (
-            <div
-              key={`${track.id}-${index}`}
-              className={`${styles.trackRow} ${isCurrent ? styles.activeTrackRow : ''}`}
-              onClick={() => playTrack(track)}
-            >
-              <span className={styles.indexCol}>{index + 1}</span>
-              <div className={styles.metaCol}>
-                <span className={styles.title}>{track.title}</span>
-                <span className={styles.artist}>{track.artist}</span>
-              </div>
-              <span className={styles.durationCol}>
-                {formatDuration(track.duration)}
-              </span>
-              <button
-                type="button"
-                className={styles.removeBtn}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeFromQueue(index);
-                }}
-                title="Удалить из очереди"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          );
-        })}
+        {queue.map((track, index) => (
+          <TrackCard key={`${track.id}-${index}`} track={track} selected={index === currentIndex && currentTrack?.id === track.id}
+            onPlay={() => void playTrack(track, undefined, undefined, index)} showDuration
+            extraActions={[{ label: 'Удалить из очереди', run: () => removeFromQueue(index) }]} />
+        ))}
       </div>
     </div>
   );

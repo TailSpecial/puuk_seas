@@ -1,8 +1,11 @@
 import { nextCollectionRevision } from '../collectionRevision';
+import { measureTabTraceSync } from '../../shared/diagnostics/tabTrace';
 import { getTrackId } from '../../shared/domain/trackAdapter';
 import {
   displayTrack,
+  excludedDownloads,
   isOfflineSessionCurrent,
+  readCollection,
   readMediaKey,
   readPlayableIds,
   listDownloadJobs,
@@ -51,8 +54,17 @@ const idOf = (track) => {
 };
 
 async function reconcile(session, db, owner, ids) {
+  // Most operations below resume as microtasks around synchronous SQLite/file reads.
+  // Give queued touches a turn while restoring a large library.
+  const excluded = await excludedDownloads(session);
+  let sliceStarted = Date.now();
   for (const id of ids) {
+    if (Date.now() - sliceStarted >= 6) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      sliceStarted = Date.now();
+    }
     if (!isOfflineSessionCurrent(session)) return;
+    if (excluded.has(id)) continue;
     const reason = db.getFirstSync(
       'SELECT * FROM retention_reason WHERE owner=? AND track_id=? LIMIT 1',
       owner,
@@ -87,9 +99,11 @@ export function saveOfflineCollection(
   { title, tracks },
   {
     selected = true,
+    includeExcluded = false,
     snapshotTracks = tracks,
     expectedUpdatedAt,
     replaceSnapshot = expectedUpdatedAt === undefined,
+    initializeSnapshot = false,
     requireSaved = false,
     guard = () => true,
   } = {},
@@ -131,8 +145,14 @@ export function saveOfflineCollection(
       )
     )
       return false;
-    db.withTransactionSync(() => {
-      if (replaceSnapshot)
+    const snapshotChanged = replaceSnapshot || (initializeSnapshot && !db.getFirstSync(
+      'SELECT 1 FROM collection WHERE owner=? AND kind=? AND id=?',
+      owner,
+      kind,
+      id,
+    ));
+    measureTabTraceSync('collections.write-snapshot-and-reasons', () => db.withTransactionSync(() => {
+      if (snapshotChanged)
         db.runSync(
           'INSERT OR REPLACE INTO collection VALUES (?, ?, ?, ?, ?, ?)',
           owner,
@@ -155,15 +175,19 @@ export function saveOfflineCollection(
           kind,
           id,
         );
-        for (const track of normalized)
-          db.runSync(
-            'INSERT OR REPLACE INTO retention_reason VALUES (?, ?, ?, ?, ?)',
-            owner,
-            idOf(track),
-            kind,
-            id,
-            JSON.stringify(track),
+        if (includeExcluded) {
+          for (const track of normalized) db.runSync(
+            'DELETE FROM download_exclusion WHERE owner=? AND track_id=?', owner, idOf(track),
           );
+        }
+        // Keep each statement below SQLite's 999-parameter limit.
+        for (let start = 0; start < normalized.length; start += 100) {
+          const batch = normalized.slice(start, start + 100);
+          db.runSync(
+            `INSERT OR REPLACE INTO retention_reason VALUES ${batch.map(() => '(?,?,?,?,?)').join(',')}`,
+            ...batch.flatMap(track => [owner, idOf(track), kind, id, JSON.stringify(track)]),
+          );
+        }
       } else
         db.runSync(
           'DELETE FROM saved_collection WHERE owner=? AND kind=? AND id=?',
@@ -171,8 +195,14 @@ export function saveOfflineCollection(
           kind,
           id,
         );
+    }));
+    notifyOfflineIndex({
+      type: 'collection',
+      session,
+      kind,
+      collectionId: id,
+      snapshotChanged,
     });
-    notifyOfflineIndex({ type: 'collection', session, kind, collectionId: id });
     await reconcile(
       session,
       db,
@@ -220,6 +250,16 @@ export function removeOfflineCollection(session, key) {
     notifyOfflineIndex({ type: 'collection', session, kind, collectionId: id });
     await reconcile(session, db, owner, new Set(old));
     return isOfflineSessionCurrent(session);
+  });
+}
+
+export async function refreshSavedCollection(session, key, collection) {
+  const snapshot = await readCollection(session, key);
+  if (!snapshot) return false;
+  return saveOfflineCollection(session, key, collection, {
+    requireSaved: true,
+    replaceSnapshot: true,
+    expectedUpdatedAt: snapshot.updatedAt,
   });
 }
 

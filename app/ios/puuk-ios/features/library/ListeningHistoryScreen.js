@@ -1,27 +1,36 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  DeviceEventEmitter,
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, DeviceEventEmitter, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { authFetch, SERVER_URL } from '../../shared/api/api';
-import { fetchCatalogWithCache, DEFAULT_TTL_MS } from '../../shared/api/apiCache';
-import {
-  areTrackIdsEqual,
-  getTrackId,
-  normalizeTrack,
-} from '../../shared/domain/trackAdapter';
-import { useTranslation } from '../../shared/localization/useLanguage';
-import { useTheme, useThemedStyles } from '../../shared/theme';
+import { Ionicons } from '@expo/vector-icons';
+import { authFetch, getAuthSessionGeneration, SERVER_URL } from '../../shared/api/api';
+import { fetchCatalogWithCache, removeCachedCatalog, DEFAULT_TTL_MS } from '../../shared/api/apiCache';
+import { areTrackIdsEqual, getTrackId, normalizeTrack } from '../../shared/domain/trackAdapter';
+import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { useLibraryListening } from './LibraryListeningContext';
 import { useLibraryAccent } from './libraryTheme';
-import HistoryTrackRow from './HistoryTrackRow';
+import { useTheme, useThemedStyles } from '../../shared/theme';
+import TrackCard, { TrackCardContext } from '../../shared/components/TrackCard';
+import { translateMessage } from '../../shared/localization/translations';
+
+function formatRelativeTime(dateStr, language) {
+  if (!dateStr) return '';
+  try {
+    const utcDate = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(dateStr)
+      ? dateStr.replace(' ', 'T') + 'Z' : dateStr;
+    const date = new Date(utcDate);
+    if (!Number.isFinite(date.getTime())) return '';
+    const now = new Date();
+    const diffSec = Math.floor((now - date) / 1000);
+
+    if (diffSec < 60) return translateMessage('justNow', language);
+    if (diffSec < 3600) return translateMessage('minutesAgo', language, { count: Math.floor(diffSec / 60) });
+    if (diffSec < 86400) return translateMessage('hoursAgo', language, { count: Math.floor(diffSec / 3600) });
+    if (diffSec < 172800) return translateMessage('yesterday', language);
+    return date.toLocaleDateString(language, { day: 'numeric', month: 'short' });
+  } catch (e) {
+    return '';
+  }
+}
 
 const createStyles = ({ colors, radii, spacing, typography }) =>
   StyleSheet.create({
@@ -91,6 +100,7 @@ export default function ListeningHistoryScreen({
   const translate = useTranslation();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const language = useLanguage();
   const accentColor = useLibraryAccent();
   const { bottom } = useSafeAreaInsets();
   const { history, favorites, toggleFavorite } = useLibraryListening();
@@ -206,7 +216,43 @@ export default function ListeningHistoryScreen({
     };
   }, []);
 
-  const tracks = page?.items ?? history;
+  const player = useContext(TrackCardContext);
+  const [hidden, setHidden] = useState(() => new Set());
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('PUUK_HISTORY_CHANGED', change => {
+      if (change.userId !== userId) return;
+      const { item, visible } = change;
+      setHidden(previous => {
+        const next = new Set(previous);
+        if (visible) next.delete(item.history_id);
+        else next.add(item.history_id);
+        return next;
+      });
+      if (visible) {
+        setPage(previous => {
+          if (!previous || previous.items.some(row => row.history_id === item.history_id)) return previous;
+          return { ...previous, items: [...previous.items, item].sort((a, b) =>
+            Date.parse(b.played_at) - Date.parse(a.played_at) || b.history_id - a.history_id) };
+        });
+      }
+    });
+    return () => sub.remove();
+  }, [userId]);
+  const toggleVisibility = async (item, visible) => {
+    const generation = getAuthSessionGeneration();
+    const response = await authFetch(`/api/history/plays/${item.history_id}`, {
+      method: 'PUT', body: { visible },
+    });
+    if (!response.ok) throw new Error();
+    if (generation !== getAuthSessionGeneration()) return;
+    await Promise.all(['history', 'history-plays'].map(key =>
+      removeCachedCatalog(key, { userId, serverUrl: SERVER_URL })));
+    if (generation !== getAuthSessionGeneration()) return;
+    DeviceEventEmitter.emit('PUUK_HISTORY_CHANGED', { userId, item, visible });
+    if (!visible) player?.showUndo('historyEntryRemoved', () => toggleVisibility(item, true));
+  };
+  const tracks = useMemo(() => (page?.items ?? history).filter(item => !hidden.has(item.history_id)),
+    [page, history, hidden]);
   return (
     <FlatList
       style={styles.screen}
@@ -221,14 +267,20 @@ export default function ListeningHistoryScreen({
           : String(track.history_id)
       }
       renderItem={({ item }) => (
-        <HistoryTrackRow
+        <TrackCard
           track={item}
-          isCurrentPlaying={areTrackIdsEqual(currentTrack, item)}
-          isPlaying={isPlaying}
-          isLiked={likedIds.has(String(getTrackId(item)))}
+          swipe={item.history_id != null}
+          swipeRemove={item.history_id != null ? {
+            icon: 'trash', color: colors.danger, label: translate('removeHistoryEntry'), caption: translate('remove'),
+            onPress: () => toggleVisibility(item, false).catch(() => Alert.alert(translate('removeFailed'))),
+          } : undefined}
+          meta={formatRelativeTime(item.played_at, language)}
+          current={areTrackIdsEqual(currentTrack, item)}
+          playing={isPlaying}
+          liked={likedIds.has(String(getTrackId(item)))}
           accentColor={accentColor}
-          onPlayTrack={onPlayTrack}
-          onToggleFavorite={toggleFavorite}
+          onPress={onPlayTrack}
+          onFavorite={toggleFavorite}
           onPressEllipsis={onPressEllipsis}
         />
       )}

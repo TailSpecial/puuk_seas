@@ -300,6 +300,31 @@ class ImportJobs(DownloadQueue):
                     ))
                 ORDER BY (j.kind='track') DESC,p.job_id,p.position LIMIT 1) RETURNING *""", (now, now)).fetchone()
 
+    def review_album(self, job_id, album):
+        with self.connect() as conn:
+            return bool(conn.execute("""UPDATE import_jobs SET state='review',review=? WHERE id=?
+                AND kind='album' AND mode='server' AND state='active' AND result_id IS NULL""",
+                                     (json.dumps({'album': album}), job_id)).rowcount)
+
+    def choose_album_update(self, job_id, album, mode, existing):
+        review = json.dumps({'album': album, 'album_update': mode})
+        with self.connect() as conn:
+            changed = conn.execute("""UPDATE import_jobs SET state='active',review=?,result_id=?
+                WHERE id=? AND state='review' AND kind='album' AND mode='server'""",
+                                   (review, str(album['id']), job_id)).rowcount
+            if changed and existing:
+                conn.executemany("""UPDATE import_positions SET state='done',track_id=?,artifact=NULL,
+                    error=NULL,run_after=0 WHERE job_id=? AND position=? AND state IN ('pending','ready','skipped')""",
+                                 [(track_id, job_id, position) for position, track_id in existing.items()])
+            return bool(changed)
+
+    def album_replaced(self, job_id, tracks):
+        with self.connect() as conn:
+            conn.executemany("""UPDATE import_positions SET state='done',artifact=NULL,track_id=?
+                WHERE job_id=? AND position=? AND state='ready'""",
+                             [(track_id, job_id, position) for position, track_id in tracks])
+            conn.execute("UPDATE import_jobs SET state='finished' WHERE id=? AND state='active'", (job_id,))
+
     def expire_retries(self):
         with self.connect() as conn:
             return {row[0] for row in conn.execute("""UPDATE import_positions SET run_after=0
@@ -391,7 +416,8 @@ class ImportJobs(DownloadQueue):
             return bool(conn.execute("""UPDATE import_positions SET state='ready',artifact=?,error=NULL,
                 sha256=?,evidence=?
                 WHERE job_id=? AND position=? AND state='downloading'
-                AND (SELECT state FROM import_jobs WHERE id=?) IN ('active','finished')""",
+                AND EXISTS (SELECT 1 FROM import_jobs WHERE id=? AND (state IN ('active','finished')
+                    OR (state='review' AND json_extract(review, '$.album.id') IS NOT NULL)))""",
                                      (json.dumps(artifact), artifact['sha256'],
                                       json.dumps(artifact.get('evidence') or {}), job_id, position, job_id)).rowcount)
 
@@ -400,7 +426,9 @@ class ImportJobs(DownloadQueue):
         with self.connect() as conn:
             row = conn.execute("""SELECT retry_until, attempts FROM import_positions p
                 JOIN import_jobs j ON p.job_id=j.id WHERE j.id=? AND p.position=?
-                AND j.state IN ('active','finished') AND p.state IN ('ready','downloading','sending')""",
+                AND (j.state IN ('active','finished')
+                    OR (j.state='review' AND json_extract(j.review, '$.album.id') IS NOT NULL))
+                AND p.state IN ('ready','downloading','sending')""",
                                (job_id, position)).fetchone()
             if row is None:
                 return
@@ -462,7 +490,8 @@ class ImportJobs(DownloadQueue):
                 previous, target = transitions[action]
                 return bool(conn.execute('UPDATE import_jobs SET state=? WHERE id=? AND state=?',
                                          (target, job_id, previous)).rowcount)
-            if action == 'cancel' and (job['kind'] == 'playlist' or job['state'] == 'review'):
+            replace_album = job['kind'] == 'album' and json.loads(job['review'] or '{}').get('album_update') == 'replace'
+            if action == 'cancel' and (job['kind'] == 'playlist' or job['state'] == 'review' or replace_album):
                 return bool(conn.execute("""UPDATE import_jobs SET state='cancelled' WHERE id=?
                     AND state IN ('active','paused','review')""", (job_id,)).rowcount)
             return False

@@ -1,6 +1,6 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, Modal } from 'react-native';
+import { AccessibilityInfo, Modal, StyleSheet, Text } from 'react-native';
 import PlaybackSpeedControl from '../PlaybackSpeedControl';
 import { GlassSurface, motion, palette } from '../../../shared/theme';
 
@@ -132,6 +132,39 @@ test('places the popover below a button near the top of the screen', async () =>
   ).toBeGreaterThan(0);
   const panel = renderer.root.findByProps({ accessibilityViewIsModal: true });
   expect(panel.props.style[1].top).toBe(132);
+  await act(async () => renderer.unmount());
+});
+
+test('highlights the icon-only button when reverb is enabled at 1×', async () => {
+  const onChange = jest.fn();
+  let renderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <PlaybackSpeedControl
+        rate={1}
+        onChange={onChange}
+        reverbControl={{ mix: 35, onChange }}
+      />,
+    );
+  });
+  const button = () =>
+    renderer.root.findByProps({ accessibilityLabel: 'Playback speed 1×' });
+  // The glass pill fills with the accent while speed or reverb is changed.
+  const pillTint = () =>
+    renderer.root.findByProps({ testID: 'speed-control-pill' }).props.tintColor;
+  expect(button().findAllByType(Text)).toHaveLength(0);
+  expect(pillTint()).toBeUndefined();
+
+  await act(async () => {
+    renderer.update(
+      <PlaybackSpeedControl
+        rate={1}
+        onChange={onChange}
+        reverbControl={{ mix: 0, onChange }}
+      />,
+    );
+  });
+  expect(pillTint()).toBe(palette.scrim);
   await act(async () => renderer.unmount());
 });
 

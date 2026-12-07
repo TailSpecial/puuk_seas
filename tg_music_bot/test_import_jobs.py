@@ -19,6 +19,29 @@ def complete(jobs, row):
     jobs.delivered(row['job_id'], row['position'])
 
 
+def test_album_choice_precedes_download_and_append_skips_existing_positions(tmp_path):
+    jobs = ImportJobs(tmp_path / 'queue.sqlite')
+    jobs.start_worker()
+    job, _ = submit(jobs, 1, {'url': 'album'})
+    jobs.claim_snapshot()
+    sources = [{'title': 'One'}, {'title': 'Two'}]
+    album = {'id': 42, 'count': 1}
+    jobs.snapshot(job, 'Album', 'album', sources, review={'album': album})
+    assert jobs.claim_position() is None
+
+    assert jobs.choose_album_update(job, album, 'append', {1: 'existing-id'})
+    assert not jobs.choose_album_update(job, album, 'replace', {})
+    jobs.close()
+
+    jobs = ImportJobs(tmp_path / 'queue.sqlite')
+    jobs.start_worker()
+    assert json.loads(jobs.job(job)['review'])['album_update'] == 'append'
+    assert jobs.job(job)['result_id'] == '42'
+    assert jobs.positions(job)[0]['track_id'] == 'existing-id'
+    assert jobs.claim_position()['position'] == 2
+    assert jobs.claim_position() is None
+
+
 def test_playlist_recovery_retains_positions_and_gives_single_track_priority(tmp_path):
     path = tmp_path / 'queue.sqlite'
     jobs = ImportJobs(path)

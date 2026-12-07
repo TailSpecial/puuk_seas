@@ -26,6 +26,7 @@ const TAB_INDEX_MAP = {
   Library: 2,
 };
 
+export const APP_HEADER_HEIGHT = 64;
 const SLIDE_DISTANCE = 36;
 
 const createStyles = ({ colors, radii, spacing, typography }) =>

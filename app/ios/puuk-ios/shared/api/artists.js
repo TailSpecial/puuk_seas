@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import { normalizeTrack } from '../domain/trackAdapter';
 import { normalizeAlbum } from '../domain/artistCredits';
 /**
@@ -303,6 +304,17 @@ export async function getArtist(artistId, options = {}) {
   };
 }
 
+export async function importArtistMetadata(artistId, providerId, includePortrait, provider = 'theaudiodb') {
+  const endpoint = `/api/artists/${encodeURIComponent(artistId)}/metadata`;
+  const response = await authFetch(endpoint, {
+    method: 'PUT',
+    body: { provider_id: providerId, include_portrait: includePortrait, provider },
+    timeout: 35000,
+    retries: 0,
+  });
+  return parseJsonResponse(response, endpoint, 'Could not import artist metadata');
+}
+
 /**
  * Uploads/updates artist artwork (admin only, PUT /api/artists/{artistId}/artwork).
  * Multipart request using field 'file'. Does NOT set JSON Content-Type.
@@ -334,11 +346,7 @@ export async function updateArtistArtwork(artistId, file, options = {}) {
   } else {
     formData = new FormData();
     if (typeof file === 'object' && file.uri) {
-      formData.append('file', {
-        uri: file.uri,
-        name: file.name || 'artwork.jpg',
-        type: file.type || 'image/jpeg',
-      });
+      formData.append('file', typeof file.bytes === 'function' ? file : new File(file.uri));
     } else {
       formData.append('file', file);
     }

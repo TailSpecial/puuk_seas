@@ -1,6 +1,7 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { GestureDetector } from 'react-native-gesture-handler';
+import { cancelAnimation, useReducedMotion, withRepeat } from 'react-native-reanimated';
 import ProgressBar, { PlaybackProgressClock } from '../ProgressBar';
 import styles from '../playerStyles';
 
@@ -20,9 +21,13 @@ jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: require('react-native').View },
   useAnimatedStyle: (fn) => fn(),
+  useReducedMotion: jest.fn(() => false),
+  useSharedValue: (value) => require('react').useRef({ value }).current,
+  cancelAnimation: jest.fn(),
   runOnJS: jest.fn((fn) => fn),
+  withRepeat: jest.fn((animation) => animation),
   withTiming: (to) => to,
-  Easing: { linear: value => value },
+  Easing: { linear: value => value, inOut: fn => fn, sin: value => value },
 }));
 
 it('updates exact progress without parent renders and leaves scrubbing in control', () => {
@@ -75,8 +80,24 @@ it('keeps a scrub gesture attached through state updates and cancels without see
   expect(props.slideProgressShared.value).toBeCloseTo(0.254);
   expect(props.isSlidingShared.value).toBe(true);
   expect(renderer.root.findByType(GestureDetector).props.gesture).toBe(gesture);
-  act(() => { renderer.update(<ProgressBar {...props} currentTime={10.1} />); });
+  act(() => { renderer.update(<ProgressBar {...props} currentTime={10.1} isLoading />); });
   expect(renderer.root.findByType(GestureDetector).props.gesture).toBe(gesture);
+  const loadingBar = renderer.root.findByProps({ accessibilityLabel: 'Loading track' });
+  expect(loadingBar.props.style).toContain(styles.progressBarBackground);
+  expect(loadingBar.props.accessibilityState).toEqual({ busy: true });
+  expect(withRepeat).toHaveBeenCalledWith(0.6, -1, true);
+
+  withRepeat.mockClear();
+  cancelAnimation.mockClear();
+  useReducedMotion.mockReturnValueOnce(true);
+  act(() => { renderer.update(<ProgressBar {...props} currentTime={10.2} isLoading />); });
+  expect(renderer.root.findByProps({ accessibilityLabel: 'Loading track' }).props.style)
+    .toContain(styles.progressBarLoading);
+  expect(cancelAnimation).toHaveBeenCalled();
+  expect(withRepeat).not.toHaveBeenCalled();
+
+  act(() => { renderer.update(<ProgressBar {...props} currentTime={10.1} />); });
+  expect(renderer.root.findAllByProps({ accessibilityLabel: 'Loading track' })).toHaveLength(0);
   act(() => { gesture._onUpdate({ x: 75 }); });
   act(() => { gesture._onFinalize(); });
   expect(props.isSlidingShared.value).toBe(false);

@@ -1,10 +1,12 @@
 import React from 'react';
 import { View, Text, AccessibilityInfo, Dimensions } from 'react-native';
+import MaskedView from '@react-native-masked-view/masked-view';
 import TestRenderer, { act } from 'react-test-renderer';
 import LyricsView from '../AppleLyricsView';
 import usePlayerLyrics from '../usePlayerLyrics';
 import { getOfflineSession, readMediaKey, readLyrics } from '../../../../offline';
 import AnimatedLyricLine from '../AnimatedLyricLine';
+import { updateSetting } from '../../../../shared/storage/settings';
 import { authFetch } from '../../../../shared/api/api';
 
 jest.mock('@expo/vector-icons', () => ({
@@ -32,7 +34,13 @@ jest.mock('../../../../offline', () => ({
 
 function AppleLyricsView(props) {
   const lyricsResult = usePlayerLyrics(props.currentTrack, undefined, props.isPlayerVisible);
-  return <LyricsView {...props} lyricsResult={lyricsResult} />;
+  const [compact, setCompact] = React.useState(false);
+  const onCompactChange = React.useCallback(value => {
+    setCompact(value);
+    props.onLyricsCompactChange(value);
+  }, [props.onLyricsCompactChange]);
+  return <LyricsView {...props} lyricsResult={lyricsResult} isEffectivelyCompact={props.isLyricsView && compact}
+    onLyricsCompactChange={onCompactChange} />;
 }
 
 let lastPanGesture = {};
@@ -85,6 +93,11 @@ jest.mock('react-native-reanimated', () => {
     },
     useReducedMotion: () => false,
     useSharedValue: (init) => require('react').useRef({ value: init }).current,
+    useDerivedValue: (read) => {
+      const getter = require('react').useRef(read);
+      getter.current = read;
+      return require('react').useRef({ get value() { return getter.current(); } }).current;
+    },
     useAnimatedStyle: (fn) => {
       const style = require('react').useRef({}).current;
       Object.assign(style, fn());
@@ -121,7 +134,6 @@ describe('AppleLyricsView', () => {
 
   const defaultProps = {
     isLyricsView: true,
-    isLyricsMounted: true,
     currentTrack: { id: 42, title: 'Test Song', artist: 'Test Artist' },
     currentTime: 12,
     isPlayerVisible: true,
@@ -135,15 +147,14 @@ describe('AppleLyricsView', () => {
     width: 390,
     height: 844,
     contentAnimatedStyle: {},
-    lyricsTransition: { value: 1 },
-    lyricsRotation: { value: 360 },
+    // The panel reads the transition. A render must never restart the parent's animation.
+    lyricsTransition: Object.freeze({ value: 1 }),
     lyricsViewAnimatedStyle: {},
     lyricsMiniHeaderAnimatedStyle: {},
     lyricsMiniTextAnimatedStyle: {},
     lyricsMiniHeartAnimatedStyle: {},
     lyricsContentAnimatedStyle: {},
-    setIsLyricsView: jest.fn(),
-    setIsLyricsMounted: jest.fn(),
+    onCloseLyrics: jest.fn(),
     lyricsHeaderSwipeGesture: {},
     onClose: jest.fn(),
     onExitCompactMode: jest.fn(),
@@ -192,11 +203,19 @@ describe('AppleLyricsView', () => {
     await act(async () => {
       renderer = TestRenderer.create(<AppleLyricsView {...defaultProps} currentTime={2} />);
     });
-    const activeLine = () => renderer.root.findAllByType(AnimatedLyricLine)
-      .find(row => row.props.isActive).props.text;
+    const activeRow = () => renderer.root.findAllByType(AnimatedLyricLine)
+      .find(row => row.props.isActive);
+    const activeLine = () => activeRow().props.text;
+    const waveStyle = activeRow().props.baseStyle;
     expect(activeLine()).toBe('First line');
+    await act(async () => updateSetting('smoothLyricScroll', true));
+    expect(activeRow().props.smoothScroll).toBe(true);
+    expect(activeRow().props.baseStyle).toEqual(waveStyle);
+    expect(activeRow().findAllByType(MaskedView)).toHaveLength(0);
     act(() => renderer.update(<AppleLyricsView {...defaultProps} currentTime={5} />));
     expect(activeLine()).toBe('Second line');
+    await act(async () => updateSetting('smoothLyricScroll', false));
+    expect(renderer.root.findAllByType(AnimatedLyricLine).every(row => !row.props.smoothScroll)).toBe(true);
     act(() => renderer.update(<AppleLyricsView {...defaultProps} currentTime={2} />));
     expect(activeLine()).toBe('First line');
     expect(authFetch).not.toHaveBeenCalled();
@@ -307,6 +326,19 @@ describe('AppleLyricsView', () => {
     expect(renderer.root.findAllByType(Text).find(node => node.props.children === defaultProps.displayTitle).props).toBe(title);
     act(() => { renderer.update(<AppleLyricsView {...defaultProps} currentTime={2.2} displayTitle="New title" />); });
     expect(renderer.root.findAllByType(Text).some(node => node.props.children === 'New title')).toBe(true);
+    const speedBadge = () =>
+      renderer.root.findAllByType(Text).find(
+        (node) => node.props.accessibilityLabel === 'Playback speed 0.8×',
+      );
+    expect(speedBadge()).toBeUndefined();
+    act(() => {
+      renderer.update(<AppleLyricsView {...defaultProps} playbackRate={0.8} />);
+    });
+    expect(speedBadge()?.props.children).toBe('0.8×');
+    act(() => {
+      renderer.update(<AppleLyricsView {...defaultProps} playbackRate={1} />);
+    });
+    expect(speedBadge()).toBeUndefined();
     act(() => { renderer.unmount(); });
   });
 
@@ -314,13 +346,13 @@ describe('AppleLyricsView', () => {
     authFetch.mockResolvedValueOnce({ json: async () => ({ lyrics: '[00:01.00]First\n[00:04.00]Next', isSynced: true }) });
     let renderer;
     await act(async () => { renderer = TestRenderer.create(<AppleLyricsView {...defaultProps}
-      isLyricsView={false} isLyricsMounted={false} currentTime={2} />); });
+      isLyricsView={false} currentTime={2} />); });
     const first = renderer.root.findAllByType(AnimatedLyricLine)[0];
     expect(first.props.isActive).toBe(true);
     act(() => { renderer.update(<AppleLyricsView {...defaultProps} currentTime={2} />); });
     expect(renderer.root.findAllByType(AnimatedLyricLine)[0]).toBe(first);
     act(() => { renderer.update(<AppleLyricsView {...defaultProps}
-      isPlayerVisible={false} isLyricsView={false} isLyricsMounted={false} />); });
+      isPlayerVisible={false} isLyricsView={false} />); });
     expect(renderer.root.findAllByType(AnimatedLyricLine)).toHaveLength(0);
     act(() => { renderer.unmount(); });
   });

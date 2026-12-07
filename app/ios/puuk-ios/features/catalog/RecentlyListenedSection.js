@@ -1,6 +1,6 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
-import React, { useCallback } from 'react';
+import React, { useCallback, useContext } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
 import { ScrollView as GestureScrollView, FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import { TrackCardContext } from '../../shared/components/TrackCard';
 import CoverImage from '../../shared/media/CoverImage';
 import { areTrackIdsEqual, getTrackId } from '../../shared/domain/trackAdapter';
 import { useTheme, useThemedStyles } from '../../shared/theme';
@@ -84,6 +85,12 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       color: colors.textSecondary,
       marginTop: 1,
     },
+    likeButton: {
+      width: 24,
+      height: 36,
+      justifyContent: 'flex-start',
+      alignItems: 'center',
+    },
     // Narrow glyph column; hitSlop keeps the touch target at 44 pt.
     ellipsisButton: {
       width: 24,
@@ -147,14 +154,17 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
   const translate = useTranslation();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const player = useContext(TrackCardContext);
   const isCurrent = areTrackIdsEqual(track, currentTrack);
   const trackId = getTrackId(track);
+  const isLiked = player?.getLiked?.(track) ?? !!track.is_liked;
+  const toggleLike = player?.toggleLike;
 
+  // Same contract as TrackCard: the current track pauses or resumes in place.
   const handlePress = useCallback(() => {
-    if (onPlayTrack) {
-      onPlayTrack(track);
-    }
-  }, [onPlayTrack, track]);
+    if (isCurrent && player?.togglePlayPause) player.togglePlayPause();
+    else onPlayTrack?.(track);
+  }, [isCurrent, player, onPlayTrack, track]);
 
   const handleEllipsis = useCallback(
     (e) => {
@@ -176,7 +186,15 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
       activeOpacity={0.75}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={translate('playItemBy', { title: title, artist: artist })}
+      accessibilityState={{ selected: isCurrent }}
+      accessibilityLabel={
+        isCurrent && isPlaying
+          ? `${translate('pause')}, ${title}, ${artist}`
+          : translate('playItemBy', { title: title, artist: artist })
+      }
+      accessibilityValue={
+        isCurrent ? { text: translate(isPlaying ? 'playing' : 'paused') } : undefined
+      }
       testID={`recently-listened-card-${trackId}`}
     >
       <View style={[styles.coverWrapper, { width: size, height: size }]}>
@@ -209,6 +227,19 @@ export const RecentlyListenedTrackRow = React.memo(function RecentlyListenedTrac
             {artist}
           </Text>
         </View>
+
+        {isLiked && toggleLike && (
+          <TouchableOpacity
+            style={styles.likeButton}
+            onPress={() => toggleLike(track, isLiked)}
+            accessibilityRole="button"
+            accessibilityLabel={translate('removeFromFavorites')}
+            accessibilityState={{ selected: isLiked }}
+            hitSlop={{ top: 4, bottom: 4, left: 10, right: 10 }}
+          >
+            <Ionicons name="heart" size={16} color={colors.accent} />
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={styles.ellipsisButton}

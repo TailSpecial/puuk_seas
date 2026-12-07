@@ -8,6 +8,7 @@
 
 | Задача | Где смотреть |
 |---|---|
+| Карточки треков в списках | `components/common/TrackCard.tsx`, `components/common/TrackCard.module.css` |
 | Реально подключённые экраны и режимы плеера | `App.tsx` |
 | Цвета, поверхности, радиусы и CSS timing | `styles/variables.css` |
 | Плавающий плеер | `components/player/FloatingPlayerDock.tsx` и соседний CSS Module |

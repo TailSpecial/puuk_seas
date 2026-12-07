@@ -1,3 +1,4 @@
+import { queryClient } from '../api/queryClient';
 import { trackRowKey } from '../utils/trackRowKey';
 import { create } from 'zustand';
 import type { PlayerStoreState, RepeatMode, ActiveView, RightPanelTab, PlaybackStatus } from '../types/player';
@@ -28,6 +29,7 @@ import {
   upcomingWaveTracks,
 } from './waveQueue';
 
+const pendingLikes = new Map<string, number>();
 const HISTORY_LIMIT = 50;
 const INITIAL_VOLUME = 0.85;
 const LOUDNESS_STORAGE_KEY = 'puuk:loudness-normalization:v1';
@@ -74,6 +76,12 @@ let waveAdvanceInFlight: Promise<void> | null = null;
  */
 let audioLoadGeneration = 0;
 let queueGeneration = 0;
+
+function currentQueueIndex(queue: Track[], index: number, current: Track | null) {
+  if (!current || queue[index]?.id === current.id) return index;
+  const found = queue.findIndex(track => trackRowKey(track) === trackRowKey(current));
+  return found < 0 ? index : found;
+}
 
 function invalidateWaveRequests() {
   queueGeneration += 1;
@@ -327,11 +335,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       : wavePlayedIds;
 
     // Trust the playing track's id over a possibly stale index (manual queue edits).
-    const anchorIndex = currentTrack
-      ? queue.findIndex((t) => t.id === currentTrack.id)
-      : currentTrackIndex;
-    const resolvedIndex = anchorIndex >= 0 ? anchorIndex : currentTrackIndex;
-
+    const resolvedIndex = currentQueueIndex(queue, currentTrackIndex, currentTrack);
     if (await playWaveBufferHead(resolvedIndex, playedIds)) return;
     if (generation !== queueGeneration || !get().isWaveActive) return;
 
@@ -360,10 +364,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       return waveAdvanceInFlight.then(() => {
         if (generation !== queueGeneration) return;
         const { currentTrack, queue, currentTrackIndex, wavePlayedIds } = get();
-        const anchorIndex = currentTrack
-          ? queue.findIndex((t) => t.id === currentTrack.id)
-          : currentTrackIndex;
-        const resolvedIndex = anchorIndex >= 0 ? anchorIndex : currentTrackIndex;
+        const resolvedIndex = currentQueueIndex(queue, currentTrackIndex, currentTrack);
         return playWaveBufferHead(resolvedIndex, wavePlayedIds).then(() => undefined);
       });
     }
@@ -388,10 +389,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       const fresh = await requestWaveBatch(currentTrack?.id, exclusions, personalWave ? 'mix' : undefined);
       if (generation !== queueGeneration || !get().isWaveActive) return;
       const state = get();
-      const anchorIndex = state.currentTrack
-        ? state.queue.findIndex((t) => t.id === state.currentTrack?.id)
-        : state.currentTrackIndex;
-      const resolvedIndex = anchorIndex >= 0 ? anchorIndex : state.currentTrackIndex;
+      if (state.queue.some(item => item.queuedNext)) return;
+      const resolvedIndex = currentQueueIndex(state.queue, state.currentTrackIndex, state.currentTrack);
       const compacted = compactWaveQueue(state.queue, resolvedIndex, state.wavePlayedIds);
       const merged = mergeWaveTracks(
         compacted,
@@ -422,6 +421,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       }
     }
 
+    const explicit = queue[currentTrackIndex + 1];
+    if (explicit?.queuedNext) {
+      await playTrack(explicit, undefined, undefined, currentTrackIndex + 1);
+      return;
+    }
     // Wave active: consume the already-fetched buffer before asking Qdrant again.
     if (isWaveActive) {
       await advanceWaveOnce(currentTrack);
@@ -449,7 +453,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     }
 
     if (queue[nextIndex]) {
-      await playTrack(queue[nextIndex]);
+      await playTrack(queue[nextIndex], undefined, undefined, nextIndex);
     }
   }
 
@@ -519,12 +523,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     isHistoryLoading: false,
     currentTrackIndex: -1,
     wavePlayedIds: [],
+    likesById: {},
 
     lyrics: [],
     isLyricsLoading: false,
     rawLyricsText: '',
 
-    playTrack: async (track: Track, newQueue?: Track[], source?: 'collection' | 'search' | 'wave') => {
+    playTrack: async (track: Track, newQueue?: Track[], source?: 'collection' | 'search' | 'wave', atIndex?: number) => {
       if (!captureApiSession().token) { set({ isLoginOpen: true }); return; }
       if (source !== 'wave' && (newQueue || source)) {
         personalWave = false;
@@ -537,8 +542,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         });
       }
       const state = get();
-      const updatedQueue = source === 'search' ? [track] : newQueue || (state.queue.length > 0 ? state.queue : [track]);
-      const index = updatedQueue.findIndex((t) => trackRowKey(t) === trackRowKey(track));
+      let updatedQueue = source === 'search' ? [track] : newQueue || (state.queue.length > 0 ? state.queue : [track]);
+      let index = atIndex != null && updatedQueue[atIndex]?.id === track.id ? atIndex : updatedQueue.indexOf(track);
+      if (index < 0) index = updatedQueue.findIndex(t => trackRowKey(t) === trackRowKey(track));
+      if (track.queuedNext || state.likesById[track.id] != null) {
+        track = { ...track, queuedNext: undefined, is_liked: state.likesById[track.id] ?? track.is_liked };
+        if (index >= 0) updatedQueue = updatedQueue.map((item, i) => i === index ? track : item);
+      }
       ++audioLoadGeneration;
       desiredPlaying = true;
       exhausted = false;
@@ -678,7 +688,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       if (queue.length === 0) return;
       const prevIndex = currentTrackIndex > 0 ? currentTrackIndex - 1 : 0;
       if (queue[prevIndex]) {
-        playTrack(queue[prevIndex]);
+        playTrack(queue[prevIndex], undefined, undefined, prevIndex);
       }
     },
 
@@ -720,6 +730,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       return true;
     },
 
+    enqueueNext: (track: Track) => {
+      const { queue, currentTrack, currentTrackIndex } = get();
+      if (!currentTrack) { void get().playTrack(track, [track], 'collection'); return; }
+      const anchored = queue[currentTrackIndex]?.id === currentTrack.id;
+      const index = anchored ? currentTrackIndex : -1;
+      const before = anchored ? queue.slice(0, index + 1) : [currentTrack];
+      set({ queue: [...before, { ...track, queuedNext: true }, ...queue.slice(index + 1)], currentTrackIndex: before.length - 1 });
+    },
+
     addToQueue: (track: Track) => {
       set((state) => ({
         queue: [...state.queue, track],
@@ -736,7 +755,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         let currentTrackIndex = state.currentTrackIndex;
         if (index < currentTrackIndex) {
           currentTrackIndex -= 1;
-        } else if (state.currentTrack) {
+        } else if (index === currentTrackIndex && state.currentTrack) {
           const realIndex = newQueue.findIndex((t) => state.currentTrack && trackRowKey(t) === trackRowKey(state.currentTrack));
           currentTrackIndex = realIndex >= 0 ? realIndex : currentTrackIndex;
         }
@@ -873,37 +892,39 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       set({ status });
     },
 
-    toggleLike: async (trackId: string) => {
-      if (!localStorage.getItem('puuk_token')) {
-        set({ isLoginOpen: true });
-        return;
-      }
-      try {
-        const currentState = get();
-        const track = currentState.currentTrack?.id === trackId 
-          ? currentState.currentTrack 
-          : currentState.queue.find(t => t.id === trackId);
-        
-        const currentIsLiked = track?.is_liked || false;
-        const likeResponse = await toggleLikeTrack(trackId, currentIsLiked);
-        const is_liked = likeResponse.is_liked ?? !currentIsLiked;
-
-        // Отправляем feedback лайка для обогащения персонального вектора вкусов
-        if (is_liked) {
-          const listenMs = Math.round(currentState.currentTime * 1000);
-          const totalMs = Math.round(((track?.duration || currentState.duration) || 0) * 1000);
-          sendWaveFeedback(trackId, 'like', listenMs, totalMs).catch(() => {});
-        }
-        
-        set((state) => {
-          const update = (t: Track) => (t.id === trackId ? { ...t, is_liked } : t);
-          return {
-            currentTrack: state.currentTrack?.id === trackId ? { ...state.currentTrack, is_liked } : state.currentTrack,
-            queue: state.queue.map(update),
-          };
+    toggleLike: async (trackId, displayedLike, sourceTrack) => {
+      const session = captureApiSession();
+      if (!session.token) { set({ isLoginOpen: true }); return; }
+      if (pendingLikes.get(trackId) === session.generation) return;
+      pendingLikes.set(trackId, session.generation);
+      const state = get();
+      const track = sourceTrack ?? (state.currentTrack?.id === trackId ? state.currentTrack : state.queue.find(t => t.id === trackId));
+      const wasLiked = displayedLike ?? state.likesById[trackId] ?? !!track?.is_liked;
+      const update = (liked: boolean) => {
+        set(s => ({ likesById: { ...s.likesById, [trackId]: liked } }));
+        get().updateTrackInStore(trackId, { is_liked: liked });
+        queryClient.setQueriesData<Track[]>({ queryKey: ['favorites'] }, old => {
+          if (!old) return old;
+          const others = old.filter(t => t.id !== trackId);
+          return liked && track ? [{ ...track, is_liked: true }, ...others] : others;
         });
-      } catch (e) {
-        console.error('Failed to toggle like:', e);
+      };
+      update(!wasLiked);
+      try {
+        const response = await toggleLikeTrack(trackId, wasLiked);
+        if (!isApiSessionCurrent(session)) return;
+        const liked = response.is_liked ?? !wasLiked;
+        if (liked === wasLiked) update(liked);
+        if (liked) {
+          const listenMs = state.currentTrack?.id === trackId ? Math.round(state.currentTime * 1000) : 0;
+          sendWaveFeedback(trackId, 'like', listenMs, Math.round((track?.duration ?? 0) * 1000)).catch(() => {});
+        }
+        void queryClient.invalidateQueries({ queryKey: ['favorites'] });
+        void queryClient.invalidateQueries({ queryKey: ['tracks'] });
+      } catch {
+        if (isApiSessionCurrent(session)) { update(wasLiked); toast.error('Не удалось сохранить оценку'); }
+      } finally {
+        if (pendingLikes.get(trackId) === session.generation) pendingLikes.delete(trackId);
       }
     },
 
@@ -945,6 +966,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     },
 
     resetUserData: () => {
+      pendingLikes.clear();
       ++audioLoadGeneration;
       invalidateWaveRequests();
       desiredPlaying = false;
@@ -955,7 +977,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         navigator.mediaSession.playbackState = 'none';
         for (const action of ['play', 'pause', 'nexttrack', 'previoustrack', 'seekto'] as const) navigator.mediaSession.setActionHandler(action, null);
       }
-      set({ currentTrack: null, currentTrackIndex: -1, queue: [], history: [], recentlyPlayed: [], isHistoryLoading: false, isLyricsLoading: false, lyrics: [], rawLyricsText: '', currentTime: 0, duration: 0, status: 'idle', isWaveActive: false, isWaveLoading: false, wavePlayedIds: [], autoplayAfterQueue: false, isTrackInfoOpen: false });
+      set({ currentTrack: null, currentTrackIndex: -1, likesById: {}, queue: [], history: [], recentlyPlayed: [], isHistoryLoading: false, isLyricsLoading: false, lyrics: [], rawLyricsText: '', currentTime: 0, duration: 0, status: 'idle', isWaveActive: false, isWaveLoading: false, wavePlayedIds: [], autoplayAfterQueue: false, isTrackInfoOpen: false });
     },
 
     updateTrackInStore: (trackId: string, updatedTrack: Partial<Track>) => {

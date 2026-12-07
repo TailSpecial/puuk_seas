@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import AppearanceSettings from './AppearanceSettings';
 import { useTheme, useThemedStyles } from '../../shared/theme';
+import { tracingTabs } from '../../shared/diagnostics/tabTrace';
+import TabTraceSettings from './TabTraceSettings';
 import { View, Text, TouchableOpacity, Switch, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { updateSetting, t } from '../../shared/storage/settings';
@@ -18,6 +20,10 @@ export default function SettingsScreen({ navigation, currentUser }) {
   const lang = settings.language;
   const { colors } = useTheme();
   const styles = useThemedStyles(createSettingsStyles);
+  const motionLabel = t(
+    settings.smoothLyricScroll === true ? 'lyricsMotionSmooth' : 'lyricsMotionWave',
+    lang,
+  );
   const [draggingColor, setDraggingColor] = useState(false);
   const handleClearCache = () => {
     Alert.alert(t('clearCache', lang), t('clearCacheConfirm', lang), [
@@ -77,6 +83,31 @@ export default function SettingsScreen({ navigation, currentUser }) {
       </Text>
       <View style={styles.groupCard}>
         <LanguageRow lang={lang} />
+        <View style={styles.rowDivider} />
+        <TouchableOpacity
+          style={styles.rowItem}
+          accessibilityRole="button"
+          accessibilityLabel={t('appearance', lang)}
+          accessibilityValue={{ text: motionLabel }}
+          onPress={() => navigation.navigate('Appearance')}
+        >
+          <View style={styles.rowIconBox}>
+            <Ionicons
+              name="contrast-outline"
+              size={18}
+              color={colors.textPrimary}
+            />
+          </View>
+          <Text style={styles.rowLabel}>{t('appearance', lang)}</Text>
+          <Text numberOfLines={1} style={styles.rowValue}>
+            {motionLabel}
+          </Text>
+          <Ionicons
+            name="chevron-forward"
+            size={16}
+            color={colors.textSecondary}
+          />
+        </TouchableOpacity>
       </View>
 
       {/* ── 3. Audio & Playback Section ── */}
@@ -171,6 +202,7 @@ export default function SettingsScreen({ navigation, currentUser }) {
         </TouchableOpacity>
       </View>
 
+      {tracingTabs && <TabTraceSettings lang={lang} />}
       <Text style={styles.versionText}>{t('version', lang)}</Text>
     </SettingsPage>
   );

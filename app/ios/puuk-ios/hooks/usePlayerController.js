@@ -198,18 +198,27 @@ function mergeUniqueQueue(existing, incoming, maxBuffer = MAX_QUEUE_BUFFER) {
   return merged.slice(0, Math.max(maxBuffer, (existing || []).length));
 }
 
+function readTrackLike(track, fallback) {
+  return fallback ?? !!track.is_liked;
+}
+
+function trackIsLiked(track, favorites, overlay, fallback) {
+  const id = String(getTrackId(track));
+  const entry = overlay.get(id);
+  if (entry?.state === 'missing') return false;
+  if (entry && entry.state !== 'failed') return entry.rating === 'like';
+  return favorites ? favorites.has(id) : readTrackLike(track, fallback);
+}
+
 export default function usePlayerController({ setTracks }) {
   const translate = useTranslation();
   const ratingOverlayRef = useRef(new Map());
   const favoriteIdsRef = useRef(null);
+  const [getRowLike, setRowLikeReader] = useState(() => readTrackLike);
   const serverDislikeIdsRef = useRef(new Set());
   const projectRating = useCallback((track) => {
     if (!track) return track;
-    const id = String(getTrackId(track));
-    const entry = ratingOverlayRef.current.get(id);
-    const liked = entry?.state === 'missing' ? false
-      : entry && entry.state !== 'failed' ? entry.rating === 'like'
-      : favoriteIdsRef.current ? favoriteIdsRef.current.has(id) : !!track.is_liked;
+    const liked = trackIsLiked(track, favoriteIdsRef.current, ratingOverlayRef.current);
     return liked === !!track.is_liked ? track : carryQueueIdentity(track, { ...track, is_liked: liked });
   }, []);
   const projectTrackRatings = useCallback((tracks) => {
@@ -241,6 +250,7 @@ export default function usePlayerController({ setTracks }) {
   const [dislikeIds, setDislikeIds] = useState(new Set());
   const dislikeIdsRef = useRef(new Set());
   const ratingWritesRef = useRef(new Map());
+  const [optimisticLikes, setOptimisticLikes] = useState(new Map());
   const [dislikePending, setDislikePending] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isPlayerVisible, setIsPlayerVisible] = useState(false);
@@ -463,10 +473,11 @@ export default function usePlayerController({ setTracks }) {
       next.splice(to, 0, next.splice(from, 1)[0]);
       editQueue(next);
       const cycle = cycleTracksRef.current;
-      const currentIndex = cycle.indexOf(currentTrackRef.current);
+      const current = currentTrackRef.current;
+      const upcoming = new Set(next);
       cycleTracksRef.current = [
-        ...cycle.slice(0, Math.max(0, currentIndex)),
-        currentTrackRef.current,
+        ...cycle.filter((track) => track !== current && !upcoming.has(track)),
+        current,
         ...next,
       ].filter(Boolean);
       unshuffledRef.current = null;
@@ -487,16 +498,23 @@ export default function usePlayerController({ setTracks }) {
           : [...queueRef.current, entry];
       editQueue(next);
       const cycle = cycleTracksRef.current;
-      const currentIndex = cycle.indexOf(currentTrackRef.current);
+      const current = currentTrackRef.current;
+      const upcoming = new Set(next);
       cycleTracksRef.current = [
-        ...cycle.slice(0, Math.max(0, currentIndex)),
-        currentTrackRef.current,
+        ...cycle.filter((track) => track !== current && !upcoming.has(track)),
+        current,
         ...next,
       ];
-      return true;
+      return queueKey(entry);
     },
     [editQueue],
   );
+
+  const undoEnqueue = useCallback((key) => {
+    const before = queueRef.current;
+    const next = before.filter(entry => queueKey(entry) !== key);
+    if (next.length !== before.length) editQueue(next);
+  }, [editQueue]);
 
   const toggleShuffle = useCallback(() => {
     const original = unshuffledRef.current;
@@ -541,6 +559,8 @@ export default function usePlayerController({ setTracks }) {
   const currentRequestIdRef = useRef(null);
   const mountedRef = useRef(false);
   const retryPreloadRef = useRef(null);
+  const automaticRecoveryRef = useRef(null);
+  const offlineOnlyRef = useRef(false);
   const intentRef = useRef('pause');
   const transitionEpochRef = useRef(0);
   const [loadedPlayback, setLoadedPlayback] = useState(null);
@@ -697,10 +717,11 @@ export default function usePlayerController({ setTracks }) {
     return unsubscribe;
   }, [player]);
 
-  const isPlaying = status.playing;
+  const isPlaying = status.playing && !networkUX.current?.error;
   // Feeds music-reactive visuals (your mix backdrop) while they are on screen.
   useAudioReactivitySampling(player, isPlaying);
-  const holdPosition = networkUX.current?.error?.holdTrack;
+  const holdPosition = networkUX.current?.requestId &&
+    (networkUX.current.error || networkUX.current.status === 'recovering');
   const matchesSource = status.sourceIdentityVersion !== 1 ||
     status.sourceAttemptId === networkUX.current?.sourceAttemptId;
   const currentTime = holdPosition
@@ -1105,6 +1126,7 @@ export default function usePlayerController({ setTracks }) {
       currentRequestIdRef.current = null;
       defaultPlaybackCoordinator.cancelCurrent('superseded', player);
       currentRequestIdRef.current = requestId;
+      offlineOnlyRef.current = offlineOnly;
       currentTimeRef.current = 0;
       intentRef.current = 'play';
       setLoadedPlayback(null);
@@ -1628,11 +1650,29 @@ export default function usePlayerController({ setTracks }) {
     playPreviousTrackRef.current = playPreviousTrack;
   }, [playPreviousTrack]);
 
+  const retryCurrent = useCallback((automatic = false) => {
+    if (!mountedRef.current || !currentRequestIdRef.current) return Promise.resolve();
+    return defaultPlaybackCoordinator.retryCurrent(player, {
+      requestId: currentRequestIdRef.current,
+      authEpoch: authEpochRef.current,
+      getHeaders: getAuthHeaders,
+      automatic,
+    });
+  }, [player]);
+
   useEffect(() => {
     const state = networkUX.current;
-    if (!durableWaveRef.current || waveModeRef.current === 'empty' || state?.status !== 'error' ||
-        state.error?.holdTrack ||
-        state.requestId !== currentRequestIdRef.current || waveErrorRef.current === state.requestId ||
+    if (!mountedRef.current || !state?.requestId ||
+        state.requestId !== currentRequestIdRef.current || !state.error) return;
+    if (state.intent === 'play' && state.error.retryable && !offlineOnlyRef.current &&
+        automaticRecoveryRef.current !== state.requestId &&
+        (state.error.holdTrack || state.error.kind === 'transient')) {
+      automaticRecoveryRef.current = state.requestId;
+      void retryCurrent(true);
+      return;
+    }
+    if (!durableWaveRef.current || waveModeRef.current === 'empty' || state.status !== 'error' ||
+        state.error.holdTrack || waveErrorRef.current === state.requestId ||
         isAdvancingRef.current || pendingWaveSelectionRef.current) return;
     waveErrorRef.current = state.requestId;
     // A terminal source failure ends this episode without a listening outcome.
@@ -1640,7 +1680,7 @@ export default function usePlayerController({ setTracks }) {
     waveRetryAtRef.current = Date.now() + WAVE_RETRY_DELAY;
     awaitingRecommendationsRef.current = true;
     void fetchNextTrackRef.current?.({ forceLocal: true });
-  }, [networkUX]);
+  }, [networkUX.current, retryCurrent]);
 
   // Direct transport: React status snapshots can skip a one-event error/finish.
   useEffect(() => {
@@ -1753,6 +1793,13 @@ export default function usePlayerController({ setTracks }) {
       return;
     }
     const current = defaultPlaybackCoordinator.getState().current;
+    if (current?.error) {
+      if (!current.error.retryable) return;
+      if (!offlineOnlyRef.current) return retryCurrent();
+      return loadAndPlay(currentTrackRef.current, playbackEpisodeRef.current?.context, {
+        offlineOnly: offlineOnlyRef.current,
+      });
+    }
     const type =
       (current?.intent || intentRef.current) === 'play' ? 'pause' : 'play';
     if (type === 'play' && playbackEpisodeRef.current?.finished === 'finish') {
@@ -1766,17 +1813,7 @@ export default function usePlayerController({ setTracks }) {
       type,
       requestId: currentRequestIdRef.current,
     });
-  }, [player, invalidateQueueRequest, loadAndPlay, advanceLocalWave, canRequestWave]);
-
-  const retryCurrent = useCallback(() => {
-    if (!mountedRef.current || !currentRequestIdRef.current)
-      return Promise.resolve();
-    return defaultPlaybackCoordinator.retryCurrent(player, {
-      requestId: currentRequestIdRef.current,
-      authEpoch: authEpochRef.current,
-      getHeaders: getAuthHeaders,
-    });
-  }, [player]);
+  }, [player, invalidateQueueRequest, loadAndPlay, advanceLocalWave, canRequestWave, retryCurrent]);
 
   const retryPreload = useCallback(() => {
     if (retryPreloadRef.current) return retryPreloadRef.current;
@@ -1875,9 +1912,13 @@ export default function usePlayerController({ setTracks }) {
   );
 
   const playTrackList = useCallback(
-    (trackList, startIndex = 0) => {
+    (trackList, startIndex = 0, { shuffle = false } = {}) => {
       if (!mountedRef.current || !trackList || trackList.length === 0) return;
-      const track = trackList[startIndex];
+      const shouldShuffle = shuffle && trackList.length > 1;
+      const selectedIndex = shouldShuffle
+        ? Math.floor(Math.random() * trackList.length)
+        : startIndex;
+      const track = trackList[selectedIndex];
       if (!track) return;
       const trackId = getTrackId(track);
       if (trackId === null) return;
@@ -1898,8 +1939,6 @@ export default function usePlayerController({ setTracks }) {
       cycleTracksRef.current = [];
       recommendationsRef.current.clear();
       removedQueueIdsRef.current.clear();
-      unshuffledRef.current = null;
-      setShuffleEnabled(false);
       undoRef.current = null;
       setQueueUndo(null);
       queueEpochRef.current += 1;
@@ -1912,20 +1951,29 @@ export default function usePlayerController({ setTracks }) {
       // distinct occurrence for move, remove and undo in this new queue.
       const seen = new Set();
       const occurrences = trackList.map((item, index) => {
-        if (index === startIndex) return currentTrackRef.current;
+        if (index === selectedIndex) return currentTrackRef.current;
         if (item === track || seen.has(item)) return { ...item };
         seen.add(item);
         return item;
       });
-      cycleTracksRef.current = occurrences;
+      const ordered = shouldShuffle ? projectTrackRatings(occurrences) : occurrences;
+      const upcoming = shouldShuffle
+        ? ordered.filter((_, index) => index !== selectedIndex)
+        : projectTrackRatings(ordered.slice(selectedIndex + 1));
+      cycleTracksRef.current = ordered;
       collectionTracksRef.current = occurrences;
-      setHistory(occurrences.slice(Math.max(0, startIndex - MAX_HISTORY), startIndex));
-      commitPreparedQueue(projectTrackRatings(occurrences.slice(startIndex + 1)));
+      unshuffledRef.current = shouldShuffle ? upcoming : null;
+      setShuffleEnabled(shouldShuffle);
+      setHistory(shouldShuffle ? [] : ordered.slice(Math.max(0, selectedIndex - MAX_HISTORY), selectedIndex));
+      commitPreparedQueue(shouldShuffle ? shuffledTracks(upcoming) : upcoming);
     },
     [commitPreparedQueue, loadAndPlay, projectTrackRatings, setCurrentTrack, setHistory, setWaveMode],
   );
 
   const applyRatingProjection = useCallback(() => {
+    const favorites = favoriteIdsRef.current;
+    const overlay = new Map(ratingOverlayRef.current);
+    setRowLikeReader(() => (track, fallback) => trackIsLiked(track, favorites, overlay, fallback));
     const dislikes = overlayDislikeIds(
       serverDislikeIdsRef.current, ratingOverlayRef.current.values(),
     );
@@ -1949,8 +1997,10 @@ export default function usePlayerController({ setTracks }) {
     if (type === 'closed' || type === 'opened') {
       ratingOverlayRef.current.clear();
       favoriteIdsRef.current = null;
+      setRowLikeReader(() => readTrackLike);
       serverDislikeIdsRef.current = new Set();
       ratingWritesRef.current.clear();
+      setOptimisticLikes(new Map());
       setDislikePending(false);
       setDislikeIds(new Set());
       dislikeIdsRef.current = new Set();
@@ -1995,7 +2045,7 @@ export default function usePlayerController({ setTracks }) {
     };
   }, []);
 
-  const toggleRating = useCallback(async (track, target) => {
+  const toggleRating = useCallback(async (track, target, displayedLike) => {
     const session = getOfflineSession();
     const id = getTrackId(track);
     if (!session || id === null || !mountedRef.current) return;
@@ -2004,23 +2054,37 @@ export default function usePlayerController({ setTracks }) {
     if (writes.has(key)) return;
     const active = areTrackIdsEqual(currentTrackRef.current, id);
     const selection = currentRequestIdRef.current;
-    writes.set(key, target);
+    const write = { target };
+    writes.set(key, write);
+    // App hearts send the state the user tapped. The lock-screen command
+    // provides only a selection, so it still resolves the persisted rating.
+    const nextLike = target === 'like' && typeof displayedLike === 'boolean'
+      ? !displayedLike
+      : undefined;
+    if (nextLike !== undefined) {
+      setOptimisticLikes(previous => new Map(previous).set(key, nextLike));
+    }
     if (target === 'dislike') setDislikePending(true);
     if (active) {
       if (player?.setFavoritePending) player.setFavoritePending(selection || '', true);
       else player?.setFavoriteState?.(selection || '', !!currentTrackRef.current.is_liked, false);
     }
     try {
-      const rating = (await getRatingOverlay(session, key)).find((entry) =>
-        entry.trackId === key && ['pending', 'synced'].includes(entry.state),
-      );
-      if (!mountedRef.current || !isOfflineSessionCurrent(session)) return;
-      const alreadyRated = rating ? rating.rating === target : target === 'like'
-        ? !!projectRating(areTrackIdsEqual(currentTrackRef.current, id) ? currentTrackRef.current : track)?.is_liked
-        : dislikeIdsRef.current.has(key);
-      await saveRatingWithFeedback(session, track, alreadyRated ? 'neutral' : target);
+      let nextRating = nextLike ? 'like' : 'neutral';
+      if (nextLike === undefined) {
+        const rating = (await getRatingOverlay(session, key)).find((entry) =>
+          entry.trackId === key && ['pending', 'synced'].includes(entry.state),
+        );
+        if (!mountedRef.current || !isOfflineSessionCurrent(session)) return;
+        const latestTrack = areTrackIdsEqual(currentTrackRef.current, id) ? currentTrackRef.current : track;
+        const alreadyRated = rating ? rating.rating === target : target === 'like'
+          ? !!projectRating(latestTrack)?.is_liked
+          : dislikeIdsRef.current.has(key);
+        nextRating = alreadyRated ? 'neutral' : target;
+      }
+      await saveRatingWithFeedback(session, track, nextRating);
       if (
-        !alreadyRated && target === 'dislike' && isOfflineSessionCurrent(session) &&
+        nextRating === 'dislike' && isOfflineSessionCurrent(session) &&
         isWaveSessionRef.current && selection === currentRequestIdRef.current &&
         areTrackIdsEqual(currentTrackRef.current, id)
       ) {
@@ -2029,15 +2093,25 @@ export default function usePlayerController({ setTracks }) {
             console.warn('[Outbox] Could not advance the wave:', error.message);
         });
       }
+      return isOfflineSessionCurrent(session);
     } catch (error) {
       if (isOfflineSessionCurrent(session)) {
         console.warn('[Outbox] Could not save rating:', error.message);
         showRatingError();
       }
     } finally {
-      if (mountedRef.current && isOfflineSessionCurrent(session)) {
+      if (mountedRef.current && isOfflineSessionCurrent(session) && writes.get(key) === write) {
         writes.delete(key);
-        setDislikePending([...writes.values()].includes('dislike'));
+        if (nextLike !== undefined) {
+          setOptimisticLikes(previous => {
+            const remaining = new Map(previous);
+            remaining.delete(key);
+            return remaining;
+          });
+        }
+        if (target === 'dislike') {
+          setDislikePending([...writes.values()].some(pending => pending.target === 'dislike'));
+        }
         if (areTrackIdsEqual(currentTrackRef.current, id)) {
           const currentSelection = currentRequestIdRef.current || '';
           player?.setFavoritePending?.(currentSelection, false);
@@ -2047,7 +2121,7 @@ export default function usePlayerController({ setTracks }) {
     }
   }, [player, projectRating, fetchNextTrack]);
 
-  const handleToggleLike = useCallback((track) => toggleRating(track, 'like'), [toggleRating]);
+  const handleToggleLike = useCallback((track, displayedLike) => toggleRating(track, 'like', displayedLike), [toggleRating]);
   const handleToggleDislike = useCallback((track) => toggleRating(track, 'dislike'), [toggleRating]);
 
   // The selection token belongs to the track shown when the remote command fired.
@@ -2267,11 +2341,12 @@ export default function usePlayerController({ setTracks }) {
     clear: clearQueue,
     undo: undoQueueEdit,
     enqueue: enqueueTrack,
+    undoEnqueue,
     toggleShuffle,
     cycleRepeatMode,
     toggleAutoplay,
   }), [repeatMode, shuffleEnabled, autoplayEnabled, queueUndo?.messageKey, translate,
-    removeQueueTrack, moveQueueTrack, clearQueue, undoQueueEdit, enqueueTrack,
+    removeQueueTrack, moveQueueTrack, clearQueue, undoQueueEdit, enqueueTrack, undoEnqueue,
     toggleShuffle, cycleRepeatMode, toggleAutoplay]);
 
   return {
@@ -2286,6 +2361,11 @@ export default function usePlayerController({ setTracks }) {
     currentTime,
     duration,
     isLoading,
+    isBufferingTrack: Boolean(
+      networkUX.current?.requestId && networkUX.current.intent === 'play' &&
+      !networkUX.current.error &&
+      (networkUX.current.status === 'recovering' || (matchesSource && status.isBuffering)),
+    ),
     // Legacy binaries cannot confirm coordinator startup through source-tagged events.
     // Once this selection is installed, use Expo's loaded status for presentation.
     isStartingPlayback:
@@ -2311,6 +2391,8 @@ export default function usePlayerController({ setTracks }) {
     playTrack,
     playTrackList,
     handleToggleLike,
+    playerIsLiked: optimisticLikes.get(String(getTrackId(currentTrack))) ?? !!currentTrack?.is_liked,
+    getRowLike,
     handleToggleDislike,
     dislikeIds,
     dislikePending,

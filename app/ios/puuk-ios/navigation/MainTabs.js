@@ -38,7 +38,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import AppHeader from '../shared/components/AppHeader';
+import { experiment, tracingTabs, recordTabTouch, markTabTrace } from '../shared/diagnostics/tabTrace';
+import AppHeader, { APP_HEADER_HEIGHT } from '../shared/components/AppHeader';
+import TabContentPlaceholder from '../shared/components/TabContentPlaceholder';
 import HomeScreen from '../features/catalog/HomeScreen';
 import SearchScreen from '../features/search/SearchScreen';
 import LibraryScreen from '../features/library/LibraryScreen';
@@ -58,19 +60,19 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       flex: 1,
       backgroundColor: colors.background,
     },
-    headerBase: {
-      zIndex: 10,
-    },
-    headerHome: {
-      backgroundColor: 'transparent',
+    header: {
       position: 'absolute',
       top: 0,
       left: 0,
       right: 0,
+      zIndex: 10,
+      backgroundColor: 'transparent',
     },
     headerSolid: {
       backgroundColor: colors.background,
-      position: 'relative',
+    },
+    scene: {
+      backgroundColor: colors.background,
     },
     tabsHost: {
       flex: 1,
@@ -133,6 +135,8 @@ export function FloatingTabBar({
   tabBarSwipeGesture,
   isPlayerVisible,
   bottomPadding,
+  onTouchStartCapture,
+  onTouchEndCapture,
 }) {
   const { colors, motion, reduceMotion } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -305,6 +309,8 @@ export function FloatingTabBar({
       style={[styles.dockOuter, { paddingBottom: bottomPadding }]}
       pointerEvents={isPlayerVisible ? 'none' : 'box-none'}
       onLayout={handleOuterLayout}
+      onTouchStartCapture={onTouchStartCapture}
+      onTouchEndCapture={onTouchEndCapture}
       testID="floating-tab-bar"
     >
       {tabBarSwipeGesture ? (
@@ -316,6 +322,47 @@ export function FloatingTabBar({
       )}
     </View>
   );
+}
+
+function TabCommitTrace({ tab }) {
+  React.useLayoutEffect(() => {
+    markTabTrace('route-commit', { tab });
+    const frame = requestAnimationFrame(() => markTabTrace('js-frame-after-commit', { tab }));
+    return () => cancelAnimationFrame(frame);
+  }, [tab]);
+  return null;
+}
+
+// Let the navigator paint the selected tab before starting its first heavy render.
+function useFirstTabFrame(focused) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!focused || ready) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setReady(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focused, ready]);
+  return ready;
+}
+
+function HomeTab({ isCovered, ...props }) {
+  const focused = useIsFocused();
+  const ready = useFirstTabFrame(focused);
+  const insets = useSafeAreaInsets();
+  React.useLayoutEffect(() => {
+    if (ready) markTabTrace('home-content-commit');
+  }, [ready]);
+  if (!ready) {
+    return <TabContentPlaceholder heroHeight={insets.top + APP_HEADER_HEIGHT + 215} covers />;
+  }
+  return <HomeScreen {...props} isVisible={focused && !isCovered} />;
+}
+
+function LibraryTab(props) {
+  const focused = useIsFocused();
+  const ready = useFirstTabFrame(focused);
+  return <LibraryScreen {...props} isActive={focused} canLoad={ready} />;
 }
 
 const MainTabsScreen = React.memo(function MainTabsScreen({
@@ -345,8 +392,6 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   const translate = useTranslation();
   const { colors, spacing, motion } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const isFocused = useIsFocused();
-  const [activeTab, setActiveTab] = useState('Home');
   const [hapticsEnabled, setHapticsEnabled] = useState(
     () => getSettings().hapticsEnabled ?? true,
   );
@@ -359,17 +404,17 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
     return unsub;
   }, []);
 
-  const handleTabPress = useCallback(
-    (tabName) => {
-      if (hapticsEnabled) {
-        Haptics.selectionAsync().catch(() => {});
-      }
-      if (activeTab === tabName) {
-        DeviceEventEmitter.emit(`PUUK_SCROLL_TO_TOP_${tabName.toUpperCase()}`);
-      }
-      setActiveTab(tabName);
-    },
-    [activeTab, hapticsEnabled],
+  const screenListeners = useCallback(
+    ({ route, navigation }) => ({
+      tabPress: () => {
+        if (tracingTabs) markTabTrace('tab-press', { tab: route.name, reselect: navigation.isFocused() });
+        if (hapticsEnabled) Haptics.selectionAsync().catch(() => {});
+        if (route.name !== 'Search' && navigation.isFocused()) {
+          DeviceEventEmitter.emit(`PUUK_SCROLL_TO_TOP_${route.name.toUpperCase()}`);
+        }
+      },
+    }),
+    [hapticsEnabled],
   );
 
   const handleCreatePlaylist = useCallback(() => {
@@ -378,11 +423,9 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
 
   const renderHome = useCallback(
     (tabProps) => (
-      <HomeScreen
+      <HomeTab
         {...tabProps}
-        isVisible={
-          isFocused && !isModalOpen && !isPlayerVisible && activeTab === 'Home'
-        }
+        isCovered={isModalOpen || isPlayerVisible}
         tracks={tracks}
         isPlaying={isPlaying}
         currentTrack={currentTrack}
@@ -400,10 +443,8 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       />
     ),
     [
-      isFocused,
       isModalOpen,
       isPlayerVisible,
-      activeTab,
       tracks,
       isPlaying,
       currentTrack,
@@ -428,10 +469,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         isPlaying={isPlaying}
         currentTrack={currentTrack}
         onPlayTrack={playTrack}
-        onAddToPlaylist={setTrackToManage}
         onPressEllipsis={setTrackToManage}
-        currentUser={currentUser}
-        onOpenAuthModal={onOpenAuthModal}
       />
     ),
     [
@@ -439,17 +477,14 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       currentTrack,
       playTrack,
       setTrackToManage,
-      currentUser,
-      onOpenAuthModal,
     ],
   );
 
   const renderLibrary = useCallback(
     (tabProps) => (
-      <LibraryScreen
+      <LibraryTab
         {...tabProps}
         key={currentUser?.id ?? 'guest'}
-        isActive={isFocused && activeTab === 'Library'}
         isPlaying={isPlaying}
         currentTrack={currentTrack}
         onPlayTrack={playTrack}
@@ -458,8 +493,6 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       />
     ),
     [
-      isFocused,
-      activeTab,
       isPlaying,
       currentTrack,
       playTrack,
@@ -503,7 +536,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
             expandProgress.value = withSpring(1, expandSpring);
           }
           if (onExpand) {
-            runOnJS(onExpand)();
+            runOnJS(onExpand)(Boolean(expandProgress));
           }
         } else if (event.translationY > 40 || event.velocityY > 200) {
           if (dismissDragY) dismissDragY.value = 0;
@@ -594,142 +627,143 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       return (
         <FloatingTabBar
           {...tabBarProps}
-          tabBarSwipeGesture={tabBarSwipeGesture}
+          tabBarSwipeGesture={experiment === 'no-tab-pan' ? null : tabBarSwipeGesture}
           isPlayerVisible={isPlayerVisible}
           bottomPadding={dockBottomPadding}
+          onTouchStartCapture={tracingTabs ? (event) => recordTabTouch('down', event) : undefined}
+          onTouchEndCapture={tracingTabs ? (event) => recordTabTouch('up', event) : undefined}
         />
       );
     },
     [tabBarSwipeGesture, isPlayerVisible, dockBottomPadding],
   );
 
+  const renderLayout = ({ state, children }) => {
+    const activeTab = state.routes[state.index].name;
+    return (
+      <View style={styles.container}>
+        {children}
+        {tracingTabs && <TabCommitTrace tab={activeTab} />}
+        <SafeAreaView
+          edges={['top']}
+          pointerEvents={activeTab === 'Home' ? 'box-none' : 'auto'}
+          style={[styles.header, activeTab !== 'Home' && styles.headerSolid]}
+        >
+          <AppHeader
+            activeTab={activeTab}
+            currentUser={currentUser}
+            onOpenAuthModal={onOpenAuthModal}
+            onAddPlaylist={handleCreatePlaylist}
+            syncStatus={syncStatus}
+            onRetry={onRetry}
+          />
+        </SafeAreaView>
+      </View>
+    );
+  };
+  const insetScene = { paddingTop: insets.top + APP_HEADER_HEIGHT };
+
   return (
-    <View style={styles.container}>
-      <SafeAreaView
-        edges={['top']}
-        style={[
-          styles.headerBase,
-          activeTab === 'Home' ? styles.headerHome : styles.headerSolid,
-        ]}
-        pointerEvents={activeTab === 'Home' ? 'box-none' : 'auto'}
-      >
-        <AppHeader
-          activeTab={activeTab}
-          currentUser={currentUser}
-          onOpenAuthModal={onOpenAuthModal}
-          onAddPlaylist={handleCreatePlaylist}
-          syncStatus={syncStatus}
-          onRetry={onRetry}
-        />
-      </SafeAreaView>
-      <GestureDetector gesture={contentSwipeGesture}>
-        <View style={styles.tabsHost} collapsable={false}>
-          <Tab.Navigator
-            tabBar={renderTabBar}
-            screenOptions={{
-              // Tabs slide in the direction of travel, for taps and swipes alike.
-              animation: reducedMotion ? 'none' : 'shift',
-              lazy: false,
-              detachInactiveScreens: false,
-              headerShown: false,
-              safeAreaInsets: {
-                bottom: currentTrack
-                  ? spacing.xs
-                  : insets?.bottom || spacing.md,
-              },
-              tabBarStyle: {
-                height: dockTotalHeight,
-                backgroundColor: 'transparent',
-                borderTopWidth: 0,
-                elevation: 0,
-              },
-              tabBarActiveTintColor: colors.accent,
-              tabBarInactiveTintColor: colors.textSecondary,
+    <GestureDetector gesture={contentSwipeGesture}>
+      <View style={styles.tabsHost} collapsable={false}>
+        <Tab.Navigator
+          layout={renderLayout}
+          screenListeners={screenListeners}
+          tabBar={renderTabBar}
+          screenOptions={{
+            // Tabs slide in the direction of travel, for taps and swipes alike.
+            animation: reducedMotion ? 'none' : 'shift',
+            lazy: false,
+            detachInactiveScreens: false,
+            headerShown: false,
+            safeAreaInsets: {
+              bottom: currentTrack ? spacing.xs : insets?.bottom || spacing.md,
+            },
+            tabBarStyle: {
+              height: dockTotalHeight,
+              backgroundColor: 'transparent',
+              borderTopWidth: 0,
+              elevation: 0,
+            },
+            tabBarActiveTintColor: colors.accent,
+            tabBarInactiveTintColor: colors.textSecondary,
+          }}
+        >
+          <Tab.Screen
+            name="Home"
+            options={{
+              sceneStyle: styles.scene,
+              tabBarLabel: translate('home'),
+              tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
+                <SymbolView
+                  name={focused ? 'house.fill' : 'house'}
+                  size={size}
+                  tintColor={color}
+                  fallback={
+                    <Ionicons
+                      name={focused ? 'home' : 'home-outline'}
+                      color={color}
+                      size={size}
+                    />
+                  }
+                />
+              ),
             }}
           >
-            <Tab.Screen
-              name="Home"
-              listeners={{
-                tabPress: () => handleTabPress('Home'),
-                focus: () => setActiveTab('Home'),
-              }}
-              options={{
-                tabBarLabel: translate('home'),
-                tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
-                  <SymbolView
-                    name={focused ? 'house.fill' : 'house'}
-                    size={size}
-                    tintColor={color}
-                    fallback={
-                      <Ionicons
-                        name={focused ? 'home' : 'home-outline'}
-                        color={color}
-                        size={size}
-                      />
-                    }
-                  />
-                ),
-              }}
-            >
-              {renderHome}
-            </Tab.Screen>
-            <Tab.Screen
-              name="Search"
-              listeners={{
-                tabPress: () => handleTabPress('Search'),
-                focus: () => setActiveTab('Search'),
-              }}
-              options={{
-                tabBarLabel: translate('search'),
-                tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
-                  <SymbolView
-                    name="magnifyingglass"
-                    size={size}
-                    weight={focused ? 'semibold' : 'regular'}
-                    tintColor={color}
-                    fallback={
-                      <Ionicons
-                        name={focused ? 'search' : 'search-outline'}
-                        color={color}
-                        size={size}
-                      />
-                    }
-                  />
-                ),
-              }}
-            >
-              {renderSearch}
-            </Tab.Screen>
-            <Tab.Screen
-              name="Library"
-              listeners={{
-                tabPress: () => handleTabPress('Library'),
-                focus: () => setActiveTab('Library'),
-              }}
-              options={{
-                tabBarLabel: translate('library'),
-                tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
-                  <SymbolView
-                    name={focused ? 'square.stack.fill' : 'square.stack'}
-                    size={size}
-                    tintColor={color}
-                    fallback={
-                      <Ionicons
-                        name={focused ? 'albums' : 'albums-outline'}
-                        color={color}
-                        size={size}
-                      />
-                    }
-                  />
-                ),
-              }}
-            >
-              {renderLibrary}
-            </Tab.Screen>
-          </Tab.Navigator>
-        </View>
-      </GestureDetector>
-    </View>
+            {renderHome}
+          </Tab.Screen>
+          <Tab.Screen
+            name="Search"
+            options={{
+              lazy: experiment === 'lazy-search',
+              sceneStyle: [styles.scene, insetScene],
+              tabBarLabel: translate('search'),
+              tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
+                <SymbolView
+                  name={'magnifyingglass'}
+                  size={size}
+                  weight={focused ? 'semibold' : 'regular'}
+                  tintColor={color}
+                  fallback={
+                    <Ionicons
+                      name={focused ? 'search' : 'search-outline'}
+                      color={color}
+                      size={size}
+                    />
+                  }
+                />
+              ),
+            }}
+          >
+            {renderSearch}
+          </Tab.Screen>
+          <Tab.Screen
+            name="Library"
+            options={{
+              lazy: true,
+              sceneStyle: [styles.scene, insetScene],
+              tabBarLabel: translate('library'),
+              tabBarIcon: ({ focused, color, size = TAB_ICON_SIZE }) => (
+                <SymbolView
+                  name={focused ? 'square.stack.fill' : 'square.stack'}
+                  size={size}
+                  tintColor={color}
+                  fallback={
+                    <Ionicons
+                      name={focused ? 'albums' : 'albums-outline'}
+                      color={color}
+                      size={size}
+                    />
+                  }
+                />
+              ),
+            }}
+          >
+            {renderLibrary}
+          </Tab.Screen>
+        </Tab.Navigator>
+      </View>
+    </GestureDetector>
   );
 });
 

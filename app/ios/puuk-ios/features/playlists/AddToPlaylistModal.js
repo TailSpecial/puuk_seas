@@ -12,10 +12,11 @@ import {
   FlatList,
   ActivityIndicator,
   Alert,
+  DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
-import { authFetch } from '../../shared/api/api';
+import { authFetch, getAuthSessionGeneration } from '../../shared/api/api';
 import { getTrackId } from '../../shared/domain/trackAdapter';
 import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
 
@@ -45,22 +46,17 @@ function useReduceMotion() {
   return reduceMotion;
 }
 
-export default function AddToPlaylistModal({ visible, track, onClose }) {
+export default function AddToPlaylistModal({ visible, track, onClose, onAdded, currentUser }) {
   const translate = useTranslation();
   const { colors, radii, spacing, motion } = useTheme();
   const styles = useThemedStyles(createStyles);
   const insets = useContext(SafeAreaInsetsContext);
   const reduceMotion = useReduceMotion();
+  const posting = useRef(false);
   const [playlists, setPlaylists] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (visible) {
-      fetchPlaylists();
-    }
-  }, [visible]);
 
   useEffect(() => {
     if (!visible) {
@@ -98,19 +94,27 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
     return () => animation.stop();
   }, [visible, reduceMotion, motion.spring, opacity, translateY]);
 
-  const fetchPlaylists = async () => {
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
     setIsLoading(true);
-    try {
-      const response = await authFetch('/api/playlists');
-      if (response.ok) {
-        setPlaylists(await response.json());
+    setPlaylists([]);
+    (async () => {
+      try {
+        const response = await authFetch('/api/playlists');
+        if (!response.ok) throw new Error();
+        const list = await response.json();
+        if (active) setPlaylists(currentUser ? list.filter(playlist =>
+          String(playlist.user_id) === String(currentUser.id) ||
+          (currentUser.role === 'admin' && !playlist.is_imported)) : list);
+      } catch {
+        if (active) Alert.alert(translate('error'), translate('playlistLoadFailed'));
+      } finally {
+        if (active) setIsLoading(false);
       }
-    } catch (e) {
-      console.warn('Fetch playlists error:', e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    })();
+    return () => { active = false; };
+  }, [visible, currentUser, translate]);
 
   const handleAddToPlaylist = async (playlist) => {
     const trackId = getTrackId(track);
@@ -118,21 +122,38 @@ export default function AddToPlaylistModal({ visible, track, onClose }) {
       Alert.alert(translate('error'), translate('invalidTrack'));
       return;
     }
+    if (posting.current) return;
+    posting.current = true;
+    const generation = getAuthSessionGeneration();
     try {
       const response = await authFetch(`/api/playlists/${playlist.id}/tracks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ track_id: trackId }),
       });
+      if (!response.ok) throw new Error();
       const data = await response.json();
+      if (generation !== getAuthSessionGeneration()) return;
       if (data.status === 'already_exists') {
         Alert.alert(translate('notice'), translate('trackAlreadyInPlaylist'));
+      } else if (data.status === 'added') {
+        const updated = () => DeviceEventEmitter.emit('PUUK_PLAYLIST_CHANGED', playlist.id);
+        updated();
+        if (onAdded && data.playlist_entry_id != null) {
+          onAdded('trackAdded', async () => {
+            const result = await authFetch(`/api/playlists/${playlist.id}/entries/${data.playlist_entry_id}`, { method: 'DELETE' });
+            if (!result.ok) throw new Error();
+            updated();
+          });
+        } else Alert.alert(translate('success'), translate('trackAdded'));
       } else {
-        Alert.alert(translate('success'), translate('trackAdded'));
+        throw new Error();
       }
       onClose();
     } catch (e) {
       Alert.alert(translate('error'), translate('addTrackFailed'));
+    } finally {
+      posting.current = false;
     }
   };
 

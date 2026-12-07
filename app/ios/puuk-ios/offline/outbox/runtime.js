@@ -79,6 +79,14 @@ export function overlayFavoriteTracks(tracks, ratings) {
   );
 }
 
+// Only rating events carry enough information to update a visible favorites list.
+export function favoritesAfterRatingEvent(tracks, event) {
+  if (event.type === 'rating') return overlayFavoriteTracks(tracks, [event.entry]);
+  if (event.type === 'rating-overlay') return overlayFavoriteTracks(tracks, event.overlay);
+  if (event.type === 'ratings-refreshed') return overlayFavoriteTracks(event.favorites, event.overlay);
+  return tracks;
+}
+
 export async function projectFavoriteTracks(session, tracks) {
   return overlayFavoriteTracks(tracks, await getRatingOverlay(session));
 }

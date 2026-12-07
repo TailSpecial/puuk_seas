@@ -23,16 +23,22 @@ import {
   FlatList,
   ActivityIndicator,
   TouchableOpacity,
+  Alert,
+  DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import TrackRowMenu from '../../shared/components/TrackRowMenu';
+import TrackCard from '../../shared/components/TrackCard';
 import CoverImage from '../../shared/media/CoverImage';
+import useTrackCoverColors from '../../shared/media/useTrackCoverColors';
+import CollectionActions from '../../shared/components/CollectionActions';
+import CollectionCoverGradient from '../../shared/components/CollectionCoverGradient';
+import CollectionOptions from '../../shared/components/CollectionOptions';
+import SaveCollectionButton from '../../shared/components/SaveCollectionButton';
 import { subscribeArtistCreditsUpdated } from '../../shared/domain/artistCreditEvents';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
 import {
-  areTrackIdsEqual,
   getTrackId,
   normalizeTrack,
 } from '../../shared/domain/trackAdapter';
@@ -42,16 +48,8 @@ import {
 } from '../../shared/domain/artistCredits';
 import ArtistSelector from '../../shared/components/ArtistSelector';
 import useCollectionProgress from '../downloads/useCollectionProgress';
-import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
+import { useTheme, useThemedStyles } from '../../shared/theme';
 
-function shuffleList(items) {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 const createStyles = ({ colors, radii, spacing, typography }) =>
   StyleSheet.create({
@@ -128,11 +126,16 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       paddingBottom: spacing.lg,
     },
     albumHeader: {
-      alignItems: 'center',
-      paddingTop: spacing.xl,
-      paddingBottom: spacing.lg,
-      paddingHorizontal: spacing.gutter,
+      gap: spacing.md,
+      paddingHorizontal: spacing.sm,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.sm,
+      marginBottom: spacing.xxs,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
     },
+    albumOverview: { alignItems: 'center' },
+    track: { paddingRight: spacing.sm },
     coverImage: {
       width: 216,
       height: 216,
@@ -147,19 +150,12 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       color: colors.textPrimary,
       textAlign: 'center',
     },
-    albumMetaRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexWrap: 'wrap',
-      marginTop: spacing.xs,
-    },
     albumArtistControl: {
       alignSelf: 'center',
       justifyContent: 'center',
       alignItems: 'center',
     },
-    albumArtistText: {
+    artistText: {
       ...typography.subhead,
       fontWeight: '600',
       color: colors.accent,
@@ -168,126 +164,21 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     albumMetaText: {
       ...typography.subhead,
       color: colors.textSecondary,
+      marginTop: spacing.xxs,
       textAlign: 'center',
-    },
-    albumMetaBlock: {
-      marginTop: spacing.xs,
-    },
-    actionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      width: '100%',
-      marginTop: spacing.lg,
-    },
-    primaryActionButton: {
-      flex: 1,
-      minHeight: 48,
-      borderRadius: radii.full,
-      backgroundColor: colors.accent,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.md,
-    },
-    primaryActionText: {
-      ...typography.headline,
-      color: colors.onAccent,
-    },
-    secondaryActionGlass: {
-      flex: 1,
-    },
-    secondaryActionButton: {
-      minHeight: 48,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.md,
-    },
-    secondaryActionText: {
-      ...typography.headline,
-      color: colors.textPrimary,
-    },
-    downloadPill: {
-      marginTop: spacing.sm,
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      borderRadius: radii.full,
-      backgroundColor: colors.surfaceRaised,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.hairline,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-    },
-    downloadPillText: {
-      ...typography.subhead,
-      fontWeight: '600',
-      color: colors.textSecondary,
-    },
-    downloadPillTextSaved: {
-      color: colors.accent,
-    },
-    progressText: {
-      ...typography.footnote,
-      color: colors.textTertiary,
-      marginTop: spacing.xs,
-      textAlign: 'center',
-    },
-    trackRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 56,
-      paddingVertical: spacing.xs,
-      paddingHorizontal: spacing.gutter,
-    },
-    trackRowCurrent: {
-      backgroundColor: colors.accentSoft,
-    },
-    trackNumber: {
-      ...typography.subhead,
-      fontVariant: ['tabular-nums'],
-      color: colors.textTertiary,
-      width: 28,
-      marginRight: spacing.xs,
-    },
-    trackNumberCurrent: {
-      color: colors.accent,
-      fontWeight: '600',
-    },
-    trackInfo: {
-      flex: 1,
-      marginRight: spacing.xs,
-    },
-    trackTitle: {
-      ...typography.headline,
-      color: colors.textPrimary,
-      marginBottom: 2,
-    },
-    trackTitleCurrent: {
-      color: colors.accent,
-    },
-    trackArtist: {
-      ...typography.subhead,
-      color: colors.textSecondary,
-    },
-    playingIcon: {
-      marginRight: spacing.xxs,
-    },
-    ellipsisButton: {
-      width: 44,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: -spacing.xs,
     },
     footerSpacer: {
       height: 120,
     },
   });
+
+function formatReleaseDate(value) {
+  const date = String(value ?? '').trim();
+  const full = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(date);
+  if (full) return `${full[3]}.${full[2]}.${full[1]}`;
+  const month = /^(\d{4})-(\d{2})$/.exec(date);
+  return month ? `${month[2]}.${month[1]}` : date;
+}
 
 export default function AlbumScreen({
   route,
@@ -309,6 +200,8 @@ export default function AlbumScreen({
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const progress = useCollectionProgress(session, key, tracks, saved);
+  const [downloadRequest, setDownloadRequest] = useState(null);
+  const pendingDownload = useRef(null);
 
   const requestRef = useRef(0);
   const snapshotRevision = useRef(0);
@@ -350,12 +243,20 @@ export default function AlbumScreen({
     };
   }, [session, albumId]);
 
-  useEffect(
-    () => () => {
-      requestRef.current += 1;
-    },
-    [albumId, session],
-  );
+  useEffect(() => () => { requestRef.current += 1; }, [albumId, session]);
+  useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener('PUUK_ALBUM_UPDATED', (update) => {
+      if (String(update.previousAlbumId) !== String(albumId) || !Array.isArray(update.tracks)) return;
+      if (session && !isOfflineSessionCurrent(session)) return;
+      ++requestRef.current;
+      ++snapshotRevision.current;
+      setAlbum(normalizeAlbum(update.album));
+      setTracks(update.tracks.map((track) => normalizeTrack(track, { serverUrl: SERVER_URL })).filter(Boolean));
+      setLoadFailed(false);
+      setIsLoading(false);
+    });
+    return () => subscription.remove();
+  }, [albumId, session]);
   const fetchAlbum = useCallback(async () => {
     const request = ++requestRef.current;
     const revision = snapshotRevision.current;
@@ -388,19 +289,10 @@ export default function AlbumScreen({
       setAlbum(normalizeAlbum(data.album));
       const rawTracks = data.tracks;
       if (session && (await isCollectionSaved(session, key)))
-        await saveOfflineCollection(
-          session,
-          key,
-          {
-            title: data.album?.title || albumTitle,
-            tracks: rawTracks,
-          },
-          {
-            requireSaved: true,
-            replaceSnapshot: true,
-            expectedUpdatedAt: snapshot?.updatedAt ?? null,
-          },
-        );
+        await saveOfflineCollection(session, key, {
+          title: data.album?.title || albumTitle,
+          tracks: rawTracks,
+        }, { requireSaved: true, replaceSnapshot: true, expectedUpdatedAt: snapshot?.updatedAt ?? null, guard: current });
       if (!current()) return;
       const normalizedTracks = rawTracks
         .map((t) => normalizeTrack(t, { serverUrl: SERVER_URL }))
@@ -432,110 +324,89 @@ export default function AlbumScreen({
   );
 
   useEffect(() => {
+    setSaved(false);
     if (!session) return;
+    let active = true;
     isCollectionSaved(session, key)
-      .then(setSaved)
+      .then((selected) => {
+        if (active && isOfflineSessionCurrent(session)) setSaved(selected);
+      })
       .catch(() => {});
+    return () => {
+      active = false;
+      if (pendingDownload.current?.session === session && pendingDownload.current.albumId === albumId)
+        pendingDownload.current = null;
+    };
   }, [session, albumId]);
-  const toggleCollection = async () => {
-    if (!session) return;
-    if (saved) await removeOfflineCollection(session, key);
-    else
-      await saveOfflineCollection(session, key, {
-        title: album?.title || albumTitle,
-        tracks,
-      });
-    if (isOfflineSessionCurrent(session)) setSaved(!saved);
-  };
-
-  const handlePlayAll = useCallback(() => {
-    if (tracks.length > 0 && typeof onPlayTrackList === 'function') {
-      onPlayTrackList(tracks, 0);
+  const sameDownloadTarget = (request) =>
+    Boolean(request && request.session === session && request.albumId === albumId);
+  const downloadPending = sameDownloadTarget(downloadRequest);
+  const downloadReady = tracks.length > 0 && Boolean(
+    progress && tracks.every((track) => progress.readyIds.has(String(getTrackId(track)))),
+  );
+  const downloadDisabled = !session || tracks.length === 0 || downloadReady || downloadPending;
+  const resolvedTitle = musicLabel(album?.title || albumTitle, translate) || translate('unknownAlbum');
+  const updateDownload = async (remove = false) => {
+    if (sameDownloadTarget(pendingDownload.current) ||
+        (remove ? !session || !saved : downloadDisabled)) return;
+    const request = { session, albumId };
+    pendingDownload.current = request;
+    setDownloadRequest(request);
+    const current = () => isOfflineSessionCurrent(session) && pendingDownload.current === request;
+    const showError = () => Alert.alert(translate(remove ? 'removeDownloadFailed' : 'albumDownloadFailed'));
+    try {
+      const ok = remove
+        ? await removeOfflineCollection(session, key)
+        : await saveOfflineCollection(session, key, { title: resolvedTitle, tracks }, { includeExcluded: true });
+      if (!current()) return;
+      if (ok) setSaved(!remove);
+      else showError();
+    } catch {
+      if (current()) showError();
+    } finally {
+      if (pendingDownload.current === request) {
+        pendingDownload.current = null;
+        setDownloadRequest(null);
+      }
     }
-  }, [tracks, onPlayTrackList]);
-
-  const handleShufflePlay = useCallback(() => {
-    if (tracks.length > 0 && typeof onPlayTrackList === 'function') {
-      onPlayTrackList(shuffleList(tracks), 0);
-    }
-  }, [tracks, onPlayTrackList]);
-
-  const resolvedTitle = musicLabel(album?.title || albumTitle, translate);
-  const resolvedCover = album?.coverArt || coverArt;
-  const renderTrack = ({ item, index }) => {
-    const isCurrent = areTrackIdsEqual(item, currentTrack);
-    const title = musicLabel(item.title, translate);
-    return (
-      <TrackRowMenu
-        track={item}
-        previewArtwork={resolvedCover || item.coverArt}
-        previewAlbumTitle={resolvedTitle}
-        style={[styles.trackRow, isCurrent && styles.trackRowCurrent]}
-        activeOpacity={0.6}
-        onPress={() => onPlayTrackList(tracks, index)}
-      >
-        <Text
-          style={[styles.trackNumber, isCurrent && styles.trackNumberCurrent]}
-        >
-          {item.track_number
-            ? String(item.track_number).split('/')[0]
-            : index + 1}
-        </Text>
-        <View style={styles.trackInfo}>
-          <Text
-            style={[styles.trackTitle, isCurrent && styles.trackTitleCurrent]}
-            numberOfLines={1}
-          >
-            {title}
-          </Text>
-          <Text style={styles.trackArtist} numberOfLines={1}>
-            {musicLabel(item.artist, translate)}
-          </Text>
-        </View>
-        {isCurrent && isPlaying && (
-          <Ionicons
-            name="volume-high"
-            size={18}
-            color={colors.accent}
-            style={styles.playingIcon}
-          />
-        )}
-        <TouchableOpacity
-          style={styles.ellipsisButton}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          onPress={() => onPressEllipsis && onPressEllipsis(item)}
-          accessibilityRole="button"
-          accessibilityLabel={translate('actionsForTrack', { title })}
-        >
-          <Ionicons
-            name="ellipsis-horizontal"
-            size={20}
-            color={colors.textSecondary}
-          />
-        </TouchableOpacity>
-      </TrackRowMenu>
-    );
   };
+  const artwork = album?.coverArt || coverArt;
+  const coverTrack = album?.cover_id != null
+    ? tracks.find((track) => String(getTrackId(track)) === String(album.cover_id))
+    : artwork ? tracks.find((track) => track.coverArt === artwork) : tracks[0];
+  const resolvedCover = artwork || coverTrack?.coverArt;
+  const [coverColor] = useTrackCoverColors(coverTrack, null, !isLoading && !loadFailed);
+  const renderTrack = ({ item, index }) => (
+    <TrackCard track={item} number={!album?.has_custom_order && item.track_number ? String(item.track_number).split('/')[0] : index + 1}
+      style={styles.track}
+      menuProps={{ previewArtwork: resolvedCover || item.coverArt, previewAlbumTitle: resolvedTitle }}
+      onPress={() => onPlayTrackList(tracks, index)} onPressEllipsis={onPressEllipsis} />
+  );
 
   const albumArtist = album?.artists?.length
     ? album.artists.map((artist) => artist.name).join(', ')
     : album?.album_artist || album?.artist;
   const selectableArtists = getSelectableArtists(album);
-  const metaParts = [];
-  if (albumArtist) metaParts.push(musicLabel(albumArtist, translate));
-  if (album?.year) metaParts.push(String(album.year));
-  if (album?.track_count)
-    metaParts.push(translate('trackCount', { count: album.track_count }));
+  const showShare = SHARE_LINKS_ENABLED && album && !isLoading && !loadFailed;
+  const albumOptions = [
+    { id: 'edit', label: 'editAlbum', image: 'pencil' },
+    ...(showShare ? [{ id: 'share', label: 'shareAlbum', image: 'square.and.arrow.up' }] : []),
+    ...(session && saved && !downloadPending ? [{
+      id: 'remove_download', label: 'removeDownload', image: 'arrow.down.circle', attributes: { destructive: true },
+    }] : []),
+  ];
+  const selectAlbumOption = (action) => {
+    if (action === 'edit') navigation.navigate('AlbumEdit', { albumId, album });
+    if (action === 'share' && showShare) presentShareEntity(album, 'album');
+    if (action === 'remove_download') void updateDownload(true);
+  };
 
-  const secondaryMetaParts = [];
-  if (album?.year) secondaryMetaParts.push(String(album.year));
-  if (album?.track_count)
-    secondaryMetaParts.push(
-      translate('trackCount', { count: album.track_count }),
-    );
+  const trackCount = translate('trackCount', { count: album?.track_count ?? tracks.length });
+  const releaseDate = formatReleaseDate(album?.year);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <CollectionCoverGradient color={coverColor} testID="album-cover-gradient" />
       <View style={styles.header}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
@@ -545,35 +416,10 @@ export default function AlbumScreen({
         >
           <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>
-          {resolvedTitle}
-        </Text>
-        <TouchableOpacity
-          onPress={() => navigation.navigate('AlbumEdit', { albumId, album })}
-          style={styles.headerButton}
-          accessibilityRole="button"
-          accessibilityLabel={translate('editAlbum')}
-        >
-          <Ionicons
-            name="create-outline"
-            size={22}
-            color={colors.textPrimary}
-          />
-        </TouchableOpacity>
-        {SHARE_LINKS_ENABLED && album && !isLoading && !loadFailed && (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={translate('shareAlbum')}
-            onPress={() => presentShareEntity(album, 'album')}
-            style={styles.headerButton}
-          >
-            <Ionicons
-              name="share-outline"
-              size={22}
-              color={colors.textPrimary}
-            />
-          </TouchableOpacity>
+        {(isLoading || loadFailed) && (
+          <Text style={styles.headerTitle} numberOfLines={1}>{resolvedTitle}</Text>
         )}
+        <CollectionOptions title={resolvedTitle} actions={albumOptions} onSelect={selectAlbumOption} />
       </View>
 
       {isLoading ? (
@@ -608,112 +454,38 @@ export default function AlbumScreen({
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={
             <View style={styles.albumHeader}>
-              <CoverImage source={resolvedCover} style={styles.coverImage} />
-              <Text style={styles.albumTitleText}>{resolvedTitle}</Text>
-              {selectableArtists.length > 0 && albumArtist ? (
-                <View style={styles.albumMetaRow}>
+              <View style={styles.albumOverview}>
+                <CoverImage source={resolvedCover} version={coverTrack?.cover_version} style={styles.coverImage} />
+                <Text accessibilityRole="header" style={styles.albumTitleText}>{resolvedTitle}</Text>
+                {albumArtist && (selectableArtists.length > 0 ? (
                   <ArtistSelector
                     entity={album}
                     identity={albumId}
                     display={albumArtist}
-                    onSelect={(artistId) =>
-                      navigation.navigate('ArtistDetail', { artistId })
-                    }
+                    onSelect={(artistId) => navigation.navigate('ArtistDetail', { artistId })}
                     controlStyle={styles.albumArtistControl}
-                    textStyle={styles.albumArtistText}
+                    textStyle={styles.artistText}
                   />
-                  {secondaryMetaParts.map((part, idx) => (
-                    <React.Fragment key={`${idx}-${part}`}>
-                      <Text style={styles.albumMetaText}> · </Text>
-                      <Text style={styles.albumMetaText}>{part}</Text>
-                    </React.Fragment>
-                  ))}
-                </View>
-              ) : (
-                metaParts.length > 0 && (
-                  <Text style={[styles.albumMetaText, styles.albumMetaBlock]}>
-                    {metaParts.join(' · ')}
-                  </Text>
-                )
-              )}
-
-              {tracks.length > 0 && (
-                <View style={styles.actionRow}>
-                  <TouchableOpacity
-                    style={styles.primaryActionButton}
-                    activeOpacity={0.8}
-                    onPress={handlePlayAll}
-                    accessibilityRole="button"
-                    accessibilityLabel={translate('listen')}
-                    testID="album-play-button"
-                  >
-                    <Ionicons name="play" size={18} color={colors.onAccent} />
-                    <Text style={styles.primaryActionText}>
-                      {translate('listen')}
-                    </Text>
-                  </TouchableOpacity>
-                  <GlassSurface
-                    variant="control"
-                    interactive
-                    style={styles.secondaryActionGlass}
-                  >
-                    <TouchableOpacity
-                      style={styles.secondaryActionButton}
-                      activeOpacity={0.8}
-                      onPress={handleShufflePlay}
-                      accessibilityRole="button"
-                      accessibilityLabel={translate('shuffle')}
-                      testID="album-shuffle-button"
-                    >
-                      <Ionicons
-                        name="shuffle"
-                        size={18}
-                        color={colors.textPrimary}
-                      />
-                      <Text style={styles.secondaryActionText}>
-                        {translate('shuffle')}
-                      </Text>
-                    </TouchableOpacity>
-                  </GlassSurface>
-                </View>
-              )}
-
-              {session && (
-                <TouchableOpacity
-                  style={styles.downloadPill}
-                  activeOpacity={0.75}
-                  accessibilityRole="button"
-                  onPress={toggleCollection}
-                >
-                  <Ionicons
-                    name={
-                      saved
-                        ? 'checkmark-circle-outline'
-                        : 'arrow-down-circle-outline'
-                    }
-                    size={18}
-                    color={saved ? colors.accent : colors.textSecondary}
-                  />
-                  <Text
-                    style={[
-                      styles.downloadPillText,
-                      saved && styles.downloadPillTextSaved,
-                    ]}
-                  >
-                    {saved
-                      ? translate('removeDownload')
-                      : translate('downloadAlbum')}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              {progress && (
-                <Text style={styles.progressText}>
-                  {translate('downloadProgress', {
-                    ready: progress.ready,
-                    total: progress.total,
-                  })}
+                ) : <Text style={styles.artistText}>{musicLabel(albumArtist, translate)}</Text>)}
+                <Text style={styles.albumMetaText}>
+                  {releaseDate ? `${releaseDate} · ${trackCount}` : trackCount}
                 </Text>
-              )}
+              </View>
+              <CollectionActions
+                trackCount={tracks.length}
+                onPlay={() => onPlayTrackList(tracks, 0)}
+                onShuffle={() => onPlayTrackList(tracks, 0, { shuffle: true })}
+                onDownload={() => updateDownload()}
+                downloadLabel="downloadAlbum"
+                downloadedLabel="albumDownloaded"
+                downloadReady={downloadReady}
+                downloadPending={downloadPending}
+                downloadDisabled={downloadDisabled}
+                progress={progress}
+                libraryAction={typeof album?.is_saved === 'boolean' && (
+                  <SaveCollectionButton key={String(albumId)} kind="albums" collectionId={albumId} saved={album.is_saved} allowRemoval />
+                )}
+              />
             </View>
           }
           ListEmptyComponent={

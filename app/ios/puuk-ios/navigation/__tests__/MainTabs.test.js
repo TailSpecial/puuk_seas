@@ -81,7 +81,7 @@ jest.mock('@react-navigation/bottom-tabs', () => {
       return null;
     }
 
-    function Navigator({ children, tabBar, screenOptions }) {
+    function Navigator({ children, tabBar, screenOptions, layout, screenListeners }) {
       const [index, setIndex] = React.useState(0);
       capturedNavigatorProps = { screenOptions };
       const screens = React.Children.toArray(children).filter(Boolean);
@@ -104,6 +104,11 @@ jest.mock('@react-navigation/bottom-tabs', () => {
         emit: jest.fn(({ type, target }) => {
           const screen = screens.find((s) => s.props.name === target);
           if (type === 'tabPress') {
+            const route = routes.find((r) => r.name === target);
+            screenListeners?.({
+              route,
+              navigation: { isFocused: () => routes[index]?.name === target },
+            })?.tabPress?.();
             screen?.props.listeners?.tabPress?.();
           }
           return { defaultPrevented: false };
@@ -119,13 +124,16 @@ jest.mock('@react-navigation/bottom-tabs', () => {
       };
 
       const activeScreen = screens[index];
+      const scene = (
+        <View testID="active-tab-scene">
+          {typeof activeScreen?.props.children === 'function'
+            ? activeScreen.props.children({ navigation })
+            : null}
+        </View>
+      );
       return (
         <View testID="mock-tab-navigator">
-          <View testID="active-tab-scene">
-            {typeof activeScreen?.props.children === 'function'
-              ? activeScreen.props.children({ navigation })
-              : null}
-          </View>
+          {layout ? layout({ state: { index, routes }, children: scene }) : scene}
           {tabBar?.({
             state: { index, routes },
             descriptors,
@@ -412,10 +420,13 @@ describe('MainTabsScreen and FloatingTabBar', () => {
     const headerSafeArea = renderer.root.findByProps({
       testID: 'safe-area-header',
     });
+    // The header floats over every tab; Search and Library scenes start below it.
     expect(StyleSheet.flatten(headerSafeArea.props.style)).toMatchObject({
       backgroundColor: palette.background,
-      position: 'relative',
+      position: 'absolute',
     });
+    const searchScene = capturedScreens.find((screen) => screen.props.name === 'Search');
+    expect(StyleSheet.flatten(searchScene.props.options.sceneStyle).paddingTop).toBeGreaterThan(47);
 
     sub.remove();
     await act(async () => renderer.unmount());

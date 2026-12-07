@@ -7,7 +7,7 @@ from pydantic import BaseModel, field_validator
 import db
 from auth import get_current_user
 from config import get_base_url
-from repositories.playlists import remove_playlist_entry
+from repositories.playlists import add_playlist_entry, remove_playlist_entry, save_playlist_to_library
 from serializers import serialize_track
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
@@ -72,6 +72,7 @@ def get_all_playlists(request: Request, current_user: dict = Depends(get_current
     base_url = get_base_url(request)
     for playlist in playlists:
         cover_track_id = playlist.pop("cover_track_id", None)
+        playlist["is_saved"] = bool(playlist["is_saved"])
         playlist["coverArt"] = f"{base_url}/api/cover/{cover_track_id}" if cover_track_id else None
     return playlists
 
@@ -90,6 +91,8 @@ def create_playlist(payload: PlaylistCreate, current_user: dict = Depends(get_cu
 
 @router.get("/{playlist_id}")
 def get_playlist_details(playlist_id: int, request: Request, current_user: dict = Depends(get_current_user)):
+    from services.telegram_import_service import is_saved
+
     playlist = db.get_playlist(playlist_id)
     if not playlist:
         raise HTTPException(status_code=404, detail="Playlist not found")
@@ -99,12 +102,22 @@ def get_playlist_details(playlist_id: int, request: Request, current_user: dict 
             and (playlist.get("is_imported") or current_user.get("role") != "admin")):
         raise HTTPException(status_code=403, detail="Доступ к данному плейлисту ограничен")
 
+    owner = playlist.get("user_id") == current_user["id"]
+    playlist["is_saved"] = owner or is_saved(current_user["id"], "playlist", playlist_id)
+    playlist["can_save"] = owner or bool(playlist.get("is_public"))
     records = db.get_playlist_tracks(playlist_id)
     fav_ids = db.get_favorite_track_ids(current_user["id"])
     base_url = get_base_url(request)
     tracks = [{**serialize_track(r, base_url, fav_ids, include_lyrics=False),
                "playlist_entry_id": r["playlist_entry_id"]} for r in records]
     return {"playlist": playlist, "tracks": tracks}
+
+
+@router.put("/{playlist_id}/library")
+def save_playlist_in_library(playlist_id: int, current_user: dict = Depends(get_current_user)):
+    if not save_playlist_to_library(current_user["id"], playlist_id):
+        raise HTTPException(status_code=404, detail="Playlist not found")
+    return {"is_saved": True}
 
 
 @router.patch("/{playlist_id}")
@@ -126,10 +139,10 @@ def delete_playlist(playlist_id: int, current_user: dict = Depends(get_current_u
 @router.post("/{playlist_id}/tracks")
 def add_track_to_playlist(playlist_id: int, payload: TrackAdd, current_user: dict = Depends(get_current_user)):
     _require_owned_playlist(playlist_id, current_user, "Вы можете изменять только свои плейлисты")
-    success = db.add_track_to_playlist(playlist_id, payload.track_id)
-    if not success:
+    entry_id = add_playlist_entry(playlist_id, payload.track_id)
+    if entry_id is None:
         return {"status": "already_exists"}
-    return {"status": "added"}
+    return {"status": "added", "playlist_entry_id": entry_id}
 
 
 @router.put("/{playlist_id}/tracks/order")

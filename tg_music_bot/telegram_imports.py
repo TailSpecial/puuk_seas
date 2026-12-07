@@ -26,6 +26,7 @@ from import_progress import progress_bar, read_progress
 from import_sources import MAX_FILE_BYTES, canonical_link
 from recovery_review import RECOVERY_ACTIONS, RecoveryReview
 from repositories import imported_playlists, recording_reviews
+from repositories.albums import normalize_text
 from services.embedding_queue_service import publish_import_analysis
 from services import telegram_import_service as catalog
 from vk_metadata_batch import VkMetadataBatch
@@ -431,9 +432,12 @@ class TelegramImports:
     def _status(self, job, rows, count, missing):
         mode = 'в Puuk' if job['mode'] == 'server' else 'в Telegram'
         state = job['state']
+        album_update = json.loads(job['review'] or '{}').get('album_update')
         if state == 'finished' and any(row['state'] in {'pending', 'downloading', 'ready', 'sending'} for row in rows):
             state = 'active'
         if state == 'finished':
+            if album_update == 'replace':
+                return f'Альбом заменён · {count} треков', None
             if job['kind'] == 'track':
                 if missing:
                     return 'Не удалось загрузить трек', None
@@ -441,6 +445,13 @@ class TelegramImports:
             return f'Загружено {count} из {len(rows)} треков {mode}', None
         if state not in {'active', 'paused'}:
             return STATUS[state], None
+
+        if album_update == 'replace':
+            ready = sum(row['state'] == 'ready' for row in rows)
+            text = f'К замене готово {ready} из {len(rows)} треков'
+            if missing:
+                text += '\nДля замены нужны все треки новой версии.'
+            return text, round(ready * 100 / len(rows)) if rows else None
 
         if job['kind'] == 'track':
             if any(row['state'] in {'ready', 'sending'} for row in rows):
@@ -464,6 +475,17 @@ class TelegramImports:
         job_id = job['id']
         if job['state'] == 'review':
             review = json.loads(job['review'])
+            if album := review.get('album'):
+                title = ' — '.join(filter(None, (album['album_artist'], album['title'])))
+                text = [f'<b>{escape(title[:250])}</b>',
+                        f"Альбом уже в Puuk. В нём {album['count']} треков.",
+                        'Добавить недостающие — сохранить текущие треки и добавить отсутствующие.']
+                buttons = [[_button('Добавить недостающие', f'imp:albumappend:{job_id}')]]
+                if album['can_replace']:
+                    text.append('Заменить альбом — загрузить новую версию целиком.')
+                    buttons.append([_button('Заменить альбом', f'imp:albumreplace:{job_id}')])
+                buttons.append([_button('Отмена', f'imp:cancel:{job_id}')])
+                return '\n'.join(text), _keyboard(buttons)
             if review.get('options'):
                 text = [f"<b>{escape(job['title'][:200])}</b>", 'Какое издание добавить?']
                 buttons = []
@@ -516,6 +538,8 @@ class TelegramImports:
             action, label = ('resume', 'Продолжить') if job['state'] == 'paused' else ('pause', 'Пауза')
             buttons.append([_button(label, f'imp:{action}:{job_id}'),
                             _button('Отменить', f'imp:cancel:{job_id}')])
+        if job['state'] == 'active' and json.loads(job['review'] or '{}').get('album_update') == 'replace':
+            buttons.append([_button('Отменить замену', f'imp:cancel:{job_id}')])
         if missing and job['state'] in {'active', 'finished'}:
             buttons.append([_button('Разобрать пропуски', f'imp:recover:{job_id}')])
         page = max(0, min(page, (len(missing) - 1) // PAGE_SIZE))
@@ -693,7 +717,7 @@ class TelegramImports:
                 await callback.answer('Сверяю изменения')
                 async with self._lock(job_id):
                     job = self.jobs.job(job_id)
-                    if job['state'] == 'review':
+                    if job['state'] == 'review' and job['kind'] == 'playlist':
                         await self._confirm(job)
                 self.dirty.add(job_id)
                 return
@@ -707,10 +731,18 @@ class TelegramImports:
                         for source in sources:
                             source['metadata'] = selected
                         title = selected.get('album') if job['kind'] == 'album' else selected.get('title')
-                        self.jobs.snapshot(job_id, title or job['title'], job['kind'], sources)
+                        review = self._album_review(job, job['kind'], sources, user)
+                        self.jobs.snapshot(job_id, title or job['title'], job['kind'], sources, review=review)
+                self.dirty.add(job_id)
+            elif action in {'albumappend', 'albumreplace'}:
+                async with self._lock(job_id):
+                    job = self.jobs.job(job_id)
+                    if job['state'] == 'review':
+                        self._choose_album_update(job, user, 'replace' if action == 'albumreplace' else 'append')
                 self.dirty.add(job_id)
             elif action not in {'listshow', 'show'}:
-                changed = self.jobs.control(job_id, telegram_id, user['id'], action, argument)
+                async with self._lock(job_id):
+                    changed = self.jobs.control(job_id, telegram_id, user['id'], action, argument)
                 if changed and action in {'pause', 'cancel'}:
                     tasks = list(self.pending.get(job_id, ()))
                     for task in tasks:
@@ -769,7 +801,8 @@ class TelegramImports:
         job_id = job['id']
         directory = self.root / str(job_id) / 'snapshot'
         try:
-            if not self._linked_owner(job['user_id'], job['owner_id']):
+            user = self._linked_owner(job['user_id'], job['owner_id'])
+            if not user:
                 raise SourceError('Доступ к загрузке отозван')
             request = json.loads(job['request'])
             if 'url' in request:
@@ -797,6 +830,14 @@ class TelegramImports:
             created, review, retained = False, None, None
             if sources and (options := sources[0].pop('metadata_options', None)):
                 review = {'options': options}
+            if kind == 'album' and job['mode'] == 'server':
+                track_titles = [normalize_text(source.get('music_title') or source.get('title')) for source in sources]
+                repeats = Counter(track_titles)
+                for source, track_title in zip(sources, track_titles):
+                    if track_title and repeats[track_title] > 1:
+                        source['repeated_album_title'] = True
+            if review is None:
+                review = self._album_review(job, kind, sources, user)
             if kind == 'playlist' and job['mode'] == 'server':
                 playlist_id, created = catalog.prepare_playlist(job['owner_id'], request['url'], title)
                 if created:
@@ -817,6 +858,24 @@ class TelegramImports:
             shutil.rmtree(directory, ignore_errors=True)
         finally:
             self.dirty.add(job_id)
+
+    @staticmethod
+    def _album_review(job, kind, sources, user):
+        if kind == 'album' and job['mode'] == 'server' and (album := catalog.existing_album(sources, user)):
+            return {'album': album}
+        return None
+
+    def _choose_album_update(self, job, user, mode):
+        album = json.loads(job['review'] or '{}').get('album')
+        if not album or (mode == 'replace' and not album['can_replace']):
+            return
+        sources = [json.loads(row['source']) for row in self.jobs.positions(job['id'])]
+        if mode == 'append':
+            existing = catalog.existing_album_tracks(album['id'], sources)
+        else:
+            album['token'] = secrets.token_hex(16)
+            existing = {}
+        self.jobs.choose_album_update(job['id'], album, mode, existing)
 
     async def _assemble_attachments(self, output, attachments):
         files = []
@@ -900,7 +959,8 @@ class TelegramImports:
                     await self.bot.download(replacement['file_id'], destination=temporary, timeout=300)
                     temporary.replace(path)
                 source['replacement'] = {'path': str(path)}
-            if job['kind'] == 'album' and source['type'] == 'spotify':
+            if (job['kind'] == 'album' and source['type'] == 'spotify'
+                    and json.loads(job['review'] or '{}').get('album_update') != 'replace'):
                 source['local_flac'] = catalog.find_release_flac(source, self.music_dir)
             artifact = await self._child('audio', directory, source, 240, progress=job['kind'] == 'track')
             self.jobs.downloaded(job_id, position, artifact)
@@ -919,6 +979,20 @@ class TelegramImports:
 
     async def _deliver(self, job):
         job_id = job['id']
+        if job['kind'] == 'album' and job['mode'] == 'server' and job['state'] == 'active':
+            review = json.loads(job['review'] or '{}')
+            if review.get('album_update') == 'replace':
+                async with self._lock(job_id):
+                    current = self.jobs.job(job_id)
+                    if current['state'] == 'active':
+                        await self._deliver_album_replacement(current, review['album'])
+                return
+            if job['result_id'] is None and self.jobs.deliverable(job_id, 'server'):
+                user = self._linked_owner(job['user_id'], job['owner_id'])
+                if user:
+                    sources = [json.loads(row['source']) for row in self.jobs.positions(job_id)]
+                    if (review := self._album_review(job, 'album', sources, user)) and self.jobs.review_album(job_id, review['album']):
+                        return
         if job['mode'] == 'chat' and self.delivery_after.get(job['chat_id'], 0) > time.monotonic():
             self.dirty.add(job_id)
             return
@@ -935,10 +1009,16 @@ class TelegramImports:
                     break
                 track_id = result_id = None
                 if job['mode'] == 'server':
+                    review = json.loads(job['review'] or '{}')
+                    album_options = {}
+                    if review.get('album_update') == 'append':
+                        album_options = {'album_update': 'append',
+                                         'album_update_token': review['album'].get('last_replacement')}
                     track_id, album_id = catalog.publish(
                         job['owner_id'], source, artifact, self.music_dir, position=position,
                         playlist_id=job['playlist_id'], album=job['kind'] == 'album',
-                        selected_album_id=job['result_id'] if job['kind'] == 'album' else None)
+                        selected_album_id=job['result_id'] if job['kind'] == 'album' else None,
+                        **album_options)
                     result_id = album_id if job['kind'] == 'album' else track_id if job['kind'] == 'track' else None
                 else:
                     count = len(self.jobs.positions(job_id))
@@ -959,6 +1039,10 @@ class TelegramImports:
                 self.delivery_after[job['chat_id']] = time.monotonic() + min(exc.retry_after, 60)
                 self.dirty.add(job_id)
                 break
+            except catalog.AlbumUpdateConflict as exc:
+                self.jobs.fail(job_id, str(exc))
+                shutil.rmtree(self.root / str(job_id), ignore_errors=True)
+                return
             except Exception as exc:
                 self._log_error(job_id, exc)
                 self.jobs.skip(job_id, position, 'Не удалось опубликовать готовый файл')
@@ -971,6 +1055,27 @@ class TelegramImports:
         job = self.jobs.job(job_id)
         if job['state'] == 'finished' and all(row['state'] == 'done' for row in self.jobs.positions(job_id)):
             shutil.rmtree(self.root / str(job_id), ignore_errors=True)
+
+    async def _deliver_album_replacement(self, job, album):
+        job_id = job['id']
+        rows = self.jobs.positions(job_id)
+        if not rows or any(row['state'] != 'ready' for row in rows):
+            return
+        user = self._linked_owner(job['user_id'], job['owner_id'])
+        if not user:
+            self.jobs.fail(job_id, 'Доступ к загрузке отозван')
+            shutil.rmtree(self.root / str(job_id), ignore_errors=True)
+            return
+        entries = [(row['position'], json.loads(row['source']), json.loads(row['artifact'])) for row in rows]
+        try:
+            tracks = await asyncio.to_thread(catalog.replace_album, user, album, entries, self.music_dir)
+        except Exception as exc:
+            self._log_error(job_id, exc)
+            reason = str(exc) if isinstance(exc, catalog.AlbumUpdateConflict) else 'Не удалось заменить альбом. Отправьте его ещё раз.'
+            self.jobs.fail(job_id, reason)
+        else:
+            self.jobs.album_replaced(job_id, zip((entry[0] for entry in entries), tracks))
+        shutil.rmtree(self.root / str(job_id), ignore_errors=True)
 
     async def _resolver(self):
         while True:

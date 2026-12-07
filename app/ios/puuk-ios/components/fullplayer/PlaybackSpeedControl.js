@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
+import Svg, { Path } from 'react-native-svg';
 import Animated, {
   ReduceMotion,
   runOnJS,
@@ -23,6 +24,7 @@ import {
   MIN_PLAYBACK_RATE,
   MAX_PLAYBACK_RATE,
   PLAYBACK_RATE_STEP,
+  formatPlaybackRate,
   normalizePlaybackRate,
 } from '../../utils/playbackSpeed';
 import { normalizeReverbMix } from '../../utils/reverb';
@@ -32,8 +34,6 @@ import ReverbVisualizer, { REVERB_VISUAL_HEIGHT } from './ReverbVisualizer';
 const PANEL_WIDTH = 320;
 const PANEL_HEIGHT = 200 + REVERB_VISUAL_HEIGHT;
 const REDUCE_MOTION_NEVER = ReduceMotion?.Never ?? 'never';
-
-const formatRate = (rate) => `${Number(rate.toFixed(3))}×`;
 
 function useLiveValue(value, normalize, onChange) {
   const [display, setDisplay] = useState(value);
@@ -302,7 +302,7 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
       <View ref={buttonRef} collapsable={false}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={translate('playbackSpeedValue', { rate: formatRate(speed.display) })}
+          accessibilityLabel={translate('playbackSpeedValue', { rate: formatPlaybackRate(speed.display) })}
           accessibilityHint={translate('audioControlsHint')}
           onPress={() => {
             onOpen?.();
@@ -330,15 +330,16 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
                 style={[StyleSheet.absoluteFill, styles.pillActiveFill]}
               />
             )}
-            <Text
-              style={[
-                styles.buttonText,
-                isModified && styles.buttonTextActive,
-              ]}
-              maxFontSizeMultiplier={1.3}
-            >
-              {formatRate(speed.display)}
-            </Text>
+            <Svg width={20} height={20} viewBox="0 0 24 24" accessible={false}>
+              <Path
+                d="M2.5 13h2l2-7.5L9 19l2.5-9 2 5.5 1.75-3.5L17 14l1.4-1H21.5"
+                fill="none"
+                stroke={isModified ? colors.onAccent : colors.textPrimary}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </Svg>
           </GlassSurface>
         </Pressable>
       </View>
@@ -431,11 +432,11 @@ const PlaybackSpeedControl = React.memo(function PlaybackSpeedControl({
                   step={PLAYBACK_RATE_STEP}
                   reset={1}
                   title={translate('speed')}
-                  formatted={formatRate(speed.display)}
+                  formatted={formatPlaybackRate(speed.display)}
                   sliderLabel={translate('playbackSpeed')}
                   decreaseLabel={translate('decreaseSpeed')}
                   increaseLabel={translate('increaseSpeed')}
-                  resetLabel={translate('resetSpeed', { rate: formatRate(speed.display) })}
+                  resetLabel={translate('resetSpeed', { rate: formatPlaybackRate(speed.display) })}
                 />
                 <View style={styles.sectionDivider} />
                 <AdjustmentSlider
@@ -478,8 +479,7 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     },
     pill: {
       height: 32,
-      minWidth: 40,
-      paddingHorizontal: spacing.sm,
+      width: 40,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -488,15 +488,6 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       borderRadius: radii.full,
     },
     pressed: { opacity: 0.7 },
-    buttonText: {
-      ...typography.callout,
-      fontWeight: '600',
-      color: colors.textPrimary,
-      fontVariant: ['tabular-nums'],
-    },
-    buttonTextActive: {
-      color: colors.onAccent,
-    },
     overlay: { flex: 1 },
     backdrop: {
       backgroundColor: colors.scrim,

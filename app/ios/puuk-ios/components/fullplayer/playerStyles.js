@@ -62,14 +62,11 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   topMenuButtonActive: {
     backgroundColor: 'rgba(255, 255, 255, 0.28)',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   artContainer: {
     width: width - 60,
@@ -125,6 +122,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 5,
+  },
+  progressBarLoading: {
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
   },
   progressBarFill: {
     height: 4,

@@ -3,6 +3,7 @@ import { getBackgroundDownloadStatus } from '../../offline/downloads/runtime';
 import { overlayFavorites } from '../../offline/collections/runtime';
 import { getRatingOverlay } from '../../offline/outbox/runtime';
 import {
+  excludedDownloads,
   FAVORITES_COLLECTION,
   getOfflineSession,
   isOfflineSessionCurrent,
@@ -18,7 +19,7 @@ import {
   subscribeOfflineAvailability,
 } from '../../offline/availability';
 
-export default function useDownloaded(enabled = true) {
+export default function useDownloaded(enabled = true, { includeStorageStatus = true } = {}) {
   const [data, setData] = useState(null);
   useEffect(() => {
     if (!enabled) return;
@@ -44,12 +45,13 @@ export default function useDownloaded(enabled = true) {
       running = true;
       const current = () => alive && isOfflineSessionCurrent(session);
       try {
-        const [keys, budget] = await Promise.all([
+        const [keys, excluded, budget] = await Promise.all([
           listSavedCollections(session),
-          readStorageBudget(session),
+          excludedDownloads(session),
+          includeStorageStatus ? readStorageBudget(session) : null,
         ]);
         if (!current()) return;
-        const wave = await readOfflineWaveStatus(session, budget);
+        const wave = includeStorageStatus ? await readOfflineWaveStatus(session, budget) : null;
         if (!current()) return;
         const all = [
           FAVORITES_COLLECTION,
@@ -67,7 +69,7 @@ export default function useDownloaded(enabled = true) {
                       await getRatingOverlay(session),
                     )
                   : snapshot.tracks;
-              return { key, ...snapshot, tracks };
+              return { key, ...snapshot, tracks: tracks.filter(track => !excluded.has(String(track.id ?? track.track_id))) };
             }),
           )
         ).filter(Boolean);
@@ -113,6 +115,6 @@ export default function useDownloaded(enabled = true) {
       alive = false;
       unsubscribe();
     };
-  }, [enabled]);
+  }, [enabled, includeStorageStatus]);
   return data && isOfflineSessionCurrent(data.session) ? data : null;
 }

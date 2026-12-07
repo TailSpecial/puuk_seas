@@ -24,6 +24,14 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const AnimatedTouchableOpacity =
   Animated.createAnimatedComponent(TouchableOpacity);
 
+const rowLayoutTransition = LinearTransition.springify().damping(90).stiffness(370);
+const transportLayoutTransition = LinearTransition.springify().damping(60).stiffness(300);
+const buttonLayoutTransition = LinearTransition.springify();
+const slotFadeIn = FadeIn.duration(200);
+const slotFadeOut = FadeOut.duration(200);
+const queueFadeIn = FadeIn.duration(300);
+const queueFadeOut = FadeOut.duration(300);
+
 const PlayerControls = ({
   styles,
   isEffectivelyCompact,
@@ -116,12 +124,6 @@ const PlayerControls = ({
     };
   });
 
-  const backHighlightStyle = useAnimatedStyle(() => {
-    return {
-      opacity: backHighlightOpacity.value,
-    };
-  });
-
   // 2. Кнопка ИГРАТЬ/ПАУЗА (Play/Pause)
   // Apple Music-style press feedback and in-place SF Symbol Magic Replace transition
   const playPausePressScale = useSharedValue(1);
@@ -145,12 +147,6 @@ const PlayerControls = ({
     const scale = interpolate(compactProgress.value, [0, 1], [1, 0.75]);
     return {
       transform: [{ scale: playPausePressScale.value * scale }],
-    };
-  });
-
-  const playPauseHighlightStyle = useAnimatedStyle(() => {
-    return {
-      opacity: playPauseHighlightOpacity.value,
     };
   });
 
@@ -193,12 +189,6 @@ const PlayerControls = ({
     const scale = interpolate(compactProgress.value, [0, 1], [1, 0.75]);
     return {
       transform: [{ scale: nextPressScale.value * scale }],
-    };
-  });
-
-  const nextHighlightStyle = useAnimatedStyle(() => {
-    return {
-      opacity: nextHighlightOpacity.value,
     };
   });
 
@@ -320,15 +310,15 @@ const PlayerControls = ({
       onTouchEnd={releasePressFeedback} onTouchCancel={releasePressFeedback}>
       <GestureDetector gesture={controlsGesture}>
         <Animated.View
-          layout={LinearTransition.springify()}
+          layout={buttonLayoutTransition}
           style={{ width: '100%' }}
         >
           <Animated.View style={topSlotAnimatedStyle}>
             {isEffectivelyCompact ? (
               <Animated.View
                 key="compact-handle"
-                entering={FadeIn.duration(200)}
-                exiting={FadeOut.duration(200)}
+                entering={slotFadeIn}
+                exiting={slotFadeOut}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -358,8 +348,8 @@ const PlayerControls = ({
             ) : (
               <Animated.View
                 key="expanded-progress"
-                entering={FadeIn.duration(200)}
-                exiting={FadeOut.duration(200)}
+                entering={slotFadeIn}
+                exiting={slotFadeOut}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -369,6 +359,7 @@ const PlayerControls = ({
               >
                 <ProgressBar
                   player={player}
+                  isLoading={isLoading}
                   styles={styles}
                   isSliding={isSliding}
                   setIsSliding={setIsSliding}
@@ -388,7 +379,7 @@ const PlayerControls = ({
           </Animated.View>
 
           <Animated.View
-            layout={LinearTransition.springify().damping(90).stiffness(370)}
+            layout={rowLayoutTransition}
             style={
               isEffectivelyCompact
                 ? styles.compactBottomRow
@@ -396,7 +387,7 @@ const PlayerControls = ({
             }
           >
             <Animated.View
-              layout={LinearTransition.springify().damping(60).stiffness(300)}
+              layout={transportLayoutTransition}
               style={
                 isEffectivelyCompact
                   ? styles.compactMediaControls
@@ -404,7 +395,7 @@ const PlayerControls = ({
               }
             >
               <AnimatedPressable
-                layout={LinearTransition.springify()}
+                layout={buttonLayoutTransition}
                 onPressIn={handleBackPressIn}
                 onPressOut={handleBackPressOut}
                 onPress={handleBackPress}
@@ -440,7 +431,7 @@ const PlayerControls = ({
               </AnimatedPressable>
 
               <AnimatedPressable
-                layout={LinearTransition.springify()}
+                layout={buttonLayoutTransition}
                 onPressIn={handlePlayPausePressIn}
                 onPressOut={handlePlayPausePressOut}
                 onPress={togglePlayPause}
@@ -484,7 +475,7 @@ const PlayerControls = ({
               </AnimatedPressable>
 
               <AnimatedPressable
-                layout={LinearTransition.springify()}
+                layout={buttonLayoutTransition}
                 onPressIn={handleNextPressIn}
                 onPressOut={handleNextPressOut}
                 onPress={handleNextPress}
@@ -521,14 +512,14 @@ const PlayerControls = ({
             </Animated.View>
 
             <Animated.View
-              layout={LinearTransition.springify()}
+              layout={buttonLayoutTransition}
               style={
                 isEffectivelyCompact
                   ? styles.compactRightControls
                   : styles.bottomControls
               }
             >
-              <Animated.View layout={LinearTransition.springify()}>
+              <Animated.View layout={buttonLayoutTransition}>
                 <AnimatedTouchableOpacity
                   onPress={onToggleLyrics}
                   disabled={!hasLyrics}
@@ -557,9 +548,9 @@ const PlayerControls = ({
 
               {!isEffectivelyCompact && (
                 <Animated.View
-                  layout={LinearTransition.springify()}
-                  exiting={FadeOut.duration(300)}
-                  entering={FadeIn.duration(300)}
+                  layout={buttonLayoutTransition}
+                  exiting={queueFadeOut}
+                  entering={queueFadeIn}
                 >
                   <TouchableOpacity
                     onPress={onToggleQueue}

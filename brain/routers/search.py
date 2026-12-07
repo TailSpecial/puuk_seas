@@ -1,16 +1,31 @@
 """Unified search: tracks/albums/artists, lyrics providers, metadata providers."""
-from typing import Optional
-
 from fastapi import APIRouter, Depends, Query, Request
 
 import db
 from auth import get_current_user
 from config import get_base_url
+from repositories.artists import public_artist
+from repositories.tracks import fold_search_text
 from serializers import serialize_track
 from services.album_service import serialize_album
 from services.external_catalogs import search_lyrics_providers, search_metadata_providers
 
 router = APIRouter(prefix="/api", tags=["search"])
+
+
+def _best_match(data, query):
+    term = fold_search_text(query)
+    exact, prefixes = [], []
+    for group, kind, field in (("tracks", "track", "title"), ("albums", "album", "title"), ("artists", "artist", "name")):
+        for item in data[group]:
+            title = fold_search_text(item[field])
+            candidate = {"type": kind, "id": item["id"]}
+            if title == term:
+                exact.append(candidate)
+            elif len(term) >= 2 and title.startswith(term):
+                prefixes.append(candidate)
+    matches = exact or prefixes
+    return matches[0] if len(matches) == 1 else None
 
 
 @router.get("/search")
@@ -25,35 +40,49 @@ def search_library(
         return {"tracks": [], "albums": [], "artists": []}
 
     base_url = get_base_url(request)
-    data = db.search_all(q.strip(), limit=limit)
+    # With a one-item preview, still inspect the runner-up to detect a tie.
+    data = db.search_all(q.strip(), limit=max(2, limit))
     fav_ids = db.get_favorite_track_ids(current_user["id"])
 
-    tracks = [serialize_track(r, base_url, fav_ids) for r in data.get("tracks", [])]
+    tracks = [serialize_track(r, base_url, fav_ids, include_lyrics=False) for r in data["tracks"][:limit]]
 
-    albums = [serialize_album(a, base_url) for a in data.get("albums", [])]
+    albums = [serialize_album(a, base_url) for a in data["albums"][:limit]]
 
     artists = []
     seen_artist_ids = set()
-    for art in data.get("artists", []):
+    for art in data["artists"][:limit]:
         cover_track_id = art.get("cover_track_id")
         artist_id = art.get("id")
         if not artist_id or artist_id in seen_artist_ids:
             continue
         seen_artist_ids.add(artist_id)
         artists.append({
-            "id": artist_id,
+            **public_artist(art, base_url),
             "artist_id": artist_id,
-            "share_id": artist_id,
-            "name": art["name"],
-            "track_count": art.get("track_count", 0),
-            "album_count": art.get("album_count", 0),
             "coverArt": f"{base_url}/api/cover/{cover_track_id}" if cover_track_id else None
         })
 
     return {
         "tracks": tracks,
         "albums": albums,
-        "artists": artists
+        "artists": artists,
+        "best_match": _best_match(data, q),
+    }
+
+
+@router.get("/search/tracks")
+def search_track_page(
+    request: Request, q: str, limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0), current_user: dict = Depends(get_current_user),
+):
+    if not q.strip():
+        return {"tracks": [], "next_offset": None}
+    rows = db.search_tracks(q.strip(), limit + 1, offset)
+    base_url = get_base_url(request)
+    favorite_ids = db.get_favorite_track_ids(current_user["id"])
+    return {
+        "tracks": [serialize_track(row, base_url, favorite_ids, include_lyrics=False) for row in rows[:limit]],
+        "next_offset": offset + limit if len(rows) > limit else None,
     }
 
 

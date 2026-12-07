@@ -1,5 +1,6 @@
 import { AppState } from 'react-native';
 import { File, Paths } from 'expo-file-system';
+import { getInfoAsync } from 'expo-file-system/legacy';
 import { getSettings, updateSetting } from '../../shared/storage/settings';
 import {
   enforceStorageBudget, readStorageBudget, setBudgetCache, updateNativeTransferProgress,
@@ -14,6 +15,8 @@ import { saveFavoriteOffline } from '../foreground';
 import { PlaybackCoordinator } from '../../utils/playbackCoordinator';
 import {
   acquirePlayable,
+  excludedDownloads,
+  removeDownloadedTrack,
   cleanupUnretainedMedia,
   attachNativeTask,
   FAVORITES_COLLECTION,
@@ -50,6 +53,16 @@ jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 
 jest.mock('expo-crypto', () => ({
   randomUUID: () => (++mockNextId).toString(16),
+}));
+jest.mock('expo-file-system/legacy', () => ({
+  getInfoAsync: jest.fn(async (uri) => {
+    const prefix = uri.replace(/\/$/, '') + '/';
+    const size = [...mockFiles].reduce(
+      (total, [path, bytes]) => path.startsWith(prefix) ? total + bytes : total,
+      0,
+    );
+    return { exists: true, isDirectory: true, size };
+  }),
 }));
 jest.mock('expo-file-system', () => {
   const join = (...parts) => parts.map((p) => p?.uri || p).join('/');
@@ -851,6 +864,31 @@ async function publishTrack(session, dto, bytes = 512, reason) {
   });
 }
 
+test('removing a retained track and undoing offline restores the same bytes across collections', async () => {
+  const session = await login('remove-download');
+  const dto = { id: 'shared-download' };
+  await publishTrack(session, dto);
+  const reasons = [FAVORITES_COLLECTION, { kind: 'playlist', collectionId: 'road' }];
+  for (const reason of reasons) await setRetentionReason(session, dto, reason, true);
+  const original = await readMediaKey(session, dto.id);
+  jest.useFakeTimers();
+  try {
+    const undo = await removeDownloadedTrack(session, dto.id);
+    expect(await readPlayableIds(session, [dto.id])).toEqual(new Set());
+    expect(await queueDownload(session, dto.id, 'background-retry')).toBeNull();
+    await retryMediaCleanup(session);
+    expect(await undo()).toBe(true);
+    expect(await readMediaKey(session, dto.id)).toEqual(original);
+    expect(await listRetentionReasons(session, dto.id)).toEqual(reasons);
+    await removeDownloadedTrack(session, dto.id);
+    await jest.advanceTimersByTimeAsync(7000);
+    expect(await excludedDownloads(session)).toEqual(new Set([dto.id]));
+    expect(await readMediaKey(session, dto.id)).toBeNull();
+    const db = await offlineDatabase();
+    expect(db.getFirstSync('SELECT count(*) AS total FROM media WHERE track_id=?', dto.id).total).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
+
 test('aggregate admission serializes two requests for the last bytes and counts partial progress once', async () => {
   const { resetTransfer } = require('..');
   const settings = getSettings();
@@ -1109,6 +1147,27 @@ test('storage breakdown charges unique audio, persisted UTF-8 lyrics and local c
   expect(after.coverBytes - before.coverBytes).toBe(37);
   expect(after.lyricsBytes - before.lyricsBytes).toBe(Buffer.byteLength(JSON.stringify(lyric), 'utf-8'));
   expect(after.usedBytes - before.usedBytes).toBe(237 + after.lyricsBytes - before.lyricsBytes);
+});
+
+test('budget includes audio published while the native directory scan was pending', async () => {
+  const session = await login('budget-media-move', { origin: 'https://budget.test', userId: '22' });
+  const before = await readStorageBudget(session);
+  const dto = { id: 'publish-during-scan' };
+  const transfer = await reserveSized(session, dto, 200);
+  mockFiles.set(transfer.stagingUri, 200);
+  const scan = getInfoAsync.getMockImplementation();
+  getInfoAsync.mockImplementationOnce(scan).mockImplementationOnce(async (uri) => {
+    expect(uri).toMatch(/\/media\/?$/);
+    const old = await scan(uri);
+    await publishVerifiedDownload(session, {
+      ...transfer,
+      receipt: { status: 200, stagingPath: transfer.stagingPath, bytes: 200, sha256: version },
+    });
+    return old;
+  });
+  const after = await readStorageBudget(session);
+  expect(after.mediaBytes - before.mediaBytes).toBe(200);
+  expect(after.accountedBytes - before.accountedBytes).toBe(200);
 });
 
 test('offline Wave follows saved recommendation links and rebuilds from a new start', async () => {

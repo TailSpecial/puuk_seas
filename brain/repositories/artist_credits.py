@@ -90,6 +90,12 @@ def artist_id_for_name(value: Any) -> str | None:
     return 'art_' + hashlib.sha256(name.encode('utf-8')).hexdigest()[:32]
 
 
+def resolve_artist_id(conn, name):
+    normalized = normalize_artist_name(name)
+    row = conn.execute('SELECT artist_id FROM artist_name_aliases WHERE normalized_name=?', (normalized,)).fetchone()
+    return row[0] if row else artist_id_for_name(normalized)
+
+
 def _entity(entity_type, entity_id):
     if entity_type == 'track':
         return 'tracks', 'track_artists', 'track_id', str(entity_id)
@@ -122,6 +128,8 @@ def _register(conn, names, *, display_values=None):
         artist_id = artist_id_for_name(normalized)
         if not artist_id:
             continue
+        if conn.execute('SELECT 1 FROM artist_name_aliases WHERE normalized_name=?', (normalized,)).fetchone():
+            continue
         display = str(value).strip()
         if display_values is None:
             conn.execute('INSERT OR IGNORE INTO artists(id,normalized_name,name) VALUES (?,?,?)', (artist_id, normalized, display))
@@ -134,7 +142,7 @@ def _register(conn, names, *, display_values=None):
 
 def _set_links(conn, entity_type, entity_id, names):
     _, table, column, key = _entity(entity_type, entity_id)
-    desired = [artist_id_for_name(name) for name in names]
+    desired = list(dict.fromkeys(resolve_artist_id(conn, name) for name in names))
     current = [r[0] for r in conn.execute(
         f'SELECT artist_id FROM {table} WHERE {column}=? ORDER BY position', (key,))]
     if current == desired:
@@ -210,6 +218,12 @@ def _selectors(conn, selectors):
             name = normalize_artist_name(selector['name'])
             if not artist_id_for_name(name) or len(name) > MAX_NAME_LENGTH:
                 raise CreditValidationError('invalid_artists', 'Artist name must contain 1 to 300 characters and not be reserved')
+            alias = conn.execute('''
+                SELECT a.normalized_name FROM artist_name_aliases n
+                JOIN artists a ON a.id=n.artist_id WHERE n.normalized_name=?
+            ''', (name,)).fetchone()
+            if alias is not None:
+                name = alias[0]
         if name not in names:
             names.append(name)
     return names

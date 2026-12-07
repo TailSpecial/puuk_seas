@@ -1,5 +1,6 @@
 """Playlists and playlist-track links."""
 import sqlite3
+from contextlib import closing
 
 from repositories.base import get_connection, TRACK_SUMMARY_COLUMNS
 from repositories.artist_credits import hydrate_track_credits
@@ -15,7 +16,9 @@ def get_all_playlists(user_id: int = None):
     cursor = conn.cursor()
     if user_id is not None:
         cursor.execute("""
-            SELECT p.*, (
+            SELECT p.*, (p.user_id = ? OR EXISTS (
+                SELECT 1 FROM user_saved_playlists s WHERE s.user_id = ? AND s.playlist_id = p.id
+            )) AS is_saved, (
                 SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id
             ) AS track_count, (
                 SELECT pt.track_id FROM playlist_tracks pt WHERE pt.playlist_id = p.id
@@ -24,7 +27,7 @@ def get_all_playlists(user_id: int = None):
             FROM playlists p
             WHERE p.user_id = ? OR p.is_public = 1
             ORDER BY p.created_at DESC
-        """, (user_id,))
+        """, (user_id, user_id, user_id))
     else:
         cursor.execute("""
             SELECT p.*, (
@@ -58,6 +61,19 @@ def get_playlist(playlist_id: int):
     conn.close()
     return dict(row) if row else None
 
+
+def save_playlist_to_library(user_id: int, playlist_id: int):
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT user_id, is_public FROM playlists WHERE id = ?", (playlist_id,)).fetchone()
+        if not row or (row["user_id"] != user_id and not row["is_public"]):
+            return False
+        conn.execute(
+            "INSERT OR IGNORE INTO user_saved_playlists (user_id, playlist_id) VALUES (?, ?)",
+            (user_id, playlist_id),
+        )
+        return True
+
 def get_playlist_tracks(playlist_id: int):
     conn = get_connection()
     cursor = conn.cursor()
@@ -74,6 +90,10 @@ def get_playlist_tracks(playlist_id: int):
     return tracks
 
 def add_track_to_playlist(playlist_id: int, track_id: str) -> bool:
+    return add_playlist_entry(playlist_id, track_id) is not None
+
+
+def add_playlist_entry(playlist_id: int, track_id: str) -> int | None:
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -83,7 +103,7 @@ def add_track_to_playlist(playlist_id: int, track_id: str) -> bool:
                                  (playlist_id, track_id)).fetchone()
         if cursor.execute("SELECT 1 FROM playlist_tracks WHERE playlist_id=? AND track_id=?",
                           (playlist_id, track_id)).fetchone() and not removed:
-            return False
+            return None
         # Новый трек всегда в конец: position = max+1 (пустой плейлист -> 0)
         cursor.execute(
             "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlist_tracks WHERE playlist_id = ?",
@@ -94,17 +114,17 @@ def add_track_to_playlist(playlist_id: int, track_id: str) -> bool:
             "INSERT INTO playlist_tracks (playlist_id, track_id, position, import_slot) VALUES (?, ?, ?, ?)",
             (playlist_id, track_id, next_position, removed[0] if removed else None),
         )
+        entry_id = cursor.lastrowid
         if removed:
             cursor.execute("UPDATE telegram_playlist_positions SET removed=0 WHERE playlist_id=? AND slot=?",
                            (playlist_id, removed[0]))
         conn.commit()
-        success = True
+        return entry_id
     except sqlite3.IntegrityError:
         conn.rollback()
-        success = False
+        return None
     finally:
         conn.close()
-    return success
 
 def reorder_playlist_tracks(playlist_id: int, track_ids: list, *, by_entry=False) -> bool:
     """

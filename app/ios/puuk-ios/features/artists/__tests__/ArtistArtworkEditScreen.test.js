@@ -1,24 +1,39 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { Alert, TextInput, TouchableOpacity } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import ArtistArtworkEditScreen from '../ArtistArtworkEditScreen';
+import * as api from '../../../shared/api/api';
+import { renameArtist } from '../../../shared/api/artistCredits';
 import RootNavigator from '../../../navigation/RootNavigator';
 import {
   updateArtistArtwork,
+  importArtistMetadata,
   deleteArtistArtwork,
 } from '../../../shared/api/artists';
 
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('../../../shared/api/artistCredits', () => ({ renameArtist: jest.fn() }));
 jest.mock('@react-navigation/native-stack', () => ({
-  createNativeStackNavigator: () => ({ Navigator: ({ children }) => children, Screen: () => null }),
+  createNativeStackNavigator: () => ({
+    Navigator: ({ children }) => children,
+    Group: ({ children }) => children,
+    Screen: () => null,
+  }),
 }));
 jest.mock('../../../navigation/MainTabs', () => () => null);
 jest.mock('../../../features/albums/AlbumScreen', () => () => null);
 jest.mock('../../../features/albums/AlbumEditScreen', () => () => null);
 jest.mock('../../../features/playlists/PlaylistScreen', () => () => null);
+jest.mock('../../../features/playlists/PlaylistEditScreen', () => () => null);
 jest.mock('../../../features/library/TrackEditScreen', () => () => null);
 jest.mock('../ArtistScreen', () => () => null);
+jest.mock('../ArtistCreditBulkScreen', () => () => null);
 
 jest.mock('expo-image-picker', () => ({
   requestMediaLibraryPermissionsAsync: jest
@@ -31,6 +46,7 @@ jest.mock('../../../shared/api/artists', () => {
   const actual = jest.requireActual('../../../shared/api/artists');
   return {
     ...actual,
+    importArtistMetadata: jest.fn(),
     updateArtistArtwork: jest.fn(),
     deleteArtistArtwork: jest.fn(),
   };
@@ -175,6 +191,77 @@ describe('ArtistArtworkEditScreen', () => {
     );
   });
 
+  describe('Поиск артиста в интернете', () => {
+    afterEach(() => { api.authFetch.mockRestore?.(); });
+
+    test('предпросмотр результата и импорт только после сохранения', async () => {
+      const artist = { ...sampleArtist, name: 'Маша & The #1?' };
+      const result = {
+        provider: 'theaudiodb', provider_id: 12345, title: artist.name, genre: 'Rock', origin: 'London',
+        biography: 'A band from London.', cover_url: 'https://r2.theaudiodb.com/images/media/artist/thumb/photo.jpg',
+      };
+      const search = jest.spyOn(api, 'authFetch').mockResolvedValue({
+        ok: true, json: async () => [result],
+      });
+      importArtistMetadata.mockResolvedValueOnce({ status: 'updated' });
+      let renderer;
+      await act(async () => {
+        renderer = TestRenderer.create(
+          <ArtistArtworkEditScreen route={{ params: { artistId: artist.id, artist } }}
+            navigation={mockNavigation} currentUser={adminUser} />,
+        );
+      });
+
+      await act(async () => { renderer.root.findByProps({ testID: 'artist-web-search' }).props.onPress(); });
+      expect(search).toHaveBeenCalledWith(
+        '/api/artist-metadata/search?q=' + encodeURIComponent(artist.name), expect.any(Object),
+      );
+      const resultButton = renderer.root.findByProps({
+        accessibilityLabel: `Use photo, ${artist.name}, TheAudioDB`,
+      });
+      act(() => resultButton.props.onPress());
+      expect(renderer.root.findByProps({ testID: 'preview-imported-image' }).props.source.uri).toBe(result.cover_url);
+      expect(renderer.root.findAllByProps({ children: result.biography }).length).toBeGreaterThan(0);
+      expect(importArtistMetadata).not.toHaveBeenCalled();
+
+      act(() => renderer.root.findByProps({ accessibilityLabel: 'Import portrait' }).props.onValueChange(false));
+      expect(renderer.root.findAllByProps({ testID: 'preview-imported-image' })).toHaveLength(0);
+      await act(async () => { await renderer.root.findByProps({ testID: 'save-artwork-button' }).props.onPress(); });
+      expect(importArtistMetadata).toHaveBeenCalledWith(artist.id, result.provider_id, false, 'theaudiodb');
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    });
+
+    test('скрывает поиск при пустом имени', async () => {
+      const route = { params: { artistId: sampleArtist.id, artist: { ...sampleArtist, name: '  ' } } };
+      let renderer;
+      await act(async () => {
+        renderer = TestRenderer.create(
+          <ArtistArtworkEditScreen route={route} navigation={mockNavigation} currentUser={adminUser} />,
+        );
+      });
+      expect(renderer.root.findAllByProps({ testID: 'artist-web-search' })).toHaveLength(0);
+    });
+  });
+
+  test('сохраняет новое имя во всех треках отдельным действием', async () => {
+    const artist = { ...sampleArtist, name: 'Before' };
+    renameArtist.mockResolvedValueOnce({ id: artist.id, name: 'After' });
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ArtistArtworkEditScreen route={{ params: { artistId: artist.id, artist } }}
+          navigation={mockNavigation} currentUser={adminUser} />,
+      );
+    });
+    act(() => renderer.root.findByType(TextInput).props.onChangeText('After'));
+    const button = renderer.root.findAllByType(TouchableOpacity).find(({ props }) =>
+      props.children?.props?.children === 'Rename in all tracks');
+    await act(async () => button.props.onPress());
+    expect(renameArtist).toHaveBeenCalledWith(artist.id, 'After', 'Before');
+    expect(renderer.root.findByType(TextInput).props.value).toBe('After');
+    expect(renderer.root.findAllByProps({ children: 'Artist name updated' }).length).toBeGreaterThan(0);
+  });
+
   describe('Artwork Display & Header Truncation', () => {
     test('корректно отображает текущий server artwork и обрезает длинное имя артиста', async () => {
       const route = {
@@ -204,15 +291,7 @@ describe('ArtistArtworkEditScreen', () => {
       });
       expect(removeBtn).toBeDefined();
 
-      // Long name truncation
-      const artistNameNode = renderer.root.findAll(
-        (node) =>
-          node.type === 'Text' &&
-          node.props.children === sampleArtist.name &&
-          node.props.numberOfLines === 1 &&
-          node.props.ellipsizeMode === 'tail',
-      );
-      expect(artistNameNode.length).toBeGreaterThan(0);
+      expect(renderer.root.findByType(TextInput).props.value).toBe(sampleArtist.name);
     });
 
     test('отображает плейсхолдер и скрывает кнопку удаления при отсутствии artwork', async () => {

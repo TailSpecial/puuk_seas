@@ -1,3 +1,4 @@
+import { TrackCard } from '../components/common/TrackCard';
 import React, { useEffect, useRef } from 'react';
 import type { Album, Track } from '../types/track';
 import type { ArtistSummaryDTO } from '../api/share';
@@ -25,9 +26,9 @@ export function ArtistDetail({ artist, tracks, albums }: { artist: ArtistSummary
     </div>
     <h2>Популярные треки</h2>
     {!tracks.length && <p className={styles.subtitle}>Пока нет треков</p>}
-    <ul className={styles.list}>{tracks.map(track => <li key={track.id} className={styles.row}>
-      <button type="button" className={styles.link} onClick={() => navigate({ type: 'track', id: track.share_id ?? track.id })}>{track.title}</button>
-      <button type="button" className={styles.button} aria-label={`Слушать ${track.title}`} onClick={() => void usePlayerStore.getState().playTrack(track, tracks, 'collection')}>Слушать</button>
+    <ul className={`${styles.list} ${styles.tracks}`}>{tracks.map(track => <li key={track.id}>
+      <TrackCard track={track} onPlay={() => void usePlayerStore.getState().playTrack(track, tracks, 'collection')}
+        extraActions={[{ label: 'Открыть трек', run: () => navigate({ type: 'track', id: track.share_id ?? track.id }) }]} />
     </li>)}</ul>
     <h2>Альбомы</h2>
     <ul className={styles.list}>{albums.map(album => {

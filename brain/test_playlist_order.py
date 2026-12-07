@@ -15,6 +15,21 @@ from api import app
 
 
 class TestPlaylistOrder(unittest.TestCase):
+    def test_save_public_playlist_in_library(self):
+        public = db.create_playlist("Shared test playlist", self.owner_id, is_public=True)
+        private = db.create_playlist("Private test playlist", self.owner_id)
+        path = f"/api/playlists/{public}"
+        headers = self.headers_stranger
+        self.assertFalse(self.client.get(path, headers=headers).json()["playlist"]["is_saved"])
+        for _ in range(2):
+            self.assertEqual(self.client.put(f"{path}/library", headers=headers).json(), {"is_saved": True})
+        self.assertTrue(self.client.get(path, headers=headers).json()["playlist"]["is_saved"])
+        library = self.client.get("/api/playlists", headers=headers).json()
+        self.assertTrue(next(playlist for playlist in library if playlist["id"] == public)["is_saved"])
+        self.assertEqual(
+            self.client.put(f"/api/playlists/{private}/library", headers=headers).status_code, 404,
+        )
+
     @classmethod
     def setUpClass(cls):
         db.init_db()
@@ -86,6 +101,9 @@ class TestPlaylistOrder(unittest.TestCase):
             add_resp = self._add_track(track_id)
             self.assertEqual(add_resp.status_code, 200)
             self.assertEqual(add_resp.json()["status"], "added")
+            added_id = add_resp.json()["playlist_entry_id"]
+            detail = self.client.get(f"/api/playlists/{self.playlist_id}", headers=self.headers_owner)
+            self.assertEqual(detail.json()["tracks"][-1]["playlist_entry_id"], added_id)
         self.assertEqual(self._track_order(), order)
 
     def test_02_reorder_full_list_persists(self):

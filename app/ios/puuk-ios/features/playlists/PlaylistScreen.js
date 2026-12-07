@@ -8,7 +8,7 @@ import {
   isCollectionSaved,
 } from '../../offline/collections';
 import { overlayFavorites } from '../../offline/collections/runtime';
-import { getRatingOverlay, waitForOutboxDrain } from '../../offline/outbox/runtime';
+import { captureFavoritesSnapshotGuard, favoritesAfterRatingEvent, getRatingOverlay, waitForOutboxDrain } from '../../offline/outbox/runtime';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -29,6 +29,9 @@ import {
   normalizeTrack,
 } from '../../shared/domain/trackAdapter';
 import CoverImage from '../../shared/media/CoverImage';
+import useTrackCoverColors from '../../shared/media/useTrackCoverColors';
+import CollectionActions from '../../shared/components/CollectionActions';
+import CollectionCoverGradient from '../../shared/components/CollectionCoverGradient';
 import {
   FAVORITES_COLLECTION,
   getOfflineSession,
@@ -36,19 +39,12 @@ import {
   readCollection,
   subscribeOfflineIndex,
 } from '../../offline';
-import { saveFavoriteOffline } from '../../offline/foreground';
+import CollectionOptions from '../../shared/components/CollectionOptions';
+import SaveCollectionButton from '../../shared/components/SaveCollectionButton';
 import PlaylistTrackMenu from './PlaylistTrackMenu';
+import { canManagePlaylist, confirmDeletePlaylist, playlistManagementActions } from './playlistManagement';
 import useCollectionProgress from '../downloads/useCollectionProgress';
-import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
-
-function shuffleList(items) {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
+import { useTheme, useThemedStyles } from '../../shared/theme';
 
 const createStyles = ({ colors, radii, spacing, typography }) =>
   StyleSheet.create({
@@ -64,6 +60,18 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       paddingVertical: spacing.xxs,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.hairline,
+    },
+    regularTopBar: {
+      justifyContent: 'space-between',
+      paddingHorizontal: PLAYLIST_INSET,
+      paddingVertical: 0,
+      borderBottomWidth: 0,
+    },
+    regularBackButton: {
+      width: 44,
+      height: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
     },
     backButton: {
       width: 44,
@@ -86,10 +94,47 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       paddingBottom: spacing.lg,
     },
     playlistHeader: {
-      alignItems: 'center',
+      gap: spacing.md,
       paddingTop: spacing.xl,
       paddingBottom: spacing.lg,
       paddingHorizontal: spacing.gutter,
+    },
+    playlistOverview: { alignItems: 'center' },
+    regularHeader: {
+      gap: spacing.md,
+      paddingTop: spacing.xxs,
+      paddingBottom: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+      marginBottom: spacing.xxs,
+    },
+    favoritesHeader: {
+      gap: spacing.sm,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+      marginBottom: spacing.xxs,
+    },
+    inset: { paddingHorizontal: PLAYLIST_INSET },
+    trackInset: { paddingRight: PLAYLIST_INSET },
+    favoritesOverview: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    favoritesCover: {
+      width: 82,
+      height: 82,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surfaceRaised,
+    },
+    favoritesSummary: { flex: 1, minWidth: 0 },
+    favoritesTitle: {
+      ...typography.title2,
+      fontWeight: '700',
+      color: colors.textPrimary,
+      marginBottom: spacing.xxs,
     },
     coverImage: {
       width: 204,
@@ -120,123 +165,6 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       color: colors.textSecondary,
       textAlign: 'center',
     },
-    actionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      width: '100%',
-      marginTop: spacing.lg,
-    },
-    primaryActionButton: {
-      flex: 1,
-      minHeight: 48,
-      borderRadius: radii.full,
-      backgroundColor: colors.accent,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.md,
-    },
-    primaryActionText: {
-      ...typography.headline,
-      color: colors.onAccent,
-    },
-    secondaryActionGlass: {
-      flex: 1,
-    },
-    secondaryActionButton: {
-      minHeight: 48,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.md,
-    },
-    secondaryActionText: {
-      ...typography.headline,
-      color: colors.textPrimary,
-    },
-    downloadPill: {
-      marginTop: spacing.sm,
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      borderRadius: radii.full,
-      backgroundColor: colors.surfaceRaised,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.hairline,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-    },
-    downloadPillText: {
-      ...typography.subhead,
-      fontWeight: '600',
-      color: colors.textSecondary,
-    },
-    downloadPillTextSaved: {
-      color: colors.accent,
-    },
-    progressText: {
-      ...typography.footnote,
-      color: colors.textTertiary,
-      marginTop: spacing.xs,
-      textAlign: 'center',
-    },
-    downloadButton: {
-      width: 44,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    trackRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 56,
-      paddingVertical: spacing.xs,
-      paddingLeft: spacing.gutter,
-      paddingRight: spacing.sm,
-    },
-    trackRowCurrent: {
-      backgroundColor: colors.accentSoft,
-    },
-    trackBody: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 48,
-    },
-    trackMenu: {
-      flex: 1,
-      flexDirection: 'row',
-    },
-    trackThumb: {
-      width: 48,
-      height: 48,
-      borderRadius: radii.artwork,
-      marginRight: spacing.sm,
-      backgroundColor: colors.surfaceRaised,
-    },
-    trackInfo: {
-      flex: 1,
-      marginRight: spacing.xs,
-    },
-    trackTitle: {
-      ...typography.headline,
-      color: colors.textPrimary,
-      marginBottom: 2,
-    },
-    trackTitleCurrent: {
-      color: colors.accent,
-    },
-    trackArtist: {
-      ...typography.subhead,
-      color: colors.textSecondary,
-    },
-    playingIcon: {
-      marginRight: spacing.xxs,
-    },
     emptyState: {
       paddingTop: spacing.xxxl,
       paddingHorizontal: spacing.gutter,
@@ -263,95 +191,33 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     },
   });
 
+const PLAYLIST_INSET = 12;
+const REMOVE_PLAYLIST_DOWNLOAD = {
+  id: 'remove_download',
+  label: 'removeDownload',
+  image: 'arrow.down.circle',
+  attributes: { destructive: true },
+};
+
 const PlaylistTrackRow = React.memo(function PlaylistTrackRow({
   track,
   index,
   isFavorites,
-  isCurrent,
-  isPlaying,
-  isSaved,
-  isSaving,
-  downloadsDisabled,
+  alignActions,
   onPlay,
-  onSave,
   onAddToPlaylist,
   onEditTrack,
   onRemove,
 }) {
   const translate = useTranslation();
-  const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
 
-  const downloadControl = onSave && (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={
-        isSaved
-          ? translate('trackDownloaded', {
-              title: musicLabel(track.title, translate),
-            })
-          : translate('downloadNamed', {
-              title: musicLabel(track.title, translate),
-            })
-      }
-      disabled={downloadsDisabled || isSaved}
-      onPress={() => onSave(track)}
-      style={styles.downloadButton}
-    >
-      {isSaving ? (
-        <ActivityIndicator color={colors.accent} />
-      ) : (
-        <Ionicons
-          name={isSaved ? 'checkmark-circle-outline' : 'download-outline'}
-          size={20}
-          color={isSaved ? colors.accent : colors.textSecondary}
-        />
-      )}
-    </TouchableOpacity>
-  );
-
   return (
-    <View style={[styles.trackRow, isCurrent && styles.trackRowCurrent]}>
-      <PlaylistTrackMenu
-        track={track}
-        isFavorites={isFavorites}
-        onAddToPlaylist={onAddToPlaylist}
-        onEditTrack={onEditTrack}
-        onRemove={onRemove}
-        accessory={downloadControl}
-        menuStyle={styles.trackMenu}
-        style={styles.trackBody}
-        activeOpacity={0.6}
-        accessibilityRole="button"
-        accessibilityLabel={translate('playItem', {
-          title: musicLabel(track.title, translate),
-        })}
-        onPress={() => onPlay(index)}
-      >
-        {track.coverArt && (
-          <CoverImage source={track.coverArt} style={styles.trackThumb} />
-        )}
-        <View style={styles.trackInfo}>
-          <Text
-            style={[styles.trackTitle, isCurrent && styles.trackTitleCurrent]}
-            numberOfLines={1}
-          >
-            {musicLabel(track.title, translate)}
-          </Text>
-          <Text style={styles.trackArtist} numberOfLines={1}>
-            {musicLabel(track.artist, translate)}
-          </Text>
-        </View>
-        {isCurrent && isPlaying && (
-          <Ionicons
-            name="volume-high"
-            size={18}
-            color={colors.accent}
-            style={styles.playingIcon}
-          />
-        )}
-      </PlaylistTrackMenu>
-    </View>
+    <PlaylistTrackMenu track={track} isFavorites={isFavorites} onAddToPlaylist={onAddToPlaylist}
+      onEditTrack={onEditTrack} onRemove={onRemove}
+      style={alignActions ? styles.trackInset : undefined}
+      accessibilityLabel={translate('playItem', { title: musicLabel(track.title, translate) })}
+      onPress={() => onPlay(index)} />
   );
 });
 
@@ -363,6 +229,7 @@ const trackKey = (item, index) =>
 export default function PlaylistScreen({
   route,
   navigation,
+  currentUser,
   onPlayTrackList,
   onAddToPlaylist,
   onEditTrack,
@@ -382,32 +249,42 @@ export default function PlaylistScreen({
     isReadOnly,
   } = route?.params || {};
   const isFavorites = playlistId === 'favorites';
-  const playlistName = isFavorites
-    ? translate('favorites')
-    : genreMix
-      ? formatMixTitle(genreMix, translate)
-      : suppliedPlaylistName;
-  const customSubtitle = genreMix ? translate('madeForYou') : suppliedSubtitle;
   const hasInitialTracks =
     Array.isArray(initialTracks) && initialTracks.length > 0;
   const isCustomOrReadOnly = Boolean(isReadOnly || hasInitialTracks);
+  const isRegularPlaylist = !isFavorites && !isCustomOrReadOnly;
+  const [playlistDetails, setPlaylistDetails] = useState(null);
+  const details = playlistDetails?.playlistId === playlistId ? playlistDetails : null;
+  const playlistName = isFavorites ? translate('favorites')
+    : genreMix ? formatMixTitle(genreMix, translate) : details?.name ?? suppliedPlaylistName;
+  const customSubtitle = genreMix ? translate('madeForYou') : suppliedSubtitle;
   const [tracks, setTracks] = useState(hasInitialTracks ? initialTracks : []);
   const [isLoading, setIsLoading] = useState(!hasInitialTracks);
+  const coverTrack = tracks[0];
+  const coverSource = customCoverArt || ((isFavorites || isRegularPlaylist || hasInitialTracks) && coverTrack?.coverArt);
+  const [coverColor] = useTrackCoverColors(
+    isRegularPlaylist && coverSource && coverSource === coverTrack?.coverArt ? coverTrack : null,
+    null,
+    isRegularPlaylist && !isLoading,
+  );
+  const accentColor = colors.accent;
 
-  const [savingId, setSavingId] = useState(null);
+  const [downloadRequest, setDownloadRequest] = useState(null);
+  const pendingDownload = useRef(null);
   const offlineSession = getOfflineSession();
-  const collectionKey = { kind: 'playlist', collectionId: playlistId };
+  const collectionKey = isFavorites ? FAVORITES_COLLECTION : { kind: 'playlist', collectionId: playlistId };
   const [savedCollection, setSavedCollection] = useState(false);
   const [hasCompleteSnapshot, setHasCompleteSnapshot] = useState(false);
   const progress = useCollectionProgress(
     offlineSession,
-    isFavorites ? FAVORITES_COLLECTION : collectionKey,
+    collectionKey,
     tracks,
     isFavorites || savedCollection,
   );
   const [isImported, setIsImported] = useState(false);
   const lastImport = useRef([]);
   const snapshotRevision = useRef(0);
+  const remoteFavorites = useRef(null);
   useEffect(() => {
     if (!offlineSession || isCustomOrReadOnly) return;
     let active = true;
@@ -415,13 +292,16 @@ export default function PlaylistScreen({
       ? FAVORITES_COLLECTION
       : { kind: 'playlist', collectionId: playlistId };
     const unsubscribe = subscribeOfflineIndex((event) => {
-      if (
-        event.type !== 'collection' ||
-        event.session !== offlineSession ||
-        event.kind !== key.kind ||
-        String(event.collectionId) !== String(key.collectionId)
-      )
+      if (isFavorites && event.session === offlineSession && ['rating', 'rating-overlay', 'ratings-refreshed'].includes(event.type)) {
+        if (event.type === 'ratings-refreshed') ++snapshotRevision.current;
+        setTracks(previous => favoritesAfterRatingEvent(previous, event)
+          .map(track => normalizeTrack(track, { serverUrl: SERVER_URL })).filter(Boolean));
+        setIsLoading(false);
         return;
+      }
+      if (event.type !== 'collection' || event.session !== offlineSession ||
+          event.kind !== key.kind || String(event.collectionId) !== String(key.collectionId)) return;
+      if (isFavorites && event.snapshotChanged === false) return;
       const revision = ++snapshotRevision.current;
       (async () => {
         const snapshot = await readCollection(offlineSession, key);
@@ -456,39 +336,57 @@ export default function PlaylistScreen({
 
   useEffect(() => {
     if (!offlineSession || isFavorites || isCustomOrReadOnly) return;
+    let active = true;
+    setSavedCollection(false);
     isCollectionSaved(offlineSession, collectionKey)
-      .then(setSavedCollection)
+      .then((saved) => {
+        if (active && isOfflineSessionCurrent(offlineSession)) setSavedCollection(saved);
+      })
       .catch(() => {});
+    return () => { active = false; };
   }, [offlineSession, playlistId, isFavorites, isCustomOrReadOnly]);
-  const toggleCollection = async () => {
-    if (!offlineSession) return;
-    if (savedCollection)
-      await removeOfflineCollection(offlineSession, collectionKey);
-    else
-      await saveOfflineCollection(offlineSession, collectionKey, {
-        title: playlistName,
-        tracks,
-      });
-    if (isOfflineSessionCurrent(offlineSession))
-      setSavedCollection(!savedCollection);
-  };
-  const saveOffline = useCallback(
-    async (track) => {
-      if (!offlineSession || savingId !== null) return;
-      setSavingId(String(getTrackId(track)));
-      try {
-        if (await saveFavoriteOffline(offlineSession, track)) return;
-        if (isOfflineSessionCurrent(offlineSession))
-          Alert.alert(translate('trackDownloadFailed'));
-      } catch {
-        if (isOfflineSessionCurrent(offlineSession))
-          Alert.alert(translate('trackDownloadFailed'));
-      } finally {
-        if (isOfflineSessionCurrent(offlineSession)) setSavingId(null);
-      }
-    },
-    [offlineSession, savingId, translate],
+  const downloadReady = tracks.length > 0 && Boolean(
+    progress && tracks.every((track) => progress.readyIds.has(String(getTrackId(track)))),
   );
+  const sameDownloadTarget = (request) =>
+    Boolean(request && request.session === offlineSession && request.playlistId === playlistId);
+  const downloadPending = sameDownloadTarget(downloadRequest);
+  const canDownload = Boolean(offlineSession && (isFavorites || (isRegularPlaylist && hasCompleteSnapshot)));
+  const downloadDisabled = !canDownload || tracks.length === 0 || downloadReady || downloadPending;
+
+  const updateDownload = async (remove = false) => {
+    if (sameDownloadTarget(pendingDownload.current) ||
+        (remove ? !offlineSession || !savedCollection : downloadDisabled)) return;
+    const request = { session: offlineSession, playlistId };
+    const snapshot = remoteFavorites.current?.session === offlineSession
+      ? remoteFavorites.current.tracks
+      : null;
+    pendingDownload.current = request;
+    setDownloadRequest(request);
+    const failed = () => Alert.alert(translate(remove ? 'removePlaylistDownloadFailed' : 'playlistDownloadFailed'));
+    try {
+      const options = isFavorites ? {
+        includeExcluded: true,
+        replaceSnapshot: false,
+        initializeSnapshot: snapshot !== null,
+        snapshotTracks: snapshot ?? tracks,
+        guard: captureFavoritesSnapshotGuard(offlineSession),
+      } : { includeExcluded: true };
+      const ok = remove
+        ? await removeOfflineCollection(offlineSession, collectionKey)
+        : await saveOfflineCollection(offlineSession, collectionKey, { title: playlistName, tracks }, options);
+      if (!isOfflineSessionCurrent(offlineSession) || pendingDownload.current !== request) return;
+      if (!ok) failed();
+      else if (!isFavorites) setSavedCollection(!remove);
+    } catch {
+      if (isOfflineSessionCurrent(offlineSession) && pendingDownload.current === request) failed();
+    } finally {
+      if (pendingDownload.current === request) {
+        pendingDownload.current = null;
+        setDownloadRequest(null);
+      }
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -498,7 +396,26 @@ export default function PlaylistScreen({
     if (!hasInitialTracks) {
       fetchPlaylist(controller.signal);
     }
-    return () => controller.abort();
+    let refresh;
+    const subscription = DeviceEventEmitter.addListener('PUUK_PLAYLIST_CHANGED', (id, update) => {
+      if (String(id) !== String(playlistId)) return;
+      controller.abort();
+      refresh?.abort();
+      if (Array.isArray(update?.tracks)) {
+        ++snapshotRevision.current;
+        const ordered = update.tracks.map((track) => normalizeTrack(track, { serverUrl: SERVER_URL })).filter(Boolean);
+        lastImport.current = ordered;
+        setTracks(ordered);
+        setIsLoading(false);
+        return;
+      }
+      if (update?.name) {
+        setPlaylistDetails((previous) => previous?.playlistId === playlistId ? { ...previous, name: update.name } : previous);
+      }
+      refresh = new AbortController();
+      fetchPlaylist(refresh.signal, false);
+    });
+    return () => { controller.abort(); refresh?.abort(); subscription.remove(); };
   }, [playlistId, hasInitialTracks, offlineSession]);
 
   useEffect(() => {
@@ -508,6 +425,7 @@ export default function PlaylistScreen({
     const timer = setInterval(async () => {
       if (loading) return;
       loading = true;
+      const revision = snapshotRevision.current;
       try {
         const response = await authFetch(`/api/playlists/${playlistId}`, {
           signal: controller.signal,
@@ -515,16 +433,10 @@ export default function PlaylistScreen({
         });
         if (!response.ok) return;
         const data = await response.json();
-        if (controller.signal.aborted || !Array.isArray(data.tracks)) return;
-        const refreshed = data.tracks
-          .map((track) => normalizeTrack(track, { serverUrl: SERVER_URL }))
-          .filter(Boolean);
-        const known = new Set(
-          lastImport.current.map((track) => track.playlist_entry_id),
-        );
-        const added = refreshed.filter(
-          (track) => !known.has(track.playlist_entry_id),
-        );
+        if (controller.signal.aborted || revision !== snapshotRevision.current || !Array.isArray(data.tracks)) return;
+        const refreshed = data.tracks.map((track) => normalizeTrack(track, { serverUrl: SERVER_URL })).filter(Boolean);
+        const known = new Set(lastImport.current.map((track) => track.playlist_entry_id));
+        const added = refreshed.filter((track) => !known.has(track.playlist_entry_id));
         lastImport.current = refreshed;
         setTracks(refreshed);
         if (added.length)
@@ -544,9 +456,9 @@ export default function PlaylistScreen({
     };
   }, [isImported, playlistId, offlineSession]);
 
-  const fetchPlaylist = async (signal) => {
+  const fetchPlaylist = async (signal, showLoading = true) => {
     const revision = snapshotRevision.current;
-    setIsLoading(true);
+    if (showLoading) setIsLoading(true);
     try {
       if (isFavorites) {
         const canUpdate = () =>
@@ -566,11 +478,8 @@ export default function PlaylistScreen({
             )
           : null;
         if (!canUpdate()) return;
-        if (saved) {
-          const projected = overlayFavorites(
-            saved.tracks,
-            await getRatingOverlay(offlineSession),
-          );
+        if (saved && showLoading) {
+          const projected = overlayFavorites(saved.tracks, await getRatingOverlay(offlineSession));
           if (!canUpdate()) return;
           showTracks(projected);
           setIsLoading(false);
@@ -587,6 +496,7 @@ export default function PlaylistScreen({
           ? overlayFavorites(data, await getRatingOverlay(offlineSession))
           : data;
         if (!canUpdate()) return;
+        remoteFavorites.current = { session: offlineSession, tracks: data };
         showTracks(projected);
       } else {
         const saved = offlineSession
@@ -595,7 +505,7 @@ export default function PlaylistScreen({
             )
           : null;
         if (
-          saved &&
+          saved && showLoading &&
           !signal.aborted &&
           isOfflineSessionCurrent(offlineSession)
         ) {
@@ -603,6 +513,9 @@ export default function PlaylistScreen({
             saved.tracks
               .map((t) => normalizeTrack(t, { serverUrl: SERVER_URL }))
               .filter(Boolean),
+          );
+          if (saved.title) setPlaylistDetails((previous) =>
+            previous?.playlistId === playlistId ? previous : { playlistId, name: saved.title },
           );
           setHasCompleteSnapshot(true);
           setIsLoading(false);
@@ -612,37 +525,29 @@ export default function PlaylistScreen({
           : authFetch(`/api/playlists/${playlistId}`));
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        if (signal.aborted) return;
+        if (signal.aborted || revision !== snapshotRevision.current ||
+            (offlineSession && !isOfflineSessionCurrent(offlineSession))) return;
         if (!Array.isArray(data?.tracks))
           throw new Error('Invalid playlist response');
         const raw = data.tracks;
+        const remoteName = data.playlist?.name ?? playlistName;
+        setPlaylistDetails({ ...data.playlist, playlistId, name: remoteName });
         setHasCompleteSnapshot(true);
         if (
           offlineSession &&
           (await isCollectionSaved(offlineSession, collectionKey))
         )
-          await saveOfflineCollection(
-            offlineSession,
-            collectionKey,
-            {
-              title: playlistName,
-              tracks: raw,
-            },
-            {
-              requireSaved: true,
-              replaceSnapshot: true,
-              expectedUpdatedAt: saved?.updatedAt ?? null,
-            },
-          );
-        if (
-          signal.aborted ||
-          revision !== snapshotRevision.current ||
-          (offlineSession && !isOfflineSessionCurrent(offlineSession))
-        )
-          return;
-        const nextTracks = raw
-          .map((t) => normalizeTrack(t, { serverUrl: SERVER_URL }))
-          .filter(Boolean);
+          await saveOfflineCollection(offlineSession, collectionKey, {
+            title: remoteName,
+            tracks: raw,
+          }, {
+            requireSaved: true,
+            replaceSnapshot: true,
+            expectedUpdatedAt: saved?.updatedAt ?? null,
+            guard: () => !signal.aborted && revision === snapshotRevision.current,
+          });
+        if (signal.aborted || revision !== snapshotRevision.current || (offlineSession && !isOfflineSessionCurrent(offlineSession))) return;
+        const nextTracks = raw.map((t) => normalizeTrack(t, { serverUrl: SERVER_URL })).filter(Boolean);
         if (data.playlist?.is_imported) {
           lastImport.current = nextTracks;
           setIsImported(true);
@@ -726,71 +631,126 @@ export default function PlaylistScreen({
     (index) => onPlayTrackList(tracks, index),
     [onPlayTrackList, tracks],
   );
-
-  const handlePlayAll = useCallback(() => {
-    if (tracks.length > 0 && typeof onPlayTrackList === 'function') {
-      onPlayTrackList(tracks, 0);
+  const canManage = isRegularPlaylist && canManagePlaylist(details, currentUser);
+  const playlistOptions = [
+    ...(canManage ? playlistManagementActions : []),
+    ...(isRegularPlaylist && offlineSession && savedCollection && !downloadPending ? [REMOVE_PLAYLIST_DOWNLOAD] : []),
+  ];
+  const selectPlaylistOption = (action) => {
+    if (action === REMOVE_PLAYLIST_DOWNLOAD.id) {
+      void updateDownload(true);
+      return;
     }
-  }, [tracks, onPlayTrackList]);
-
-  const handleShufflePlay = useCallback(() => {
-    if (tracks.length > 0 && typeof onPlayTrackList === 'function') {
-      onPlayTrackList(shuffleList(tracks), 0);
+    if (!canManage) return;
+    if (action === 'edit') {
+      navigation.navigate('PlaylistEdit', { playlistId, playlistName });
+    } else if (action === 'delete') {
+      confirmDeletePlaylist({ id: playlistId, name: playlistName }, {
+        translate,
+        userId: currentUser.id,
+        onDeleted: () => {
+          DeviceEventEmitter.emit('PUUK_PLAYLIST_METADATA_CHANGED');
+          if (offlineSession)
+            void removeOfflineCollection(offlineSession, collectionKey).catch(() => {});
+          navigation.goBack();
+        },
+      });
     }
-  }, [tracks, onPlayTrackList]);
-
-  const saveTrack = offlineSession && isFavorites ? saveOffline : undefined;
+  };
   const removeTrack = isCustomOrReadOnly ? undefined : handleRemoveTrack;
-  const readyIds = progress?.readyIds;
   const renderTrack = useCallback(
-    ({ item, index }) => {
-      const trackId = String(getTrackId(item));
-      return (
-        <PlaylistTrackRow
-          track={item}
-          index={index}
-          isFavorites={isFavorites}
-          isCurrent={areTrackIdsEqual(item, currentTrack)}
-          isPlaying={Boolean(isPlaying)}
-          isSaved={readyIds?.has(trackId) ?? false}
-          isSaving={savingId === trackId}
-          downloadsDisabled={savingId !== null}
-          onPlay={playAtIndex}
-          onSave={saveTrack}
-          onAddToPlaylist={onAddToPlaylist}
-          onEditTrack={onEditTrack}
-          onRemove={removeTrack}
-        />
-      );
-    },
+    ({ item, index }) => (
+      <PlaylistTrackRow
+        track={item}
+        index={index}
+        isFavorites={isFavorites}
+        alignActions={isFavorites || isRegularPlaylist}
+        onPlay={playAtIndex}
+        onAddToPlaylist={onAddToPlaylist}
+        onEditTrack={onEditTrack}
+        onRemove={removeTrack}
+      />
+    ),
     [
       isFavorites,
-      currentTrack,
-      isPlaying,
-      readyIds,
-      savingId,
+      isRegularPlaylist,
       playAtIndex,
-      saveTrack,
       onAddToPlaylist,
       onEditTrack,
       removeTrack,
     ],
   );
+  const coverStyle = isFavorites ? styles.favoritesCover : styles.coverImage;
+  const cover = coverSource ? (
+    <CoverImage source={coverSource} version={coverSource === coverTrack?.coverArt ? coverTrack.cover_version : undefined} style={coverStyle} />
+  ) : (
+    <View
+      style={[
+        coverStyle,
+        styles.coverPlaceholder,
+        isFavorites && styles.favoritesCoverPlaceholder,
+      ]}
+    >
+      <Ionicons
+        name={isFavorites ? 'heart' : 'list'}
+        size={isFavorites ? 30 : 52}
+        color={isFavorites ? accentColor : colors.textTertiary}
+      />
+    </View>
+  );
+  const trackCount = (
+    <Text style={styles.playlistSubtitleText}>
+      {customSubtitle ? `${customSubtitle} • ` : ''}
+      {translate('trackCount', { count: tracks.length })}
+    </Text>
+  );
+  const playlistActions = (
+    <CollectionActions
+      trackCount={tracks.length}
+      onPlay={() => playAtIndex(0)}
+      onShuffle={() => onPlayTrackList(tracks, 0, { shuffle: true })}
+      onDownload={() => updateDownload()}
+      downloadReady={downloadReady}
+      downloadPending={downloadPending}
+      downloadDisabled={downloadDisabled}
+      progress={progress}
+      libraryAction={isRegularPlaylist && details?.can_save && (
+        <SaveCollectionButton key={String(playlistId)} kind="playlists" collectionId={playlistId} saved={details.is_saved} />
+      )}
+    />
+  );
+
+  // Mixes opened from Home are not saved collections: play and shuffle only.
+  const customListActions = isCustomOrReadOnly && (
+    <CollectionActions
+      trackCount={tracks.length}
+      onPlay={() => playAtIndex(0)}
+      onShuffle={() => onPlayTrackList(tracks, 0, { shuffle: true })}
+    />
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
+      {isRegularPlaylist && (
+        <CollectionCoverGradient color={coverColor} testID="playlist-cover-gradient" />
+      )}
+      <View style={[styles.header, isFavorites && styles.inset, isRegularPlaylist && styles.regularTopBar]}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
-          style={styles.backButton}
+          style={isRegularPlaylist ? styles.regularBackButton : styles.backButton}
           accessibilityRole="button"
           accessibilityLabel={translate('back')}
         >
           <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>
-          {playlistName}
-        </Text>
+        {((!isFavorites && !isRegularPlaylist) || isLoading) && (
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {playlistName}
+          </Text>
+        )}
+        {isRegularPlaylist && (
+          <CollectionOptions title={playlistName} actions={playlistOptions} onSelect={selectPlaylistOption} />
+        )}
       </View>
 
       {isLoading ? (
@@ -802,118 +762,29 @@ export default function PlaylistScreen({
           data={tracks}
           keyExtractor={trackKey}
           contentContainerStyle={styles.listContent}
-          ListHeaderComponent={
-            <View style={styles.playlistHeader}>
-              {customCoverArt || (hasInitialTracks && tracks[0]?.coverArt) ? (
-                <CoverImage
-                  source={customCoverArt || tracks[0]?.coverArt}
-                  style={styles.coverImage}
-                />
-              ) : (
-                <View
-                  style={[
-                    styles.coverImage,
-                    styles.coverPlaceholder,
-                    isFavorites && styles.favoritesCoverPlaceholder,
-                  ]}
-                >
-                  <Ionicons
-                    name={isFavorites ? 'heart' : 'list'}
-                    size={54}
-                    color={isFavorites ? colors.accent : colors.textTertiary}
-                  />
+          ListHeaderComponent={isFavorites ? (
+            <View style={[styles.favoritesHeader, styles.inset]}>
+              <View style={styles.favoritesOverview}>
+                {cover}
+                <View style={styles.favoritesSummary}>
+                  <Text accessibilityRole="header" style={styles.favoritesTitle}>
+                    {playlistName}
+                  </Text>
+                  {trackCount}
                 </View>
-              )}
-              <Text style={styles.playlistTitleText}>{playlistName}</Text>
-              <Text style={styles.playlistSubtitleText}>
-                {customSubtitle ? `${customSubtitle} • ` : ''}
-                {translate('trackCount', { count: tracks.length })}
-              </Text>
-
-              {tracks.length > 0 && (
-                <View style={styles.actionRow}>
-                  <TouchableOpacity
-                    style={styles.primaryActionButton}
-                    activeOpacity={0.8}
-                    onPress={handlePlayAll}
-                    accessibilityRole="button"
-                    accessibilityLabel={translate('listen')}
-                    testID="playlist-play-button"
-                  >
-                    <Ionicons name="play" size={18} color={colors.onAccent} />
-                    <Text style={styles.primaryActionText}>
-                      {translate('listen')}
-                    </Text>
-                  </TouchableOpacity>
-                  <GlassSurface
-                    variant="control"
-                    interactive
-                    style={styles.secondaryActionGlass}
-                  >
-                    <TouchableOpacity
-                      style={styles.secondaryActionButton}
-                      activeOpacity={0.8}
-                      onPress={handleShufflePlay}
-                      accessibilityRole="button"
-                      accessibilityLabel={translate('shuffle')}
-                      testID="playlist-shuffle-button"
-                    >
-                      <Ionicons
-                        name="shuffle"
-                        size={18}
-                        color={colors.textPrimary}
-                      />
-                      <Text style={styles.secondaryActionText}>
-                        {translate('shuffle')}
-                      </Text>
-                    </TouchableOpacity>
-                  </GlassSurface>
-                </View>
-              )}
-
-              {offlineSession &&
-                !isFavorites &&
-                !isCustomOrReadOnly &&
-                hasCompleteSnapshot && (
-                  <TouchableOpacity
-                    style={styles.downloadPill}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    onPress={toggleCollection}
-                  >
-                    <Ionicons
-                      name={
-                        savedCollection
-                          ? 'checkmark-circle-outline'
-                          : 'arrow-down-circle-outline'
-                      }
-                      size={18}
-                      color={
-                        savedCollection ? colors.accent : colors.textSecondary
-                      }
-                    />
-                    <Text
-                      style={[
-                        styles.downloadPillText,
-                        savedCollection && styles.downloadPillTextSaved,
-                      ]}
-                    >
-                      {savedCollection
-                        ? translate('removeDownload')
-                        : translate('downloadPlaylist')}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              {progress && (
-                <Text style={styles.progressText}>
-                  {translate('downloadProgress', {
-                    ready: progress.ready,
-                    total: progress.total,
-                  })}
-                </Text>
-              )}
+              </View>
+              {playlistActions}
             </View>
-          }
+          ) : (
+            <View style={isRegularPlaylist ? [styles.regularHeader, styles.inset] : styles.playlistHeader}>
+              <View style={styles.playlistOverview}>
+                {cover}
+                <Text accessibilityRole="header" style={styles.playlistTitleText}>{playlistName}</Text>
+                {trackCount}
+              </View>
+              {isRegularPlaylist ? playlistActions : customListActions}
+            </View>
+          )}
           renderItem={renderTrack}
           ListEmptyComponent={
             <View style={styles.emptyState}>

@@ -1,8 +1,12 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { ActivityIndicator } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, ScrollView, TouchableOpacity } from 'react-native';
+import MaskedView from '@react-native-masked-view/masked-view';
+import * as Reanimated from 'react-native-reanimated';
 import ArtistScreen from '../ArtistScreen';
+import CollectionActions from '../../../shared/components/CollectionActions';
 import { getArtistDetail } from '../../../shared/api/artists';
+import { authFetch } from '../../../shared/api/api';
 
 jest.mock(
   '../../../shared/api/artists',
@@ -14,15 +18,43 @@ jest.mock(
 
 jest.mock('../../../shared/api/api', () => ({
   SERVER_URL: 'https://puuk.app',
+  authFetch: jest.fn(),
+  getAuthSessionGeneration: () => 1,
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback, ...args) => callback(...args),
+}));
+jest.mock('react-native-reanimated', () => {
+  const { View } = require('react-native');
+  const { useState } = require('react');
+  return {
+    __esModule: true,
+    default: { View },
+    ReduceMotion: { System: 'system' },
+    useAnimatedStyle: (draw) => draw(),
+    useSharedValue: (initialValue) => useState(() => {
+      let value = initialValue;
+      return {
+        get: () => value,
+        set: (next) => { value = next; },
+      };
+    })[0],
+    withTiming: jest.fn((value, options, onFinish) => {
+      onFinish?.(true);
+      return value;
+    }),
+  };
+});
 
+let mockRefreshOnFocus;
 jest.mock('@react-navigation/native', () => {
   const React = require('react');
   return {
     useFocusEffect: (cb) => {
       React.useEffect(() => {
+        mockRefreshOnFocus = cb;
         return cb();
       }, [cb]);
     },
@@ -47,6 +79,7 @@ describe('ArtistScreen', () => {
     track_count: 12,
     album_count: 2,
     artwork_version: 1,
+    is_saved: false,
     artwork_url: 'https://puuk.app/api/artists/art_123/artwork?v=1',
   };
 
@@ -88,14 +121,14 @@ describe('ArtistScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   });
 
-  test('admin can open exact artist correction and missing profile offers back', async () => {
+  test('hides artist correction and offers back when the profile is missing', async () => {
     getArtistDetail.mockResolvedValueOnce({ artist: sampleArtist, popular_tracks: [], albums: [] });
     let renderer;
     await act(async () => { renderer = TestRenderer.create(<ArtistScreen route={mockRoute} navigation={mockNavigation} currentUser={{ role: 'admin' }} />); });
-    act(() => renderer.root.findByProps({ testID: 'artist-bulk-button' }).props.onPress());
-    expect(mockNavigation.navigate).toHaveBeenCalledWith('ArtistCreditBulk', { artistId: 'art_123', artistName: 'Radiohead' });
+    expect(renderer.root.findAllByProps({ children: 'Correct Artist' })).toHaveLength(0);
     getArtistDetail.mockRejectedValueOnce({ status: 404 });
     await act(async () => { renderer = TestRenderer.create(<ArtistScreen route={mockRoute} navigation={mockNavigation} />); });
     expect(renderer.root.findByProps({ testID: 'not-found-state' })).toBeDefined();
@@ -220,7 +253,7 @@ describe('ArtistScreen', () => {
     });
   });
 
-  test('ограничивает популярные треки первыми 10 треками от API', async () => {
+  test('показывает пять треков, затемнённый шестой и запускает всю подборку из 10', async () => {
     const manyTracks = Array.from({ length: 15 }, (_, i) => ({
       id: `trk-${i + 1}`,
       title: `Song ${i + 1}`,
@@ -233,45 +266,171 @@ describe('ArtistScreen', () => {
       albums: [],
     });
 
+    const onPlayTrackList = jest.fn();
     let renderer;
     await act(async () => {
       renderer = TestRenderer.create(
-        <ArtistScreen route={mockRoute} navigation={mockNavigation} />,
+        <ArtistScreen
+          route={mockRoute}
+          navigation={mockNavigation}
+          onPlayTrackList={onPlayTrackList}
+        />,
       );
     });
 
-    // Exactly 10 track rows rendered
-    const renderedTrackIds = manyTracks
-      .map((t) => t.id)
-      .filter(
-        (id) =>
-          renderer.root.findAllByProps({ testID: `track-row-${id}` }).length >
-          0,
-      );
-    expect(renderedTrackIds.length).toBe(10);
-    expect(renderedTrackIds).toEqual([
-      'trk-1',
-      'trk-2',
-      'trk-3',
-      'trk-4',
-      'trk-5',
-      'trk-6',
-      'trk-7',
-      'trk-8',
-      'trk-9',
-      'trk-10',
-    ]);
+    const visibleTrackIds = () => manyTracks
+      .map((track) => track.id)
+      .filter((id) => renderer.root.findAllByProps({ testID: `track-row-${id}` }).length > 0);
+    const toggle = () => renderer.root.findAllByProps({ testID: 'artist-toggle-tracks' })
+      .find((node) => node.props.accessibilityState);
 
-    for (let i = 1; i <= 10; i++) {
-      expect(
-        renderer.root.findAllByProps({ testID: `track-row-trk-${i}` }).length,
-      ).toBeGreaterThan(0);
+    expect(visibleTrackIds()).toEqual(manyTracks.slice(0, 5).map((track) => track.id));
+    expect(toggle().props.accessibilityState).toEqual({ expanded: false });
+    expect(toggle().props.accessibilityLabel).toBe('All popular tracks');
+    expect(toggle().findAllByProps({ children: 'All popular tracks' })).toHaveLength(0);
+    const preview = renderer.root.findByType(MaskedView);
+    expect(preview.props.accessibilityElementsHidden).toBe(true);
+    expect(preview.findAllByProps({ children: 'Song 6' }).length).toBeGreaterThan(0);
+
+    const buttons = () => renderer.root.findAllByType(TouchableOpacity);
+    const button = (label) => buttons().find(({ props }) => props.accessibilityLabel === label);
+    const queue = manyTracks.slice(0, 10).map((track) => expect.objectContaining(track));
+    act(() => button('Play').props.onPress());
+    expect(onPlayTrackList).toHaveBeenCalledWith(queue, 0);
+    act(() => button('Shuffle').props.onPress());
+    expect(onPlayTrackList).toHaveBeenCalledWith(queue, 0, { shuffle: true });
+    expect(button('Download playlist')).toBeUndefined();
+    authFetch.mockResolvedValue({ ok: true });
+    await act(async () => button('Add to library').props.onPress());
+    expect(authFetch).toHaveBeenLastCalledWith('/api/artists/art_123/library', expect.objectContaining({ method: 'PUT' }));
+    await act(async () => button('Remove from library').props.onPress());
+    expect(authFetch).toHaveBeenLastCalledWith('/api/artists/art_123/library', expect.objectContaining({ method: 'DELETE' }));
+
+    act(() => toggle().props.onPress());
+    expect(toggle().props.accessibilityState).toEqual({ expanded: true });
+    expect(visibleTrackIds()).toEqual(manyTracks.slice(0, 10).map((track) => track.id));
+
+    act(() => toggle().props.onPress());
+    expect(visibleTrackIds()).toEqual(manyTracks.slice(0, 5).map((track) => track.id));
+  });
+
+  test('раскрывает остальные альбомы на месте, сохраняя переход к альбому', async () => {
+    const nextAlbum = { id: 'alb-7', title: 'Amnesiac', coverArt: 'https://puuk.app/api/cover/album-7' };
+    const data = {
+      artist: sampleArtist,
+      popular_tracks: sampleTracks,
+      albums: [
+        ...sampleAlbums,
+        ...Array.from({ length: 4 }, (_, n) => ({ id: `alb-${n + 3}`, title: `Album ${n + 3}` })),
+        nextAlbum,
+      ],
+    };
+    getArtistDetail.mockResolvedValueOnce(data);
+
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<ArtistScreen route={mockRoute} navigation={mockNavigation} />);
+    });
+
+    const toggle = () => renderer.root.findAllByProps({ testID: 'artist-toggle-albums' })
+      .find((node) => node.props.accessibilityState);
+    const albumLink = { testID: 'album-row-alb-7' };
+    expect(renderer.root.findByProps({ testID: 'album-row-alb-6' })).toBeDefined();
+    expect(renderer.root.findAllByProps(albumLink)).toHaveLength(0);
+    expect(toggle().props.accessibilityLabel).toBe('All albums');
+    expect(toggle().findAllByProps({ children: 'All albums' })).toHaveLength(0);
+    const preview = renderer.root.findByType(MaskedView);
+    expect(preview.props.accessibilityElementsHidden).toBe(true);
+    expect(preview.findByProps({ source: nextAlbum.coverArt })).toBeDefined();
+    expect(renderer.root.findAllByProps({ testID: 'artist-toggle-tracks' })).toHaveLength(0);
+
+    act(() => toggle().props.onPress());
+    expect(toggle().props.accessibilityState).toEqual({ expanded: true });
+    act(() => renderer.root.findByProps(albumLink).props.onPress());
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Album', {
+      albumId: nextAlbum.id,
+      albumTitle: nextAlbum.title,
+      coverArt: nextAlbum.coverArt,
+    });
+
+    const scrollView = renderer.root.findByType(ScrollView);
+    let finishRefresh;
+    getArtistDetail.mockReturnValueOnce(new Promise((resolve) => { finishRefresh = resolve; }));
+    act(() => { mockRefreshOnFocus(); });
+    expect(renderer.root.findByType(ScrollView)).toBe(scrollView);
+    expect(toggle().props.accessibilityState).toEqual({ expanded: true });
+    await act(async () => { finishRefresh(data); });
+    expect(renderer.root.findByProps(albumLink)).toBeDefined();
+
+    act(() => toggle().props.onPress());
+    expect(renderer.root.findAllByProps(albumLink)).toHaveLength(0);
+  });
+
+  test.each([false, true])('раскрывает список с учётом Reduce Motion = %s', async (reduceMotion) => {
+    AccessibilityInfo.isReduceMotionEnabled.mockResolvedValue(reduceMotion);
+    const animate = Reanimated.withTiming;
+    getArtistDetail.mockResolvedValueOnce({
+      artist: sampleArtist,
+      popular_tracks: Array.from({ length: 6 }, (_, index) => ({ id: `trk-${index}`, title: `Song ${index}` })),
+      albums: [],
+    });
+    let renderer;
+    try {
+      await act(async () => { renderer = TestRenderer.create(<ArtistScreen route={mockRoute} />); });
+      animate.mockClear();
+      const toggle = () => renderer.root.findAllByType(TouchableOpacity)
+        .find(({ props }) => props.testID === 'artist-toggle-tracks');
+      act(() => toggle().props.onPress());
+      expect(toggle().props.accessibilityState.expanded).toBe(true);
+      const contents = () => renderer.root.findAllByProps({ testID: 'artist-remaining-tracks' })
+        .find(({ props }) => typeof props.onLayout === 'function');
+      act(() => contents().props.onLayout({ nativeEvent: { layout: { height: 68 } } }));
+      if (!reduceMotion) {
+        expect(animate).toHaveBeenCalledWith(
+          112, expect.objectContaining({ duration: 480, easing: expect.any(Function) }), expect.any(Function),
+        );
+        const { easing } = animate.mock.calls.find(([target]) => target === 112)[1];
+        expect(easing(0)).toBe(0);
+        expect(easing(1)).toBe(1);
+        expect(easing(1) - easing(0.99)).toBeLessThan((easing(0.99) - easing(0.98)) / 2);
+      }
+      act(() => toggle().props.onPress());
+      expect(toggle().props.accessibilityState.expanded).toBe(false);
+      expect(animate).toHaveBeenCalledTimes(reduceMotion ? 0 : 4);
+      expect(renderer.root.findByType(MaskedView).props.accessibilityElementsHidden).toBe(true);
+      if (!reduceMotion) {
+        animate.mockClear();
+        act(() => toggle().props.onPress());
+        expect(animate).toHaveBeenCalledWith(
+          112, expect.objectContaining({ duration: 480 }), expect.any(Function),
+        );
+      }
+    } finally {
+      if (renderer) act(() => renderer.unmount());
     }
-    for (let i = 11; i <= 15; i++) {
-      expect(
-        renderer.root.findAllByProps({ testID: `track-row-trk-${i}` }).length,
-      ).toBe(0);
+  });
+
+  test('использует компактную шапку после ошибки загрузки портрета', async () => {
+    getArtistDetail.mockResolvedValueOnce({
+      artist: sampleArtist,
+      popular_tracks: [],
+      albums: [],
+    });
+
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <ArtistScreen route={mockRoute} navigation={mockNavigation} onPlayTrackList={jest.fn()} />,
+      );
+    });
+
+    act(() => renderer.root.findByProps({ testID: 'artist-artwork' }).props.onError());
+    expect(renderer.root.findAllByProps({ testID: 'artist-artwork' })).toHaveLength(0);
+    expect(renderer.root.findByProps({ testID: 'artist-no-artwork' })).toBeDefined();
+    for (const label of ['Play', 'Shuffle']) {
+      expect(renderer.root.findByProps({ accessibilityLabel: label }).props.disabled).toBe(true);
     }
+    expect(renderer.root.findByProps({ testID: 'artist-hero-name' }).props.children).toBe(sampleArtist.name);
   });
 
   test('трек-строка не содержит ссылок на артиста', async () => {
@@ -855,12 +1014,7 @@ describe('ArtistScreen', () => {
       );
     });
 
-    // Header title
-    const headerTitle = renderer.root.findByProps({
-      testID: 'artist-header-title',
-    });
-    expect(headerTitle.props.ellipsizeMode).toBe('tail');
-    expect(headerTitle.props.numberOfLines).toBe(1);
+    expect(renderer.root.findAllByProps({ testID: 'artist-header-title' })).toHaveLength(0);
 
     // Hero artist name
     const heroName = renderer.root.findByProps({
@@ -877,7 +1031,7 @@ describe('ArtistScreen', () => {
     // Album title
     const albumTitle = renderer.root.findByProps({ children: longAlbumTitle });
     expect(albumTitle.props.ellipsizeMode).toBe('tail');
-    expect(albumTitle.props.numberOfLines).toBe(1);
+    expect(albumTitle.props.numberOfLines).toBe(2);
   });
 
   test('маршрутизация работает по artistId и поддерживает legacy id fallback', async () => {
@@ -913,7 +1067,7 @@ describe('ArtistScreen', () => {
   });
 
   test('кнопки Слушать и Перемешать в шапке артиста запускают популярные треки', async () => {
-    const onPlayTrack = jest.fn();
+    const onPlayTrackList = jest.fn();
     getArtistDetail.mockResolvedValueOnce({
       artist: sampleArtist,
       popular_tracks: sampleTracks,
@@ -926,20 +1080,24 @@ describe('ArtistScreen', () => {
         <ArtistScreen
           route={mockRoute}
           navigation={mockNavigation}
-          onPlayTrack={onPlayTrack}
+          onPlayTrackList={onPlayTrackList}
         />,
       );
     });
 
+    const actions = renderer.root.findByType(CollectionActions);
+    expect(actions.props.trackCount).toBe(sampleTracks.length);
     await act(async () => {
-      renderer.root.findByProps({ testID: 'artist-play-button' }).props.onPress();
+      actions.props.onPlay();
     });
-    expect(onPlayTrack).toHaveBeenCalledWith(expect.objectContaining({ id: 'trk-1' }));
+    expect(onPlayTrackList.mock.calls[0][0][0]).toEqual(expect.objectContaining({ id: 'trk-1' }));
+    expect(onPlayTrackList.mock.calls[0][1]).toBe(0);
 
     await act(async () => {
-      renderer.root.findByProps({ testID: 'artist-shuffle-button' }).props.onPress();
+      actions.props.onShuffle();
     });
-    expect(onPlayTrack).toHaveBeenCalledTimes(2);
-    expect(['trk-1', 'trk-2']).toContain(onPlayTrack.mock.calls[1][0].id);
+    expect(onPlayTrackList).toHaveBeenCalledTimes(2);
+    expect(onPlayTrackList.mock.calls[1][2]).toEqual({ shuffle: true });
   });
+
 });

@@ -12,6 +12,7 @@
 .button:disabled { opacity: .5; cursor: default; }
 .status { color: var(--text-secondary, #aaa); font-size: 13px; }
 .list { display: grid; gap: 12px; margin: 24px 0; padding: 0; list-style: none; }
+.tracks { row-gap: 0; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .row > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .back { margin-bottom: 22px; }
