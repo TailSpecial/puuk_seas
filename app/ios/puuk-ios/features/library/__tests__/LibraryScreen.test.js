@@ -167,8 +167,6 @@ describe('LibraryScreen', () => {
   });
 
   it('filters the two-column collection and sorts it by date or name', async () => {
-    const nativeControl = jest.spyOn(UIManager, 'hasViewManagerConfig')
-      .mockImplementation(name => name === 'RNCSegmentedControl');
     authFetch.mockImplementation(async (path) => ({
       ok: true,
       json: async () => path === '/api/artists/saved'
@@ -182,49 +180,68 @@ describe('LibraryScreen', () => {
         ? [{ ...samplePlaylists[0], created_at: '2026-12-01 20:00:00' }]
         : []);
     });
+    let renderer;
+    await act(async () => {
+      renderer = renderLibrary(
+        <LibraryScreen navigation={mockNavigation} currentUser={{ id: 1 }} />,
+      );
+    });
+    const list = () => renderer.root.findByType(FlatList).props;
+    const keys = () => list().data.map((item) => item.key);
+    const favoritesCard = () => renderer.root.findAllByType(MenuView)
+      .find(({ props }) => props.puukPreview?.title === 'Favorites');
+    expect(list().numColumns).toBe(2);
+    expect(keys()).toEqual(['artist-singer', 'playlist-pl-1', 'album-pl-1', 'album-2']);
+    expect(favoritesCard()).toBeDefined();
+
+    const sortMenu = () => renderer.root.findAllByType(MenuView)
+      .find(({ props }) => props.actions?.some(({ id }) => id === 'librarySortByDate'));
+    expect(sortMenu().props.shouldOpenOnLongPress).toBe(false);
+    expect(sortMenu().props.actions.map(({ title, state }) => [title, state]))
+      .toEqual([['By date', 'on'], ['By name', 'off']]);
+    act(() => sortMenu().props.onPressAction({ nativeEvent: { event: 'librarySortByName' } }));
+    expect(keys()).toEqual(['album-pl-1', 'album-2', 'playlist-pl-1', 'artist-singer']);
+    expect(sortMenu().props.actions.map(({ state }) => state)).toEqual(['off', 'on']);
+    expect(sortMenu().findAllByType(View).some(({ props }) => props.accessibilityLabel === 'Sort library, By name')).toBe(true);
+
+    const filter = (label) => renderer.root.findAllByType(TouchableOpacity)
+      .find(({ props }) => props.accessibilityLabel === label);
+    expect(filter('All').props.accessibilityState.selected).toBe(true);
+    act(() => filter('Albums').props.onPress());
+    expect(keys()).toEqual(['album-pl-1', 'album-2']);
+    expect(filter('Albums').props.accessibilityState.selected).toBe(true);
+    expect(filter('Playlists').props.children.props.children).toBe('Playlists');
+    act(() => filter('Playlists').props.onPress());
+    expect(keys()).toEqual(['playlist-pl-1']);
+    act(() => filter('Artists').props.onPress());
+    expect(keys()).toEqual(['artist-singer']);
+    const singer = renderer.root.findAllByType(MenuView).find(({ props }) => props.puukPreview?.title === 'Singer');
+    act(() => singer.props.onPressAction({ nativeEvent: { event: 'open' } }));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('ArtistDetail', { artistId: 'singer' });
+    favoritesCard().props.onPressAction({ nativeEvent: { event: 'open' } });
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Playlist', {
+      playlistId: 'favorites',
+      playlistName: 'Favorites',
+    });
+  });
+
+  it('uses the native filter with full labels when the iOS view is available', async () => {
+    const nativeControl = jest.spyOn(UIManager, 'hasViewManagerConfig')
+      .mockImplementation(name => name === 'RNCSegmentedControl');
+    authFetch.mockResolvedValue({ ok: true, json: async () => [] });
+    fetchCatalogWithCache.mockImplementation(async (endpoint, { onData }) => {
+      onData(endpoint === '/api/playlists' ? samplePlaylists : []);
+    });
     try {
       let renderer;
       await act(async () => {
-        renderer = renderLibrary(
-          <LibraryScreen navigation={mockNavigation} currentUser={{ id: 1 }} />,
-        );
+        renderer = renderLibrary(<LibraryScreen navigation={mockNavigation} currentUser={{ id: 1 }} />);
       });
-      const list = () => renderer.root.findByType(FlatList).props;
-      const keys = () => list().data.map((item) => item.key);
-      const favoritesCard = () => renderer.root.findAllByType(MenuView)
-        .find(({ props }) => props.puukPreview?.title === 'Favorites');
-      expect(list().numColumns).toBe(2);
-      expect(keys()).toEqual(['artist-singer', 'playlist-pl-1', 'album-pl-1', 'album-2']);
-      expect(favoritesCard()).toBeDefined();
-
-      const sortMenu = () => renderer.root.findAllByType(MenuView)
-        .find(({ props }) => props.actions?.some(({ id }) => id === 'librarySortByDate'));
-      expect(sortMenu().props.shouldOpenOnLongPress).toBe(false);
-      expect(sortMenu().props.actions.map(({ title, state }) => [title, state]))
-        .toEqual([['By date', 'on'], ['By name', 'off']]);
-      act(() => sortMenu().props.onPressAction({ nativeEvent: { event: 'librarySortByName' } }));
-      expect(keys()).toEqual(['album-pl-1', 'album-2', 'playlist-pl-1', 'artist-singer']);
-      expect(sortMenu().props.actions.map(({ state }) => state)).toEqual(['off', 'on']);
-      expect(sortMenu().findAllByType(View).some(({ props }) => props.accessibilityLabel === 'Sort library, By name')).toBe(true);
-
       const segments = () => renderer.root.findByType('SegmentedControl').props;
       expect(segments().values).toEqual(['All', 'Albums', 'Playlists', 'Artists']);
-      expect(segments().selectedIndex).toBe(0);
-      act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 1 } }));
-      expect(keys()).toEqual(['album-pl-1', 'album-2']);
-      expect(segments().selectedIndex).toBe(1);
       act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 2 } }));
-      expect(keys()).toEqual(['playlist-pl-1']);
-      act(() => segments().onChange({ nativeEvent: { selectedSegmentIndex: 3 } }));
-      expect(keys()).toEqual(['artist-singer']);
-      const singer = renderer.root.findAllByType(MenuView).find(({ props }) => props.puukPreview?.title === 'Singer');
-      act(() => singer.props.onPressAction({ nativeEvent: { event: 'open' } }));
-      expect(mockNavigation.navigate).toHaveBeenCalledWith('ArtistDetail', { artistId: 'singer' });
-      favoritesCard().props.onPressAction({ nativeEvent: { event: 'open' } });
-      expect(mockNavigation.navigate).toHaveBeenCalledWith('Playlist', {
-        playlistId: 'favorites',
-        playlistName: 'Favorites',
-      });
+      expect(segments().selectedIndex).toBe(2);
+      expect(renderer.root.findByType(FlatList).props.data.map(({ type }) => type)).toEqual(['playlist']);
     } finally {
       nativeControl.mockRestore();
     }

@@ -1,6 +1,7 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { AccessibilityInfo, ActivityIndicator, ScrollView, TouchableOpacity } from 'react-native';
+import MaskedView from '@react-native-masked-view/masked-view';
 import * as Reanimated from 'react-native-reanimated';
 import ArtistScreen from '../ArtistScreen';
 import { getArtistDetail } from '../../../shared/api/artists';
@@ -21,20 +22,15 @@ jest.mock('../../../shared/api/api', () => ({
 }));
 
 jest.mock('../../../shared/media/CoverImage', () => 'CoverImage');
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback, ...args) => callback(...args),
+}));
 jest.mock('react-native-reanimated', () => {
   const { View } = require('react-native');
   const { useState } = require('react');
-  const transition = {
-    duration() { return this; },
-    easing() { return this; },
-    reduceMotion() { return this; },
-  };
   return {
     __esModule: true,
     default: { View },
-    FadeIn: transition,
-    FadeOut: transition,
-    LinearTransition: transition,
     ReduceMotion: { System: 'system' },
     useAnimatedStyle: (draw) => draw(),
     useSharedValue: (initialValue) => useState(() => {
@@ -44,7 +40,10 @@ jest.mock('react-native-reanimated', () => {
         set: (next) => { value = next; },
       };
     })[0],
-    withTiming: jest.fn((value) => value),
+    withTiming: jest.fn((value, options, onFinish) => {
+      onFinish?.(true);
+      return value;
+    }),
   };
 });
 
@@ -288,7 +287,8 @@ describe('ArtistScreen', () => {
     expect(toggle().props.accessibilityState).toEqual({ expanded: false });
     expect(toggle().props.accessibilityLabel).toBe('All popular tracks');
     expect(toggle().findAllByProps({ children: 'All popular tracks' })).toHaveLength(0);
-    const preview = toggle().findByProps({ importantForAccessibility: 'no-hide-descendants' });
+    const preview = renderer.root.findByType(MaskedView);
+    expect(preview.props.accessibilityElementsHidden).toBe(true);
     expect(preview.findAllByProps({ children: 'Song 6' }).length).toBeGreaterThan(0);
 
     const buttons = () => renderer.root.findAllByType(TouchableOpacity);
@@ -338,7 +338,8 @@ describe('ArtistScreen', () => {
     expect(renderer.root.findAllByProps(albumLink)).toHaveLength(0);
     expect(toggle().props.accessibilityLabel).toBe('All albums');
     expect(toggle().findAllByProps({ children: 'All albums' })).toHaveLength(0);
-    const preview = toggle().findByProps({ importantForAccessibility: 'no-hide-descendants' });
+    const preview = renderer.root.findByType(MaskedView);
+    expect(preview.props.accessibilityElementsHidden).toBe(true);
     expect(preview.findByProps({ source: nextAlbum.coverArt })).toBeDefined();
     expect(renderer.root.findAllByProps({ testID: 'artist-toggle-tracks' })).toHaveLength(0);
 
@@ -366,7 +367,7 @@ describe('ArtistScreen', () => {
 
   test.each([false, true])('раскрывает список с учётом Reduce Motion = %s', async (reduceMotion) => {
     AccessibilityInfo.isReduceMotionEnabled.mockResolvedValue(reduceMotion);
-    const animateArrow = Reanimated.withTiming;
+    const animate = Reanimated.withTiming;
     getArtistDetail.mockResolvedValueOnce({
       artist: sampleArtist,
       popular_tracks: Array.from({ length: 6 }, (_, index) => ({ id: `trk-${index}`, title: `Song ${index}` })),
@@ -375,14 +376,34 @@ describe('ArtistScreen', () => {
     let renderer;
     try {
       await act(async () => { renderer = TestRenderer.create(<ArtistScreen route={mockRoute} />); });
-      animateArrow.mockClear();
+      animate.mockClear();
       const toggle = () => renderer.root.findAllByType(TouchableOpacity)
         .find(({ props }) => props.testID === 'artist-toggle-tracks');
       act(() => toggle().props.onPress());
       expect(toggle().props.accessibilityState.expanded).toBe(true);
+      const contents = () => renderer.root.findAllByProps({ testID: 'artist-remaining-tracks' })
+        .find(({ props }) => typeof props.onLayout === 'function');
+      act(() => contents().props.onLayout({ nativeEvent: { layout: { height: 68 } } }));
+      if (!reduceMotion) {
+        expect(animate).toHaveBeenCalledWith(
+          112, expect.objectContaining({ duration: 480, easing: expect.any(Function) }), expect.any(Function),
+        );
+        const { easing } = animate.mock.calls.find(([target]) => target === 112)[1];
+        expect(easing(0)).toBe(0);
+        expect(easing(1)).toBe(1);
+        expect(easing(1) - easing(0.99)).toBeLessThan((easing(0.99) - easing(0.98)) / 2);
+      }
       act(() => toggle().props.onPress());
       expect(toggle().props.accessibilityState.expanded).toBe(false);
-      expect(animateArrow).toHaveBeenCalledTimes(reduceMotion ? 0 : 2);
+      expect(animate).toHaveBeenCalledTimes(reduceMotion ? 0 : 4);
+      expect(renderer.root.findByType(MaskedView).props.accessibilityElementsHidden).toBe(true);
+      if (!reduceMotion) {
+        animate.mockClear();
+        act(() => toggle().props.onPress());
+        expect(animate).toHaveBeenCalledWith(
+          112, expect.objectContaining({ duration: 480 }), expect.any(Function),
+        );
+      }
     } finally {
       if (renderer) act(() => renderer.unmount());
     }

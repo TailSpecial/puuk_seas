@@ -8,7 +8,7 @@ import CollectionActions from '../../shared/components/CollectionActions';
 import SaveCollectionButton from '../../shared/components/SaveCollectionButton';
 import AlbumPreviewMenu from '../../shared/components/AlbumPreviewMenu';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../../utils/shareLinks';
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   AccessibilityInfo,
   View,
@@ -20,15 +20,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import MaskedView from '@react-native-masked-view/masked-view';
 import Animated, {
-  FadeIn,
-  FadeOut,
-  LinearTransition,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import CoverImage from '../../shared/media/CoverImage';
@@ -40,19 +39,20 @@ import { getArtistDetail } from '../../shared/api/artists';
 const POPULAR_TRACK_PREVIEW_COUNT = 5;
 const ALBUM_PREVIEW_COUNT = 6;
 const HEADER_HEIGHT = 48;
-const DISCLOSURE_DURATION = 420;
-const DISCLOSURE_DECAY = 5;
+const DISCLOSURE_DURATION = 480;
 
 function disclosureEasing(progress) {
   'worklet';
-  return (1 - 2 ** (-DISCLOSURE_DECAY * progress)) / (1 - 2 ** -DISCLOSURE_DECAY);
+  const remaining = 1 - progress;
+  // The squared remainder makes the velocity reach zero at the end.
+  return 1 - remaining * remaining * 2 ** -progress;
 }
 
-const DISCLOSURE_LAYOUT = LinearTransition.duration(DISCLOSURE_DURATION)
-  .easing(disclosureEasing)
-  .reduceMotion(ReduceMotion.System);
-const DISCLOSURE_ENTER = FadeIn.duration(320).reduceMotion(ReduceMotion.System);
-const DISCLOSURE_EXIT = FadeOut.duration(200).reduceMotion(ReduceMotion.System);
+const DISCLOSURE_TIMING = {
+  duration: DISCLOSURE_DURATION,
+  easing: disclosureEasing,
+  reduceMotion: ReduceMotion.System,
+};
 
 function formatDuration(seconds) {
   if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds < 0) {
@@ -125,51 +125,106 @@ function ArtistHero({ artwork, portraitCredit, name, stats, children }) {
   );
 }
 
-function SectionDisclosure({ expanded, label, onPress, testID, preview, previewStyle, reduceMotion }) {
+function SectionContinuation({
+  expanded, reduceMotion, style, spacing, footerHeight, testID, renderContent, footer,
+}) {
+  const [retained, setRetained] = useState(expanded);
+  const [contentHeight, setContentHeight] = useState(0);
+  const open = useRef(expanded);
+  const height = useSharedValue(footerHeight);
+  const animatedStyle = useAnimatedStyle(() => ({ height: height.get() }));
+  const naturalHeight = reduceMotion && expanded;
+
+  useLayoutEffect(() => {
+    open.current = expanded;
+    if (expanded) setRetained(true);
+    return () => { open.current = null; };
+  }, [expanded]);
+
+  const releaseContent = useCallback(() => {
+    if (open.current === false) {
+      setRetained(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!expanded && !retained) return;
+    const target = footerHeight + (expanded ? contentHeight : 0);
+    if (reduceMotion || contentHeight === 0) {
+      height.set(target);
+      if (!expanded) releaseContent();
+      return;
+    }
+    height.set(withTiming(target, DISCLOSURE_TIMING, (finished) => {
+      if (finished && !expanded) scheduleOnRN(releaseContent);
+    }));
+  }, [contentHeight, expanded, footerHeight, height, reduceMotion, releaseContent, retained]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.continuation,
+        { marginTop: spacing },
+        naturalHeight ? { paddingBottom: footerHeight } : reduceMotion ? { height: footerHeight } : animatedStyle,
+      ]}
+    >
+      <MaskedView
+        style={naturalHeight ? undefined : StyleSheet.absoluteFill}
+        pointerEvents={expanded ? 'box-none' : 'none'}
+        accessibilityElementsHidden={!expanded}
+        importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
+        maskElement={(
+          <View style={styles.continuationMask}>
+            <View style={styles.opaqueMask} />
+            {!naturalHeight && (
+              <LinearGradient
+                colors={['#000', '#00000075', '#00000015', '#00000000']}
+                locations={[0, 0.16, 0.55, 0.78]}
+                style={{ height: footerHeight }}
+              />
+            )}
+          </View>
+        )}
+      >
+        <View
+          testID={testID}
+          style={[!naturalHeight && styles.continuationContent, style]}
+          onLayout={({ nativeEvent }) => setContentHeight(nativeEvent.layout.height)}
+        >
+          {renderContent(expanded || (!reduceMotion && retained), expanded)}
+        </View>
+      </MaskedView>
+      <View pointerEvents="box-none" style={[styles.continuationFooter, { height: footerHeight }]}>
+        {footer}
+      </View>
+    </Animated.View>
+  );
+}
+
+function SectionDisclosure({ expanded, label, onPress, testID, reduceMotion }) {
   const rotation = useSharedValue(expanded ? 180 : 0);
 
   useEffect(() => {
     const target = expanded ? 180 : 0;
-    rotation.set(reduceMotion ? target : withTiming(target, {
-      duration: DISCLOSURE_DURATION,
-      easing: disclosureEasing,
-      reduceMotion: ReduceMotion.System,
-    }));
+    rotation.set(reduceMotion ? target : withTiming(target, DISCLOSURE_TIMING));
   }, [expanded, reduceMotion, rotation]);
   const arrowStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.get()}deg` }],
   }));
 
   return (
-    <Animated.View layout={reduceMotion ? undefined : DISCLOSURE_LAYOUT}>
-      <TouchableOpacity
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded }}
-        onPress={onPress}
-        style={[styles.disclosure, preview && previewStyle]}
-      >
-        {preview && (
-          <View
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={[StyleSheet.absoluteFill, styles.disclosurePreview]}
-          >
-            {preview}
-            <LinearGradient
-              colors={['#00000077', '#000000D1', '#000000']}
-              locations={[0, 0.5, 1]}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
-        )}
-        <Animated.View pointerEvents="none" style={arrowStyle}>
-          <Ionicons name="chevron-down" size={20} color="#fff" accessible={false} />
-        </Animated.View>
-      </TouchableOpacity>
-    </Animated.View>
+    <TouchableOpacity
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      style={styles.disclosure}
+    >
+      <Animated.View pointerEvents="none" style={arrowStyle}>
+        <Ionicons name="chevron-down" size={20} color="#fff" accessible={false} />
+      </Animated.View>
+    </TouchableOpacity>
   );
 }
 
@@ -437,11 +492,8 @@ export default function ArtistScreen({
   const artistName = musicLabel(artist?.name, translate);
   const tracksExpanded = expandedTracksArtist === artistId;
   const albumsExpanded = expandedAlbumsArtist === artistId;
-  const nextTrack = popularTracks[POPULAR_TRACK_PREVIEW_COUNT];
-  const nextAlbums = albums.slice(ALBUM_PREVIEW_COUNT, ALBUM_PREVIEW_COUNT + 2);
-  const sectionLayout = reduceMotion ? undefined : DISCLOSURE_LAYOUT;
-  const enterSection = reduceMotion ? undefined : DISCLOSURE_ENTER;
-  const exitSection = reduceMotion ? undefined : DISCLOSURE_EXIT;
+  const moreTracks = popularTracks.slice(POPULAR_TRACK_PREVIEW_COUNT);
+  const moreAlbums = albums.slice(ALBUM_PREVIEW_COUNT);
 
   const renderTrack = (track, preview = false) => {
     const trackId = getTrackId(track);
@@ -468,30 +520,37 @@ export default function ArtistScreen({
     );
   };
 
-  const renderAlbum = (album, index) => {
+  const renderAlbum = (album, index, preview = false) => {
     const title = musicLabel(album.title, translate) || translate('unknownAlbum');
     const year = album.year ? String(album.year) : null;
     const label = translate('namedAlbum', { title });
+    const content = (
+      <>
+        <CoverImage source={album.coverArt} style={styles.albumCover} />
+        <Text style={styles.albumTitle} numberOfLines={2} ellipsizeMode="tail">
+          {title}
+        </Text>
+        {year && <Text style={styles.albumYear}>{year}</Text>}
+      </>
+    );
     return (
       <View key={String(album.id ?? index)} style={styles.albumColumn}>
-        <AlbumPreviewMenu
-          album={album}
-          testID={`album-row-${album.id ?? index}`}
-          activeOpacity={0.65}
-          onPress={() => navigation?.navigate?.('Album', {
-            albumId: album.id,
-            albumTitle: album.title,
-            coverArt: album.coverArt,
-          })}
-          accessibilityRole="button"
-          accessibilityLabel={year ? `${label}, ${year}` : label}
-        >
-          <CoverImage source={album.coverArt} style={styles.albumCover} />
-          <Text style={styles.albumTitle} numberOfLines={2} ellipsizeMode="tail">
-            {title}
-          </Text>
-          {year && <Text style={styles.albumYear}>{year}</Text>}
-        </AlbumPreviewMenu>
+        {preview ? content : (
+          <AlbumPreviewMenu
+            album={album}
+            testID={`album-row-${album.id ?? index}`}
+            activeOpacity={0.65}
+            onPress={() => navigation?.navigate?.('Album', {
+              albumId: album.id,
+              albumTitle: album.title,
+              coverArt: album.coverArt,
+            })}
+            accessibilityRole="button"
+            accessibilityLabel={year ? `${label}, ${year}` : label}
+          >
+            {content}
+          </AlbumPreviewMenu>
+        )}
       </View>
     );
   };
@@ -536,27 +595,36 @@ export default function ArtistScreen({
           </View>
         </ArtistHero>
 
-        <Animated.View style={styles.section} layout={sectionLayout}>
+        <View style={styles.section}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>{translate('popularTracks')}</Text>
           {popularTracks.length > 0 ? (
-            <View style={styles.tracksContainer}>
-              {popularTracks.slice(0, POPULAR_TRACK_PREVIEW_COUNT).map((track) => renderTrack(track))}
-              {tracksExpanded && nextTrack && (
-                <Animated.View style={styles.tracksContainer} entering={enterSection} exiting={exitSection}>
-                  {popularTracks.slice(POPULAR_TRACK_PREVIEW_COUNT).map((track) => renderTrack(track))}
-                </Animated.View>
-              )}
-              {nextTrack && (
-                <SectionDisclosure
-                  testID="artist-toggle-tracks"
+            <>
+              <View style={styles.tracksContainer}>
+                {popularTracks.slice(0, POPULAR_TRACK_PREVIEW_COUNT).map((track) => renderTrack(track))}
+              </View>
+              {moreTracks.length > 0 && (
+                <SectionContinuation
+                  key={artistId}
                   expanded={tracksExpanded}
-                  label={translate(tracksExpanded ? 'collapsePopularTracks' : 'allPopularTracks')}
-                  onPress={() => setExpandedTracksArtist((current) => current === artistId ? null : artistId)}
-                  preview={tracksExpanded ? null : renderTrack(nextTrack, true)}
                   reduceMotion={reduceMotion}
+                  style={styles.tracksContainer}
+                  spacing={2}
+                  footerHeight={44}
+                  testID="artist-remaining-tracks"
+                  renderContent={(showAll, interactive) =>
+                    (showAll ? moreTracks : moreTracks.slice(0, 1)).map((track) => renderTrack(track, !interactive))}
+                  footer={(
+                    <SectionDisclosure
+                      testID="artist-toggle-tracks"
+                      expanded={tracksExpanded}
+                      label={translate(tracksExpanded ? 'collapsePopularTracks' : 'allPopularTracks')}
+                      onPress={() => setExpandedTracksArtist((current) => current === artistId ? null : artistId)}
+                      reduceMotion={reduceMotion}
+                    />
+                  )}
                 />
               )}
-            </View>
+            </>
           ) : (
             <View
               style={styles.emptyContainer}
@@ -573,41 +641,34 @@ export default function ArtistScreen({
               </Text>
             </View>
           )}
-        </Animated.View>
+        </View>
 
-        <Animated.View style={styles.section} layout={sectionLayout}>
+        <View style={styles.section}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>{translate('albums')}</Text>
           {albums.length > 0 ? (
             <>
               <View style={styles.albumsContainer}>
-                {albums.slice(0, ALBUM_PREVIEW_COUNT).map(renderAlbum)}
+                {albums.slice(0, ALBUM_PREVIEW_COUNT).map((album, index) => renderAlbum(album, index))}
               </View>
-              {albumsExpanded && nextAlbums.length > 0 && (
-                <Animated.View
-                  style={[styles.albumsContainer, styles.continuedAlbums]}
-                  entering={enterSection}
-                  exiting={exitSection}
-                >
-                  {albums.slice(ALBUM_PREVIEW_COUNT)
-                    .map((album, index) => renderAlbum(album, index + ALBUM_PREVIEW_COUNT))}
-                </Animated.View>
-              )}
-              {nextAlbums.length > 0 && (
-                <SectionDisclosure
-                  testID="artist-toggle-albums"
+              {moreAlbums.length > 0 && (
+                <SectionContinuation
+                  key={artistId}
                   expanded={albumsExpanded}
-                  label={translate(albumsExpanded ? 'collapseArtistAlbums' : 'allArtistAlbums')}
-                  onPress={() => setExpandedAlbumsArtist((current) => current === artistId ? null : artistId)}
                   reduceMotion={reduceMotion}
-                  previewStyle={styles.albumDisclosure}
-                  preview={albumsExpanded ? null : (
-                    <View style={styles.albumsContainer}>
-                      {nextAlbums.map((album, index) => (
-                        <View key={String(album.id ?? index)} style={styles.albumColumn}>
-                          <CoverImage source={album.coverArt} style={styles.albumCover} />
-                        </View>
-                      ))}
-                    </View>
+                  style={styles.albumsContainer}
+                  spacing={16}
+                  footerHeight={52}
+                  testID="artist-remaining-albums"
+                  renderContent={(showAll, interactive) => (showAll ? moreAlbums : moreAlbums.slice(0, 2))
+                    .map((album, index) => renderAlbum(album, index + ALBUM_PREVIEW_COUNT, !interactive))}
+                  footer={(
+                    <SectionDisclosure
+                      testID="artist-toggle-albums"
+                      expanded={albumsExpanded}
+                      label={translate(albumsExpanded ? 'collapseArtistAlbums' : 'allArtistAlbums')}
+                      onPress={() => setExpandedAlbumsArtist((current) => current === artistId ? null : artistId)}
+                      reduceMotion={reduceMotion}
+                    />
                   )}
                 />
               )}
@@ -617,14 +678,14 @@ export default function ArtistScreen({
               <Text style={styles.emptyText}>{translate('noAlbums')}</Text>
             </View>
           )}
-        </Animated.View>
+        </View>
 
         {artist?.profile && (
-          <Animated.View style={styles.profileInfo} layout={sectionLayout}>
+          <View style={styles.profileInfo}>
             <ArtistProfileInfo key={`${artist.profile.provider}:${artist.profile.provider_id}`} profile={artist.profile} />
-          </Animated.View>
+          </View>
         )}
-        <Animated.View style={styles.footerSpacer} layout={sectionLayout} />
+        <View style={styles.footerSpacer} />
       </ScrollView>
     </View>
   );
@@ -727,7 +788,21 @@ const styles = StyleSheet.create({
   section: {
     marginTop: 14,
     paddingHorizontal: 16,
-    overflow: 'hidden',
+  },
+  continuation: { overflow: 'hidden' },
+  continuationMask: { flex: 1 },
+  opaqueMask: { flex: 1, backgroundColor: '#000' },
+  continuationFooter: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
+  continuationContent: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
   sectionTitle: {
     fontSize: 20,
@@ -739,26 +814,16 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   disclosure: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 44,
-  },
-  disclosurePreview: {
-    bottom: 12,
-    overflow: 'hidden',
-  },
-  albumDisclosure: {
-    height: 52,
-    marginTop: 16,
   },
   albumsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     rowGap: 16,
-  },
-  continuedAlbums: {
-    marginTop: 16,
   },
   albumColumn: {
     width: '48.5%',

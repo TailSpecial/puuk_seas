@@ -44,7 +44,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SymbolView } from 'expo-symbols';
 import { BlurView } from 'expo-blur';
 import { MenuView } from '@react-native-menu/menu';
-import SegmentedControl from '@react-native-segmented-control/segmented-control';
+import NativeSegmentedControl from '@react-native-segmented-control/segmented-control';
 
 import CoverImage from '../../shared/media/CoverImage';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
@@ -157,7 +157,7 @@ export default function LibraryScreen({
   const language = useLanguage();
   const actionColor = useLibraryAccent();
   const { favorites, setFavorites, history, setHistory } = useLibraryListening();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const recentColumns = useMemo(() => chunkTracksIntoColumns(history.slice(0, 8)), [history]);
   const columnWidth = recentColumns.length > 1 ? Math.round((width - 40) * 0.90) : width - 40;
   const [playlists, setPlaylists] = useState([]);
@@ -613,10 +613,12 @@ export default function LibraryScreen({
     state: index === sortIndex ? 'on' : 'off',
   }));
   const sortLabel = `${translate('librarySort')}, ${sortActions[sortIndex].title}`;
+  const filterLabels = libraryFilters.map(({ label }) => translate(label));
+  const compactSort = width < (language === 'ru' ? 410 : 365) || fontScale > 1.15;
   const sortButtonContent = (
     <>
       <LibrarySymbol name="arrow.up.arrow.down" fallback="swap-vertical" size={15} color={secondaryControlLabel} />
-      <Text style={styles.sortText}>{sortActions[sortIndex].title}</Text>
+      {!compactSort && <Text style={styles.sortText} numberOfLines={1}>{sortActions[sortIndex].title}</Text>}
     </>
   );
   const openSortOptions = () => {
@@ -678,10 +680,10 @@ export default function LibraryScreen({
   const savedFilters = (
     <View style={styles.filters}>
       {Platform.OS === 'ios' && UIManager.hasViewManagerConfig('RNCSegmentedControl') ? (
-        <SegmentedControl
+        <NativeSegmentedControl
           style={styles.nativeSegments}
           appearance="dark"
-          values={libraryFilters.map(({ label }) => translate(label))}
+          values={filterLabels}
           selectedIndex={libraryFilters.findIndex(({ value }) => value === filter)}
           onChange={({ nativeEvent }) => {
             const selected = libraryFilters[nativeEvent.selectedSegmentIndex];
@@ -694,12 +696,17 @@ export default function LibraryScreen({
             <TouchableOpacity
               key={value}
               accessibilityRole="button"
+              accessibilityLabel={translate(label)}
               accessibilityState={{ selected: filter === value }}
               activeOpacity={0.65}
               onPress={() => setFilter(value)}
               style={[styles.filterButton, filter === value && styles.filterSelected]}
             >
-              <Text style={[styles.filterText, filter === value && styles.filterSelectedText]}>
+              <Text
+                style={[styles.filterText, filter === value && styles.filterSelectedText]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
                 {translate(label)}
               </Text>
             </TouchableOpacity>
@@ -933,7 +940,6 @@ const styles = StyleSheet.create({
   },
   filters: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
     alignItems: 'center',
     marginBottom: 12,
@@ -944,17 +950,14 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   nativeSegments: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 300,
+    flex: 1,
+    minWidth: 0,
     height: 44,
   },
   segments: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 300,
+    flex: 1,
+    minWidth: 0,
     padding: 3,
     gap: 2,
   },
@@ -963,6 +966,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     minHeight: 44,
     minWidth: 44,
+    maxWidth: '100%',
     paddingHorizontal: 7,
     paddingVertical: 4,
     alignItems: 'center',
@@ -983,8 +987,7 @@ const styles = StyleSheet.create({
     color: controlLabel,
   },
   sortSurface: {
-    marginLeft: 'auto',
-    maxWidth: '100%',
+    flexShrink: 0,
   },
   sortButton: {
     flexDirection: 'row',
