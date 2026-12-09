@@ -13,8 +13,8 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
-from aiogram.exceptions import TelegramAPIError, TelegramNetworkError
-from aiogram.methods import TelegramMethod
+from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramRetryAfter
+from aiogram.methods import GetUpdates, TelegramMethod
 from aiogram.methods.base import TelegramType
 
 # Добавляем brain в sys.path для работы с базой данных
@@ -37,7 +37,8 @@ load_dotenv()
 BOT_TOKEN = os.getenv('BOT_TOKEN')
 ALLOWED_USERS_STR = os.getenv('ALLOWED_USERS', '')
 OTP_LIFETIME = timedelta(minutes=5)
-POLLING_TIMEOUT = int(os.getenv('TG_POLLING_TIMEOUT', '3'))
+POLLING_TIMEOUT = int(os.getenv('TG_POLLING_TIMEOUT', '20'))
+POLLING_NETWORK_GRACE = 10
 IMPORTS_ENABLED = os.getenv('PUUK_TELEGRAM_IMPORTS') == '1'
 LOCAL_BOT_API = os.getenv('PUUK_TELEGRAM_API_URL')
 
@@ -48,7 +49,29 @@ except ValueError:
     print("Warning: Error parsing ALLOWED_USERS. Make sure they are comma-separated integers.")
     ALLOWED_USERS = []
 
-class ResilientAiohttpSession(AiohttpSession):
+
+class PollingAiohttpSession(AiohttpSession):
+    async def make_request(
+        self,
+        bot: Bot,
+        method: TelegramMethod[TelegramType],
+        timeout: int | None = None,
+    ) -> TelegramType:
+        if not isinstance(method, GetUpdates):
+            return await super().make_request(bot, method, timeout)
+
+        # Leave time for the connection and response after Telegram's long poll.
+        request_timeout = (method.timeout or 0) + POLLING_NETWORK_GRACE
+        while True:
+            try:
+                return await super().make_request(bot, method, request_timeout)
+            except TelegramRetryAfter as exc:
+                delay = max(1, exc.retry_after)
+                logging.warning("Telegram getUpdates rate limited; retrying in %d s", delay)
+                await asyncio.sleep(delay)
+
+
+class ResilientAiohttpSession(PollingAiohttpSession):
     """
     Сессия с автоматическим прозрачным ретраем при сбросе TCP-сессии
     прозрачным прокси или DPI (ServerDisconnectedError / ClientConnectorError).
@@ -59,6 +82,9 @@ class ResilientAiohttpSession(AiohttpSession):
         method: TelegramMethod[TelegramType],
         timeout: int | None = None,
     ) -> TelegramType:
+        if isinstance(method, GetUpdates):
+            # aiogram's dispatcher already backs off on polling network failures.
+            return await super().make_request(bot, method, timeout)
         for attempt in range(3):
             try:
                 return await super().make_request(bot, method, timeout)
@@ -71,24 +97,15 @@ class ResilientAiohttpSession(AiohttpSession):
                     continue
                 raise
 
-class NetworkDropFilter(logging.Filter):
-    """Фильтрует штатные разрывы соединения прокси во время long-polling, не засоряя journalctl."""
-    def filter(self, record: logging.LogRecord) -> bool:
-        msg = record.getMessage()
-        if "ServerDisconnectedError" in msg or "ConnectionResetError" in msg:
-            return False
-        return True
-
 # Initialize bot and dispatcher
 effective_token = BOT_TOKEN if (BOT_TOKEN and BOT_TOKEN != 'your_bot_token_here') else "1234567890:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-session = (AiohttpSession(api=TelegramAPIServer.from_base(LOCAL_BOT_API, is_local=True))
+session = (PollingAiohttpSession(api=TelegramAPIServer.from_base(LOCAL_BOT_API, is_local=True))
            if IMPORTS_ENABLED and LOCAL_BOT_API else
-           AiohttpSession() if IMPORTS_ENABLED else ResilientAiohttpSession())
+           PollingAiohttpSession() if IMPORTS_ENABLED else ResilientAiohttpSession())
 bot = Bot(token=effective_token, session=session)
 dp = Dispatcher()
 
 logging.basicConfig(level=logging.INFO)
-logging.getLogger("aiogram.dispatcher").addFilter(NetworkDropFilter())
 
 user_modes = {} # user_id -> 'server' or 'chat'
 MUSIC_DIR = os.getenv('MUSIC_DIR', '/mnt/data/projects/puuk/music')
