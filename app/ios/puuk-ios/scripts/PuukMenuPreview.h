@@ -21,26 +21,35 @@ static UILabel *PuukMenuLabel(NSString *text, UIFontTextStyle style,
                               CGFloat size, UIFontWeight weight, UIColor *color, NSInteger lines)
 {
     UILabel *label = [UILabel new];
-    label.text = text;
+    // Tags can contain line breaks. Let the available space determine the wrapping.
+    label.text = [text stringByReplacingOccurrencesOfString:@"\\R+" withString:@" "
+                                                    options:NSRegularExpressionSearch
+                                                      range:NSMakeRange(0, text.length)];
     label.textColor = color;
     label.font = [[UIFontMetrics metricsForTextStyle:style]
         scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]];
     label.adjustsFontForContentSizeCategory = YES;
     label.numberOfLines = lines;
     label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.lineBreakStrategy = NSLineBreakStrategyNone;
     return label;
+}
+
+static CGFloat PuukMenuPreviewWidth(UIView *source)
+{
+    UIView *container = source.window ?: source;
+    CGRect safe = UIEdgeInsetsInsetRect(container.bounds, container.safeAreaInsets);
+    if (CGRectIsEmpty(safe)) return 360;
+    return MAX(1, floor(CGRectGetWidth(safe) - 32));
 }
 
 static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtitle,
                                                NSString *detail, NSString *symbol,
-                                               UIImage *artwork, CGFloat availableWidth)
+                                               UIImage *artwork, CGFloat width)
 {
     const CGFloat artworkSize = 76;
     const CGFloat padding = 14;
     const CGFloat spacing = 12;
-    // A compact source row still needs room for both artwork and metadata.
-    const CGFloat minWidth = 2 * padding + 2 * artworkSize + spacing;
-    const CGFloat width = MIN(360, MAX(minWidth, availableWidth - 32));
     UIViewController *controller = [UIViewController new];
     controller.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     UIView *card = controller.view;
@@ -93,10 +102,12 @@ static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtit
         [row.topAnchor constraintEqualToAnchor:card.topAnchor constant:padding],
         [row.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-padding],
     ]];
-    CGSize contentSize = [row systemLayoutSizeFittingSize:CGSizeMake(width - 2 * padding, 0)
-                            withHorizontalFittingPriority:UILayoutPriorityRequired
-                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    controller.preferredContentSize = CGSizeMake(width, ceil(contentSize.height) + 2 * padding);
+    CGSize contentSize = [card systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                             withHorizontalFittingPriority:UILayoutPriorityRequired
+                                   verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    controller.preferredContentSize = CGSizeMake(width, ceil(contentSize.height));
+    card.bounds = (CGRect){CGPointZero, controller.preferredContentSize};
+    [card layoutIfNeeded];
     return controller;
 }
 
@@ -112,33 +123,30 @@ static UITargetedDragPreview *PuukTrackLift(UIContextMenuConfiguration *configur
 static UIContextMenuConfiguration *PuukRowMenu(UIView *row, CGPoint touch, NSURL *dragURL,
                                                UIMenu *menu, UIContextMenuContentPreviewProvider provider)
 {
+    // UIKit hosts the menu content controller while it animates the separate lift view.
+    UIContextMenuConfiguration *configuration =
+        [UIContextMenuConfiguration configurationWithIdentifier:dragURL
+            previewProvider:provider
+            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) { return menu; }];
     UIWindow *window = row.window;
-    UITargetedDragPreview *lift = nil;
     if (dragURL && provider && window) {
         UIViewController *card = provider();
-        CGSize size = card.preferredContentSize;
-        card.view.bounds = (CGRect){CGPointZero, size};
-        [card.view layoutIfNeeded];
+        if (!card || CGRectIsEmpty(card.view.bounds)) return configuration;
 
         // Keep the lifted item under the original touch, including a press near
         // either end of a wide track row. UIKit positions the actions around it.
         CGRect safe = UIEdgeInsetsInsetRect(window.bounds, window.safeAreaInsets);
         CGPoint center = [row convertPoint:touch toView:window];
-        CGFloat halfWidth = size.width / 2;
+        CGFloat halfWidth = CGRectGetWidth(card.view.bounds) / 2;
         center.x = MAX(CGRectGetMinX(safe) + halfWidth, MIN(center.x, CGRectGetMaxX(safe) - halfWidth));
         UIDragPreviewTarget *target = [[UIDragPreviewTarget alloc] initWithContainer:window center:center];
         UIDragPreviewParameters *parameters = [UIDragPreviewParameters new];
         parameters.backgroundColor = UIColor.clearColor;
         parameters.visiblePath = [UIBezierPath bezierPathWithRoundedRect:card.view.bounds
                                                              cornerRadius:card.view.layer.cornerRadius];
-        lift = [[UITargetedDragPreview alloc] initWithView:card.view parameters:parameters target:target];
+        UITargetedDragPreview *lift = [[UITargetedDragPreview alloc] initWithView:card.view
+                                                                       parameters:parameters target:target];
+        objc_setAssociatedObject(configuration, &PuukTrackLiftKey, lift, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-
-    if (lift) provider = nil;
-    UIContextMenuConfiguration *configuration =
-        [UIContextMenuConfiguration configurationWithIdentifier:dragURL
-            previewProvider:provider
-            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) { return menu; }];
-    if (lift) objc_setAssociatedObject(configuration, &PuukTrackLiftKey, lift, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return configuration;
 }

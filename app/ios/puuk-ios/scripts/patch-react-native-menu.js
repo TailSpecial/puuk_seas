@@ -116,6 +116,17 @@ if (fs.existsSync(fabricMenuFile)) {
       .replace('\n#include "PuukRowMenu.inc"\n', '');
     fs.writeFileSync(fabricMenuFile, source, 'utf8');
   }
+  const previewWidth = 'CGFloat width = PuukMenuPreviewWidth(self);';
+  const oldWindowWidth = 'CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;';
+  if (source.includes(oldWindowWidth)) {
+    // Upgrade previously installed versions, including the one capped at the touched row's width.
+    const oldRowLimit = `
+                if (_rowDragURL && CGRectGetWidth(self.bounds) > 0) {
+                    width = MIN(width, CGRectGetWidth(self.bounds));
+                }`;
+    source = source.replace(oldWindowWidth + oldRowLimit, previewWidth).replace(oldWindowWidth, previewWidth);
+    fs.writeFileSync(fabricMenuFile, source, 'utf8');
+  }
   for (const name of ['PuukHoldMenu.h', 'PuukHoldMenu.mm', 'PuukMenuMovement.h', 'PuukRowMenu.inc']) {
     fs.rmSync(path.join(fabricDir, name), { force: true });
   }
@@ -321,7 +332,7 @@ if (fs.existsSync(fabricMenuFile)) {
                 NSString *detail = [NSString stringWithUTF8String:preview.detail.c_str()];
                 NSString *symbol = [NSString stringWithUTF8String:preview.symbol.c_str()];
                 UIImage *artwork = PuukFindMenuArtwork(self);
-                CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;
+                ${previewWidth}
                 provider = ^UIViewController *{
                     return PuukCreateMenuPreview(title, subtitle, detail, symbol, artwork, width);
                 };
@@ -344,13 +355,6 @@ if (fs.existsSync(fabricMenuFile)) {
     [
       'NSURL *_rowDragURL;',
       'NSURL *_rowDragURL;\n    __weak UIContextMenuConfiguration *_liftConfiguration;',
-    ],
-    [
-      'CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;',
-      `CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;
-                if (_rowDragURL && CGRectGetWidth(self.bounds) > 0) {
-                    width = MIN(width, CGRectGetWidth(self.bounds));
-                }`,
     ],
     [
       `return [UIContextMenuConfiguration configurationWithIdentifier:nil

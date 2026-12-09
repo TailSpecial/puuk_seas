@@ -67,14 +67,15 @@ describe('patch-react-native-menu', () => {
     expect(spec).toContain('puukPreview?: {');
     expect(patched).toContain('#import "PuukMenuPreview.h"');
     expect(patched).toContain('PuukCreateMenuPreview(');
+    expect(patched).toContain('CGFloat width = PuukMenuPreviewWidth(self);');
+    expect(patched).not.toContain('width = MIN(width, CGRectGetWidth(self.bounds));');
     expect(patched).toContain('PuukRowMenu(self, location, _rowDragURL, menu, provider)');
     expect(patched).toContain('highlightPreviewForItemWithIdentifier:');
     expect(patched).toContain('previewForLiftingItem:');
-    expect(
-      fs.readFileSync(path.join(path.dirname(fabricFile), 'PuukMenuPreview.h')),
-    ).toEqual(
-      fs.readFileSync(path.join(rootDir, 'scripts', 'PuukMenuPreview.h')),
-    );
+    const previewHeader = fs.readFileSync(path.join(path.dirname(fabricFile), 'PuukMenuPreview.h'), 'utf8');
+    expect(previewHeader).toBe(fs.readFileSync(path.join(rootDir, 'scripts', 'PuukMenuPreview.h'), 'utf8'));
+    expect(previewHeader).toContain('previewProvider:provider');
+    expect(previewHeader).not.toMatch(/\bprovider\s*=\s*nil\b/);
     expect(patched).toContain(
       '[self addInteraction:_rowContextMenuInteraction]',
     );
