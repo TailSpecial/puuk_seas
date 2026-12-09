@@ -12,6 +12,9 @@ import { getSettings } from '../../shared/storage/settings';
 import { libraryColors } from '../library/libraryTheme';
 import { genreArtwork } from './genreArtwork';
 
+const capsuleWidthRatio = 0.97;
+const capsuleAspectRatio = 0.705;
+
 // Older development builds can still load this screen from Metro without Expo UI.
 const hasNativeGlassButton = Platform.OS === 'ios' &&
   parseInt(Platform.Version, 10) >= 26 && Boolean(requireOptionalNativeModule('ExpoUI'));
@@ -79,7 +82,7 @@ function useGenreMotion(navigation, initiallyFocused) {
   return focused && foreground && !reduceMotion;
 }
 
-export function GenreWaveCapsule({ item, isActive, index = 0, capsuleRef }) {
+export function GenreWaveCapsule({ item, isActive, index = 0, capsuleRef, hidden }) {
   const progress = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!isActive) { progress.setValue(0); return; }
@@ -94,7 +97,7 @@ export function GenreWaveCapsule({ item, isActive, index = 0, capsuleRef }) {
     intro.start(({ finished }) => { if (finished) loop.start(); });
     return () => { intro.stop(); loop.stop(); };
   }, [isActive, index, progress]);
-  return <View ref={capsuleRef} collapsable={false} style={styles.capsule}>
+  return <View ref={capsuleRef} collapsable={false} pointerEvents="none" style={[styles.capsule, hidden && styles.hiddenCapsule]}>
     <Animated.Image accessible={false} source={genreArtwork(item).portrait} resizeMode="cover"
       style={[styles.portrait, { transform: [
         { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1.04, 1.11] }) },
@@ -115,15 +118,17 @@ function Notice({ loading, error, offline, onRetry }) {
   </View>;
 }
 
-export function measureGenreView(view, onMeasured) {
+export function measureGenreView(view, onMeasured, fallback = null) {
   const report = (x, y, width, height) => {
     onMeasured(Number.isFinite(x) && Number.isFinite(y) && width > 0 && height > 0
       ? { x, y, width, height }
-      : null);
+      : fallback);
   };
   const rect = view?.getBoundingClientRect?.();
   if (rect?.width > 0 && rect.height > 0) {
     report(rect.x, rect.y, rect.width, rect.height);
+  } else if (fallback) {
+    onMeasured(fallback);
   } else if (view?.measureInWindow) {
     view.measureInWindow(report);
   } else {
@@ -131,7 +136,7 @@ export function measureGenreView(view, onMeasured) {
   }
 }
 
-export function GenreMixSearchSection({ navigation, catalog, loading, error, offline, onRetry, onOpen, scrollOffset = 0, isActive = true }) {
+export function GenreMixSearchSection({ navigation, catalog, loading, error, offline, onRetry, onOpen, returningGenreId, scrollOffset = 0, isActive = true }) {
   const t = useTranslation();
   const animate = useGenreMotion(navigation, isActive);
   const { width, height } = useWindowDimensions();
@@ -140,11 +145,27 @@ export function GenreMixSearchSection({ navigation, catalog, loading, error, off
   const [rowBounds, setRowBounds] = useState({});
   const capsuleViews = useRef(new Map());
   const families = useMemo(() => [...(catalog?.families ?? [])].sort((a,b) => b.track_count - a.track_count), [catalog]);
-  function openFamily(item) {
+  function openFamily(item, event) {
+    const touch = event?.nativeEvent;
+    const tile = rowBounds[item.id];
+    let pressBounds = null;
+    // The press coordinates belong to the tile because its artwork and label
+    // pass touches through to the tile itself.
+    if (touch && tile && Number.isFinite(touch.pageX) && touch.pageY > 0 &&
+        touch.locationX >= 0 && touch.locationX <= tileWidth &&
+        touch.locationY >= 0 && touch.locationY <= tile.height) {
+      const capsuleWidth = tileWidth * capsuleWidthRatio;
+      pressBounds = {
+        x: touch.pageX - touch.locationX + (tileWidth - capsuleWidth) / 2,
+        y: touch.pageY - touch.locationY,
+        width: capsuleWidth,
+        height: capsuleWidth / capsuleAspectRatio,
+      };
+    }
     measureGenreView(capsuleViews.current.get(item.id), bounds => {
       if (bounds) onOpen?.(item, bounds);
       else onOpen?.(item);
-    });
+    }, pressBounds);
   }
   return <View style={styles.section}>
     <Text accessibilityRole="header" style={styles.sectionTitle}>{t('genreMixes')}</Text>
@@ -160,12 +181,12 @@ export function GenreMixSearchSection({ navigation, catalog, loading, error, off
               setRowBounds(prev => prev[item.id]?.y === y && prev[item.id].height === tileHeight ? prev : { ...prev, [item.id]: { y, height: tileHeight } });
             }}
             accessibilityRole="button" accessibilityLabel={label(item)}
-            onPress={() => openFamily(item)}>
-            <GenreWaveCapsule item={item} index={index} isActive={animate && visible} capsuleRef={view => {
+            onPress={event => openFamily(item, event)}>
+            <GenreWaveCapsule item={item} index={index} isActive={animate && visible} hidden={returningGenreId === item.id} capsuleRef={view => {
               if (view) capsuleViews.current.set(item.id, view);
               else capsuleViews.current.delete(item.id);
             }} />
-            <Text style={styles.tileTitle}>{label(item)}</Text>
+            <Text pointerEvents="none" style={styles.tileTitle}>{label(item)}</Text>
           </TouchableOpacity>;
         })}
       </View>}
@@ -298,7 +319,8 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 18, fontWeight: '600', letterSpacing: -0.3, color: libraryColors.text, marginBottom: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 11, rowGap: 16 },
   tile: { alignItems: 'center' },
-  capsule: { width: '97%', aspectRatio: 0.705, overflow: 'hidden', borderRadius: 999, backgroundColor: '#292727' },
+  capsule: { width: `${capsuleWidthRatio * 100}%`, aspectRatio: capsuleAspectRatio, overflow: 'hidden', borderRadius: 999, backgroundColor: '#292727' },
+  hiddenCapsule: { opacity: 0 },
   portrait: { width: '100%', height: '100%' },
   rim: { ...StyleSheet.absoluteFillObject, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)' },
   tileTitle: { color: '#f8f6f5', fontSize: 14, fontWeight: '600', letterSpacing: -0.35, textAlign: 'center', marginTop: 6 },

@@ -102,6 +102,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   genreOffline,
   onRetryGenreCatalog,
   onOpenGenreFamily,
+  returningGenreId,
   onPlayGenre,
 }) {
   const translate = useTranslation();
@@ -188,6 +189,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         genreCatalogError={genreCatalogError}
         genreOffline={genreOffline}
         onRetryGenreCatalog={onRetryGenreCatalog}
+        returningGenreId={returningGenreId}
         onOpenGenre={(item, source) => {
           const stack = tabProps.navigation.getParent();
           if (item.kind === 'style') {
@@ -214,6 +216,7 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       genreOffline,
       onRetryGenreCatalog,
       onOpenGenreFamily,
+      returningGenreId,
       onPlayGenre,
     ],
   );

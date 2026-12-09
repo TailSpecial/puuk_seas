@@ -47,6 +47,25 @@ describe('GenreMixSearchSection', () => {
     act(() => root.unmount());
   });
 
+  test('uses the tapped tile position when native measurements are unavailable', async () => {
+    const item = { kind: 'family', id: 'ambient', name_en: 'Ambient', track_count: 7 };
+    const onOpen = jest.fn();
+    let tree;
+    await act(async () => {
+      tree = TestRenderer.create(<GenreMixSearchSection catalog={{ families: [item] }} onOpen={onOpen} />);
+    });
+    const tile = tree.root.findByProps({ accessibilityLabel: 'Ambient' });
+    act(() => tile.props.onLayout({ nativeEvent: { layout: { y: 120, height: 155 } } }));
+    act(() => tile.props.onPress({
+      nativeEvent: { pageX: 72, pageY: 210, locationX: 40, locationY: 38 },
+    }));
+    const [, bounds] = onOpen.mock.calls[0];
+    expect(bounds.y).toBe(172);
+    expect(bounds.x).toBeCloseTo(32 + (bounds.width / 0.97 - bounds.width) / 2);
+    expect(bounds.width / bounds.height).toBeCloseTo(0.705);
+    act(() => tree.unmount());
+  });
+
   test('shows a local empty state and distinguishes a network error with retry', () => {
     let root;
     act(() => { root = TestRenderer.create(<GenreMixSearchSection catalog={{ families: [] }} offline />); });

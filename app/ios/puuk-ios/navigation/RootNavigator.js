@@ -171,11 +171,12 @@ const RootNavigator = React.memo(function RootNavigator({
       }
       const geometry = {
         width: bounds.width, height: bounds.height,
+        viewportX: bounds.x, viewportY: bounds.y,
         origin: { ...source, x: source.x - bounds.x, y: source.y - bounds.y },
       };
       activePill.current.geometry = geometry;
       setPill({ id, item, ...geometry });
-    });
+    }, viewportLayout.current);
   }, [dismissPill, reduceMotion]);
 
   useEffect(() => () => {
@@ -220,6 +221,7 @@ const RootNavigator = React.memo(function RootNavigator({
             genreCatalogError={genreCatalogError}
             genreOffline={genreOffline}
             onOpenGenreFamily={(item, source) => openGenreFamily(props.navigation, item, source)}
+            returningGenreId={pill?.closing ? pill.item.id : undefined}
             onRetryGenreCatalog={onRetryGenreCatalog}
             onPlayGenre={onPlayGenre}
           />

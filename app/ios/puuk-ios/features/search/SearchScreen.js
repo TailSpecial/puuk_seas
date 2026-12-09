@@ -160,6 +160,7 @@ export default function SearchScreen({
   currentTrack,
   isPlaying,
   onOpenGenre,
+  returningGenreId,
   genreCatalog = null,
   genreCatalogLoading = false,
   genreCatalogError = false,
@@ -476,7 +477,7 @@ export default function SearchScreen({
             )}
           </>
         )}
-        {showStart && <GenreMixSearchSection catalog={genreCatalog} loading={genreCatalogLoading} error={genreCatalogError} offline={genreOffline} onRetry={onRetryGenreCatalog} onOpen={onOpenGenre} scrollOffset={scrollOffset} isActive={searchVisible} />}
+        {showStart && <GenreMixSearchSection catalog={genreCatalog} loading={genreCatalogLoading} error={genreCatalogError} offline={genreOffline} onRetry={onRetryGenreCatalog} onOpen={onOpenGenre} returningGenreId={returningGenreId} scrollOffset={scrollOffset} isActive={searchVisible} />}
         {!!searchQuery.trim() && matchedGenreStyles.length > 0 && (
           <View style={styles.sectionBlock} testID="genre-style-results">
             <Text accessibilityRole="header" style={styles.sectionTitle}>{translate('genreMixStyles')}</Text>
