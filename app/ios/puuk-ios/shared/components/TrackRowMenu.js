@@ -26,6 +26,7 @@ export default function TrackRowMenu({
   actions,
   onSelect,
   onOpenFallback,
+  onMenuVisibilityChange,
   ...rowProps
 }) {
   const translate = useTranslation();
@@ -126,6 +127,7 @@ export default function TrackRowMenu({
       accessibilityActionName="track_actions"
       accessibilityActionLabel={translate('trackOptions')}
       onOpenFallback={openFallback}
+      onMenuVisibilityChange={onMenuVisibilityChange}
       onSelect={selectAction}
       dragUrl={dragUrl}
     />

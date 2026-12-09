@@ -1,3 +1,4 @@
+import { useCollectionCover } from '../../shared/media/collectionCover';
 import { markTabTrace } from '../../shared/diagnostics/tabTrace';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
@@ -108,7 +109,7 @@ function LibrarySymbol({ name, fallback, size, color = libraryColors.secondaryTe
   );
 }
 
-function LibraryCollectionCard({ title, detail, cover, coverWidth, symbol, fallback, accentColor, onPress }) {
+function LibraryCollectionCard({ title, detail, cover, coverWidth, framed, symbol, fallback, accentColor, onPress }) {
   return (
     <EntityPreviewMenu
       preview={{ title, subtitle: detail, symbol }}
@@ -117,7 +118,7 @@ function LibraryCollectionCard({ title, detail, cover, coverWidth, symbol, fallb
       activeOpacity={0.7}
       onPress={onPress}
     >
-      <View style={styles.playlistCardCover}>
+      <View style={[styles.playlistCardCover, framed && styles.artistCoverFrame]}>
         {cover ? (
           <CoverImage source={cover} style={styles.playlistCardImage} previewWidth={coverWidth} />
         ) : (
@@ -158,6 +159,8 @@ export default function LibraryScreen({
   const translate = useTranslation();
   const language = useLanguage();
   const actionColor = useLibraryAccent();
+  const favoritesCover = useCollectionCover('favorites');
+  const downloadsCover = useCollectionCover('downloads');
   const { favorites, setFavorites, history, setHistory } = useLibraryListening();
   const { width, fontScale } = useWindowDimensions();
   const [layoutWidth, setLayoutWidth] = useState(width);
@@ -188,16 +191,14 @@ export default function LibraryScreen({
   const offline = useMemo(() => {
     if (!downloads) return null;
     const ready = new Map();
-    let cover;
     for (const { progress, tracks } of downloads.collections) {
       progress.tracks.forEach(({ trackId, state }, index) => {
         if (state !== 'ready') return;
         const track = tracks?.[index];
         if (!ready.has(trackId) || track) ready.set(trackId, track);
-        cover ||= track?.coverArt;
       });
     }
-    return { count: ready.size, cover, tracks: [...ready.values()].filter(Boolean) };
+    return { count: ready.size, tracks: [...ready.values()].filter(Boolean) };
   }, [downloads]);
 
   const collections = useMemo(() => {
@@ -644,7 +645,7 @@ export default function LibraryScreen({
       key: 'favorites',
       title: favoritesTitle,
       detail: translate('trackCount', { count: favorites.length }),
-      cover: favorites.find((track) => track.coverArt)?.coverArt,
+      cover: favoritesCover,
       symbol: 'heart.fill',
       fallback: 'heart',
       onPress: () => navigation.navigate('Playlist', { playlistId: 'favorites', playlistName: favoritesTitle }),
@@ -653,7 +654,7 @@ export default function LibraryScreen({
       key: 'downloaded',
       title: translate('downloaded'),
       detail: offline ? translate('libraryOfflineCount', { count: translate('trackCount', { count: offline.count }) }) : null,
-      cover: offline?.cover,
+      cover: downloadsCover,
       symbol: 'arrow.down.circle',
       fallback: 'arrow-down-circle-outline',
       onPress: () => navigation.navigate('Downloaded'),
@@ -665,6 +666,7 @@ export default function LibraryScreen({
       return (
         <LibraryCollectionCard
           coverWidth={coverWidth}
+          framed
           title={item.title}
           detail={translate('artist')}
           cover={item.entity.artwork_url}
@@ -1038,6 +1040,12 @@ const styles = StyleSheet.create({
   playlistCardImage: {
     width: '100%',
     height: '100%',
+  },
+  artistCoverFrame: {
+    borderRadius: '50%',
+    borderCurve: 'circular',
+    borderWidth: 1,
+    borderColor: libraryColors.selectedSurface,
   },
   playlistCardTitle: {
     color: libraryColors.text,

@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 #include <math.h>
 
 // Reuse the image already loaded by CoverImage, including its offline fallback.
@@ -36,7 +37,10 @@ static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtit
 {
     const CGFloat artworkSize = 76;
     const CGFloat padding = 14;
-    const CGFloat width = MIN(360, availableWidth - 32);
+    const CGFloat spacing = 12;
+    // A compact source row still needs room for both artwork and metadata.
+    const CGFloat minWidth = 2 * padding + 2 * artworkSize + spacing;
+    const CGFloat width = MIN(360, MAX(minWidth, availableWidth - 32));
     UIViewController *controller = [UIViewController new];
     controller.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     UIView *card = controller.view;
@@ -78,7 +82,7 @@ static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtit
 
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[cover, labels]];
     row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = 12;
+    row.spacing = spacing;
     row.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:row];
     [NSLayoutConstraint activateConstraints:@[
@@ -94,4 +98,47 @@ static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtit
                                   verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
     controller.preferredContentSize = CGSizeMake(width, ceil(contentSize.height) + 2 * padding);
     return controller;
+}
+
+// UIKit owns the configuration for the duration of the hold. Keep the lifted card
+// with that configuration so recycling a React row cannot keep an old preview alive.
+static char PuukTrackLiftKey;
+
+static UITargetedDragPreview *PuukTrackLift(UIContextMenuConfiguration *configuration)
+{
+    return objc_getAssociatedObject(configuration, &PuukTrackLiftKey);
+}
+
+static UIContextMenuConfiguration *PuukRowMenu(UIView *row, CGPoint touch, NSURL *dragURL,
+                                               UIMenu *menu, UIContextMenuContentPreviewProvider provider)
+{
+    UIWindow *window = row.window;
+    UITargetedDragPreview *lift = nil;
+    if (dragURL && provider && window) {
+        UIViewController *card = provider();
+        CGSize size = card.preferredContentSize;
+        card.view.bounds = (CGRect){CGPointZero, size};
+        [card.view layoutIfNeeded];
+
+        // Keep the lifted item under the original touch, including a press near
+        // either end of a wide track row. UIKit positions the actions around it.
+        CGRect safe = UIEdgeInsetsInsetRect(window.bounds, window.safeAreaInsets);
+        CGPoint center = [row convertPoint:touch toView:window];
+        CGFloat halfWidth = size.width / 2;
+        center.x = MAX(CGRectGetMinX(safe) + halfWidth, MIN(center.x, CGRectGetMaxX(safe) - halfWidth));
+        UIDragPreviewTarget *target = [[UIDragPreviewTarget alloc] initWithContainer:window center:center];
+        UIDragPreviewParameters *parameters = [UIDragPreviewParameters new];
+        parameters.backgroundColor = UIColor.clearColor;
+        parameters.visiblePath = [UIBezierPath bezierPathWithRoundedRect:card.view.bounds
+                                                             cornerRadius:card.view.layer.cornerRadius];
+        lift = [[UITargetedDragPreview alloc] initWithView:card.view parameters:parameters target:target];
+    }
+
+    if (lift) provider = nil;
+    UIContextMenuConfiguration *configuration =
+        [UIContextMenuConfiguration configurationWithIdentifier:dragURL
+            previewProvider:provider
+            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) { return menu; }];
+    if (lift) objc_setAssociatedObject(configuration, &PuukTrackLiftKey, lift, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return configuration;
 }

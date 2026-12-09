@@ -330,4 +330,65 @@ if (fs.existsSync(fabricMenuFile)) {
                                                            previewProvider:provider`,
     ],
   ]);
+
+  patchMenuFile(fabricMenuFile, '_rowDragInteraction.allowsSimultaneousRecognitionDuringLift', [
+    [
+      '_rowDragInteraction.enabled = YES;',
+      `// Let UIKit track the menu while the same touch is lifting the drag item.
+        _rowDragInteraction.allowsSimultaneousRecognitionDuringLift = YES;
+        _rowDragInteraction.enabled = YES;`,
+    ],
+  ]);
+
+  patchMenuFile(fabricMenuFile, 'PuukRowMenu(self, location', [
+    [
+      'NSURL *_rowDragURL;',
+      'NSURL *_rowDragURL;\n    __weak UIContextMenuConfiguration *_liftConfiguration;',
+    ],
+    [
+      'CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;',
+      `CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;
+                if (_rowDragURL && CGRectGetWidth(self.bounds) > 0) {
+                    width = MIN(width, CGRectGetWidth(self.bounds));
+                }`,
+    ],
+    [
+      `return [UIContextMenuConfiguration configurationWithIdentifier:nil
+                                                           previewProvider:provider
+                                                            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
+                return menu;
+            }];`,
+      `UIContextMenuConfiguration *configuration = PuukRowMenu(self, location, _rowDragURL, menu, provider);
+            _liftConfiguration = configuration;
+            return configuration;`,
+    ],
+    [
+      '    [self updateRowDragWithURLString:nil];',
+      '    _liftConfiguration = nil;\n    [self updateRowDragWithURLString:nil];',
+    ],
+    [
+      '\n@end\n#endif',
+      `
+- (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+                                configuration:(UIContextMenuConfiguration *)configuration
+        highlightPreviewForItemWithIdentifier:(id<NSCopying>)identifier
+{
+    return PuukTrackLift(configuration);
+}
+
+- (UITargetedDragPreview *)dragInteraction:(UIDragInteraction *)interaction
+                     previewForLiftingItem:(UIDragItem *)item session:(id<UIDragSession>)session
+{
+    UIContextMenuConfiguration *configuration = _liftConfiguration;
+    if ([_rowDragURL isEqual:configuration.identifier]) {
+        UITargetedDragPreview *lift = PuukTrackLift(configuration);
+        if (lift) return lift;
+    }
+    return self.window ? [[UITargetedDragPreview alloc] initWithView:self] : nil;
+}
+
+@end
+#endif`,
+    ],
+  ]);
 }

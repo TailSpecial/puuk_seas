@@ -224,6 +224,12 @@ function CoverImage({
     }
   }, [rawUri, effectiveVersion]);
 
+  // In-memory artwork is already decoded by the native image loader.
+  if (source?.uri?.startsWith('data:image/')) {
+    return <Image source={source} style={style} testID={testID}
+      accessibilityRole={accessibilityRole} accessibilityLabel={accessibilityLabel} onError={onError} {...props} />;
+  }
+
   const renderPlaceholder = (customStyle) => (
     <NeutralPlaceholder
       style={customStyle || style}

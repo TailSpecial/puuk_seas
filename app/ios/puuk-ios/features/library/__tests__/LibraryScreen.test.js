@@ -396,7 +396,7 @@ describe('LibraryScreen', () => {
     expect(pairs).toEqual([['hist-1', '2'], ['3', '4'], ['5', '6'], ['7', '8']]);
     expect(recentRow(renderer.root, '9')).toBeUndefined();
     const downloadedCard = button('Downloaded, 1 track offline');
-    expect(downloadedCard.findByProps({ source: offlineCover })).toBeDefined();
+    expect(downloadedCard.findByProps({ source: require('../../../assets/downloads-cover.jpg') })).toBeDefined();
     act(() => downloadedCard.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Downloaded');
     const firstRecent = recentRow(renderer.root, 'hist-1');

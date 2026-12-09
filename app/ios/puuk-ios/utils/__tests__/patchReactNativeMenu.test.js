@@ -67,7 +67,9 @@ describe('patch-react-native-menu', () => {
     expect(spec).toContain('puukPreview?: {');
     expect(patched).toContain('#import "PuukMenuPreview.h"');
     expect(patched).toContain('PuukCreateMenuPreview(');
-    expect(patched).toContain('previewProvider:provider');
+    expect(patched).toContain('PuukRowMenu(self, location, _rowDragURL, menu, provider)');
+    expect(patched).toContain('highlightPreviewForItemWithIdentifier:');
+    expect(patched).toContain('previewForLiftingItem:');
     expect(
       fs.readFileSync(path.join(path.dirname(fabricFile), 'PuukMenuPreview.h')),
     ).toEqual(
@@ -83,6 +85,7 @@ describe('patch-react-native-menu', () => {
     expect(patched).toContain('willDisplayMenuForConfiguration:');
     expect(patched).toContain('newViewProps.puukDragUrl.c_str()');
     expect(patched).toContain('[self addInteraction:_rowDragInteraction]');
+    expect(patched).toContain('_rowDragInteraction.allowsSimultaneousRecognitionDuringLift = YES;');
     expect(patched).toContain('[self updateRowDragWithURLString:nil]');
     expect(patched).toContain('initWithObject:url');
     expect(patched).toContain('registerObject:url.absoluteString');

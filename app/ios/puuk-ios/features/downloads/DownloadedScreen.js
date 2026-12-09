@@ -1,3 +1,4 @@
+import { useCollectionCover } from '../../shared/media/collectionCover';
 import React, { useContext, useMemo, useState } from 'react';
 import {
   Alert,
@@ -11,6 +12,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import TrackCard, { TrackCardContext } from '../../shared/components/TrackCard';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
+import CoverImage from '../../shared/media/CoverImage';
 import { getOfflineCoverUri } from '../../offline/artwork';
 import { removeOfflineCollection } from '../../offline/collections';
 import { isOfflineSessionCurrent, removeDownloadedTrack } from '../../offline';
@@ -53,6 +55,8 @@ export default function DownloadedScreen({
   isCovered = false,
 }) {
   const player = useContext(TrackCardContext);
+  const favoritesCover = useCollectionCover('favorites');
+  const downloadsCover = useCollectionCover('downloads');
   const focused = useIsFocused();
   const data = useDownloaded(focused && !isCovered);
   const [busy, setBusy] = useState(null);
@@ -106,9 +110,12 @@ export default function DownloadedScreen({
       >
         <Ionicons name="chevron-back" size={24} color="#FFDAB9" />
       </TouchableOpacity>
-      <Text accessibilityRole="header" style={s.heading}>
-        {text('Downloaded', 'Скачанное')}
-      </Text>
+      <View style={s.overview}>
+        <CoverImage source={downloadsCover} style={s.cover} accessible={false} />
+        <Text accessibilityRole="header" style={s.heading}>
+          {text('Downloaded', 'Скачанное')}
+        </Text>
+      </View>
       {!data ? (
         <Text style={s.note}>
           {text(
@@ -212,9 +219,9 @@ export default function DownloadedScreen({
                       ? 'heart.fill'
                       : 'music.note.list',
                 }}
-                previewArtwork={getOfflineCoverUri(
-                  collection.tracks[0]?.coverArt,
-                )}
+                previewArtwork={isFavorites
+                  ? favoritesCover
+                  : getOfflineCoverUri(collection.tracks[0]?.coverArt)}
               >
                 <Text style={s.title}>{title}</Text>
                 <Text style={s.note}>
@@ -296,7 +303,9 @@ const s = StyleSheet.create({
     alignSelf: 'flex-start',
     minWidth: 44,
   },
-  heading: { fontSize: 28, fontWeight: '700', color: '#fff', marginBottom: 16 },
+  overview: { flexDirection: 'row', alignItems: 'center', gap: 13, marginBottom: 16 },
+  cover: { width: 82, height: 82, borderRadius: 10 },
+  heading: { flex: 1, fontSize: 28, fontWeight: '700', color: '#fff' },
   card: {
     backgroundColor: '#111115',
     paddingHorizontal: 14,
