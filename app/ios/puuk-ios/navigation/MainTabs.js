@@ -96,6 +96,13 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
   onRefreshTracks,
   syncStatus,
   onRetry,
+  genreCatalog,
+  genreCatalogLoading,
+  genreCatalogError,
+  genreOffline,
+  onRetryGenreCatalog,
+  onOpenGenreFamily,
+  onPlayGenre,
 }) {
   const translate = useTranslation();
   const [accentColor, setAccentColor] = useState(
@@ -176,6 +183,24 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
         currentTrack={currentTrack}
         onPlayTrack={playTrack}
         onPressEllipsis={setTrackToManage}
+        genreCatalog={genreCatalog}
+        genreCatalogLoading={genreCatalogLoading}
+        genreCatalogError={genreCatalogError}
+        genreOffline={genreOffline}
+        onRetryGenreCatalog={onRetryGenreCatalog}
+        onOpenGenre={(item, source) => {
+          const stack = tabProps.navigation.getParent();
+          if (item.kind === 'style') {
+            const parent = genreCatalog?.families?.find(family => family.id === item.parent_id) ?? null;
+            stack?.navigate('GenreStyle', { style: item, parent });
+          } else if (onOpenGenreFamily) {
+            onOpenGenreFamily(item, source);
+          } else {
+            stack?.navigate('GenreFamily', { family: item });
+          }
+        }}
+        onPlayGenre={onPlayGenre}
+        isFocused={tabProps.navigation.isFocused()}
       />
     ),
     [
@@ -183,6 +208,13 @@ const MainTabsScreen = React.memo(function MainTabsScreen({
       currentTrack,
       playTrack,
       setTrackToManage,
+      genreCatalog,
+      genreCatalogLoading,
+      genreCatalogError,
+      genreOffline,
+      onRetryGenreCatalog,
+      onOpenGenreFamily,
+      onPlayGenre,
     ],
   );
 

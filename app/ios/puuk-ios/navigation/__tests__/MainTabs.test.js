@@ -83,3 +83,31 @@ test('cold launch and tab presses keep the header and scene focus in sync', asyn
     jest.useRealTimers();
   }
 });
+
+test('passes genre catalog, offline state, retry and navigation context to SearchScreen', async () => {
+  const catalog = { families: [{ id: 'electronic' }], styles: [] };
+  const onRetryGenreCatalog = jest.fn();
+  const onPlayGenre = jest.fn();
+  let tree;
+  await act(async () => {
+    tree = TestRenderer.create(<NavigationContainer><MainTabs
+      genreCatalog={catalog} genreCatalogLoading onRetryGenreCatalog={onRetryGenreCatalog}
+      genreCatalogError={false} genreOffline onPlayGenre={onPlayGenre}
+    /></NavigationContainer>);
+  });
+  try {
+    const search = tree.root.findByType('SearchScreen');
+    expect(search.props).toMatchObject({
+      genreCatalog: catalog,
+      genreCatalogLoading: true,
+      genreCatalogError: false,
+      genreOffline: true,
+      onRetryGenreCatalog,
+      onPlayGenre,
+      isFocused: false,
+    });
+    expect(search.props.onOpenGenre).toEqual(expect.any(Function));
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});

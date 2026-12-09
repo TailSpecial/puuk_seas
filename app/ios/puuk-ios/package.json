@@ -30,6 +30,7 @@
     ]
   },
   "dependencies": {
+    "@expo/ui": "~58.1.1",
     "@expo/vector-icons": "^15.0.3",
     "@noble/hashes": "2.4.0",
     "@react-native-community/slider": "5.2.1",

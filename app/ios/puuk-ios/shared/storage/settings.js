@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   soundCheck: true,
   smoothLyricScroll: false,
   crossfade: false,
+  genreMixEndMode: 'suggest',
   allowCellularDownloads: true,
   offlineBudgetBytes: DEFAULT_OFFLINE_BUDGET_BYTES,
   waveReserveMinutes: DEFAULT_WAVE_RESERVE_MINUTES,
@@ -49,6 +50,7 @@ export const loadSettings = async () => {
       const parsed = JSON.parse(raw);
       cachedSettings = { ...DEFAULT_SETTINGS, ...parsed };
       cachedSettings.language = normalizeLanguage(cachedSettings.language);
+      if (!['suggest', 'parent', 'stop'].includes(cachedSettings.genreMixEndMode)) cachedSettings.genreMixEndMode = 'suggest';
       for (const key of ['offlineBudgetBytes', 'waveReserveMinutes'])
         cachedSettings[key] = normalizeOfflineSetting(key, cachedSettings[key]);
     }
@@ -61,6 +63,7 @@ export const loadSettings = async () => {
 
 export const updateSetting = async (key, value) => {
   value = key === 'language' ? normalizeLanguage(value) : normalizeOfflineSetting(key, value);
+  if (key === 'genreMixEndMode' && !['suggest', 'parent', 'stop'].includes(value)) value = 'suggest';
   cachedSettings[key] = value;
   const snapshot = JSON.stringify(cachedSettings);
   pendingSave = pendingSave
