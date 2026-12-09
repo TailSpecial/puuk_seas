@@ -8,8 +8,7 @@ import {
   TouchableOpacity,
   useWindowDimensions,
 } from 'react-native';
-// Gesture-aware carousels keep their horizontal swipe instead of handing it
-// to the tab-switch pan in MainTabs.
+// Gesture-handler scroll views: horizontal swipes stay with the carousel.
 import { ScrollView as GestureScrollView, FlatList as GestureFlatList } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import TrackRowMenu from '../../shared/components/TrackRowMenu';
