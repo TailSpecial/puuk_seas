@@ -1,0 +1,73 @@
+import { authFetch, getAuthSessionGeneration, SERVER_URL } from './api';
+import { normalizeTrack } from '../domain/trackAdapter';
+import { localGenreCatalog, localGenrePage, saveGenreProjection } from '../../offline/genreMixes';
+import { getOfflineSession, isOfflineSessionCurrent } from '../../offline/session';
+
+function context({ session = getOfflineSession(), signal, offline }) {
+  const generation = getAuthSessionGeneration();
+  function assertCurrent() {
+    if (signal?.aborted || generation !== getAuthSessionGeneration()
+      || (session && (!isOfflineSessionCurrent(session) || session.owner.origin !== SERVER_URL))
+      || (offline && !session)) {
+      throw Object.assign(new Error('Genre request cancelled'), { name: 'AbortError' });
+    }
+  }
+  assertCurrent();
+  return { session, assertCurrent };
+}
+
+async function json(path, options) {
+  const response = await authFetch('/api/genre-mixes/' + path, options);
+  if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), { status: response.status });
+  return response.json();
+}
+
+let catalogSequence = 0;
+let savedSequence = 0;
+
+export async function getGenreCatalog(options = {}) {
+  const { session, assertCurrent } = context(options);
+  if (options.offline) {
+    const result = await localGenreCatalog(session, assertCurrent);
+    assertCurrent();
+    return result;
+  }
+  const sequence = ++catalogSequence;
+  const catalog = await json('catalog', { signal: options.signal, background: options.background });
+  assertCurrent();
+  if (typeof catalog?.version !== 'string' || !Array.isArray(catalog.styles) || !Array.isArray(catalog.families)
+    || !catalog.memberships || typeof catalog.memberships !== 'object' || Array.isArray(catalog.memberships)
+    || !Object.values(catalog.memberships).every(Array.isArray)) throw new Error('Invalid genre catalog');
+  if (session) {
+    await saveGenreProjection(catalog, session, assertCurrent, () => sequence > savedSequence);
+    assertCurrent();
+    savedSequence = Math.max(sequence, savedSequence);
+  }
+  return catalog;
+}
+
+const fold = text => String(text ?? '').normalize('NFKC').trim().toLowerCase();
+
+export function searchGenreStyles(catalog, query) {
+  const term = fold(query);
+  if (!term) return [];
+  return (catalog?.styles ?? []).filter(style =>
+    [style.name_ru, style.name_en, ...(style.aliases ?? [])].some(name => fold(name).includes(term)));
+}
+
+export async function getGenrePage(request, options = {}) {
+  const { session, assertCurrent } = context(options);
+  if (!['family', 'style'].includes(request.kind) || !request.id || !request.run_id
+    || !Number.isSafeInteger(request.limit) || request.limit < 1) throw new Error('Invalid genre page request');
+  const page = options.offline
+    ? await localGenrePage(request, session, assertCurrent)
+    : await json('page', { method: 'POST', body: request, signal: options.signal });
+  assertCurrent();
+  if (!Array.isArray(page?.tracks) || typeof page.exhausted !== 'boolean'
+    || (page.exhausted ? page.next_cursor !== null : !page.tracks.length || !page.next_cursor)) {
+    throw new Error('Invalid genre page');
+  }
+  const tracks = page.tracks.map(track => normalizeTrack(track, { serverUrl: SERVER_URL }));
+  if (tracks.some(track => !track)) throw new Error('Invalid genre track');
+  return { ...page, tracks };
+}

@@ -9,6 +9,7 @@ import { readOfflineWaveStatus, readWaveQueue, saveWaveQueue, selectLocalWaveTra
 import { listRetentionReasons, reconcileRetention, setRetentionReason } from '../collections';
 import { setLocalRating } from '../outbox/runtime';
 import { offlineDatabase } from '../storage';
+import { localGenreCatalog, localGenrePage, saveGenreProjection } from '../genreMixes';
 import { fetch as downloadFetch } from 'expo/fetch';
 import { mediaDelivery } from '../../shared/api/media';
 import { saveFavoriteOffline } from '../foreground';
@@ -1249,4 +1250,64 @@ test('single job lookups respect activation, transport and cancellation eligibil
   expect(await readDownloadJob(next, background.jobId)).toBeNull();
   expect(await cancellableDownloadJobId(next, track.id)).toBeNull();
   expect(await readDownloadJob(session, background.jobId)).toBeNull();
+});
+
+const genreProjection = {
+  version: 'genre-rev-1',
+  families: [
+    { kind: 'family', id: 'electronic', name_ru: 'Электроника', name_en: 'Electronic', aliases: [], track_count: 2, parent_id: null },
+    { kind: 'family', id: 'hip-hop', name_ru: 'Хип-хоп', name_en: 'Hip-hop', aliases: [], track_count: 1, parent_id: null },
+  ],
+  styles: [
+    { kind: 'style', id: 'jungle', name_ru: 'Джангл', name_en: 'Jungle', aliases: ['Jungle'], track_count: 2, parent_id: 'electronic' },
+    { kind: 'style', id: 'trap', name_ru: 'Трэп', name_en: 'Trap', aliases: [], track_count: 1, parent_id: 'hip-hop' },
+  ],
+  memberships: { A: ['jungle'], B: ['jungle'], D: ['trap'] },
+};
+
+test('genre offline catalog and pages intersect persisted memberships with playable A/D downloads', async () => {
+  const session = await login('genre-offline-ad', { origin: 'https://genre.test', userId: 'genre-user' });
+  await publishTrack(session, { id: 'A', title: 'Jungle A' });
+  await publishTrack(session, { id: 'D', title: 'Trap D' });
+  await saveGenreProjection(genreProjection, session, () => {}, () => true);
+
+  const catalog = await localGenreCatalog(session, () => {});
+  expect(catalog.styles.map(({ id, track_count }) => [id, track_count])).toEqual([['jungle', 1], ['trap', 1]]);
+  expect(catalog.families.map(({ id, track_count }) => [id, track_count])).toEqual([['electronic', 1], ['hip-hop', 1]]);
+  await expect(localGenrePage({ kind: 'style', id: 'jungle', limit: 10, run_id: 'offline-jungle' }, session, () => {}))
+    .resolves.toMatchObject({ tracks: [expect.objectContaining({ id: 'A' })], exhausted: true, next_cursor: null });
+  await expect(localGenrePage({ kind: 'style', id: 'jungle', limit: 10, run_id: 'offline-jungle', exclude_ids: ['A'] }, session, () => {}))
+    .resolves.toMatchObject({ tracks: [], exhausted: true, next_cursor: null });
+  await expect(localGenrePage({ kind: 'style', id: 'trap', limit: 10, run_id: 'offline-trap' }, session, () => {}))
+    .resolves.toMatchObject({ tracks: [expect.objectContaining({ id: 'D' })], exhausted: true });
+});
+
+test('genre page cursors become stale when an eligible download is deleted', async () => {
+  const session = await login('genre-stale', { origin: 'https://genre-stale.test', userId: 'genre-user' });
+  await publishTrack(session, { id: 'A' });
+  await publishTrack(session, { id: 'B' });
+  await saveGenreProjection(genreProjection, session, () => {}, () => true);
+  const first = await localGenrePage({ kind: 'style', id: 'jungle', limit: 1, run_id: 'delete-run' }, session, () => {});
+  expect(first).toMatchObject({ exhausted: false, next_cursor: expect.any(String) });
+
+  removeDownloadedTrack(session, 'B');
+  await expect(localGenrePage({ kind: 'style', id: 'jungle', limit: 1, run_id: 'delete-run', cursor: first.next_cursor }, session, () => {}))
+    .rejects.toMatchObject({ status: 409 });
+});
+
+test('genre projection survives database reopen and remains isolated by account', async () => {
+  const ownerA = { origin: 'https://genre-owner.test', userId: 'A' };
+  const sessionA = await login('genre-owner-A', ownerA);
+  await publishTrack(sessionA, { id: 'A' });
+  await saveGenreProjection(genreProjection, sessionA, () => {}, () => true);
+
+  closeOfflineSession();
+  mockReopenDatabase();
+  await persistOfflineActivation(sessionA);
+  expect(await openOfflineSession(sessionA, Date.now() + 60_000, () => true, jest.fn())).toBe(true);
+  const restored = getOfflineSession();
+  expect((await localGenreCatalog(restored, () => {})).styles).toHaveLength(1);
+
+  const sessionB = await login('genre-owner-B', { ...ownerA, userId: 'B' });
+  expect(await localGenreCatalog(sessionB, () => {})).toMatchObject({ version: '', families: [], styles: [], memberships: {} });
 });
