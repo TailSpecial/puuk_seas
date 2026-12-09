@@ -116,110 +116,9 @@ if (fs.existsSync(fabricMenuFile)) {
       .replace('\n#include "PuukRowMenu.inc"\n', '');
     fs.writeFileSync(fabricMenuFile, source, 'utf8');
   }
-  const previewWidth = 'CGFloat width = PuukMenuPreviewWidth(self);';
-  const oldWindowWidth = 'CGFloat width = self.window ? CGRectGetWidth(self.window.bounds) : 360;';
-  if (source.includes(oldWindowWidth)) {
-    // Upgrade previously installed versions, including the one capped at the touched row's width.
-    const oldRowLimit = `
-                if (_rowDragURL && CGRectGetWidth(self.bounds) > 0) {
-                    width = MIN(width, CGRectGetWidth(self.bounds));
-                }`;
-    source = source.replace(oldWindowWidth + oldRowLimit, previewWidth).replace(oldWindowWidth, previewWidth);
-    fs.writeFileSync(fabricMenuFile, source, 'utf8');
-  }
   for (const name of ['PuukHoldMenu.h', 'PuukHoldMenu.mm', 'PuukMenuMovement.h', 'PuukRowMenu.inc']) {
     fs.rmSync(path.join(fabricDir, name), { force: true });
   }
-  if (!source.includes('updateRowContextMenu:')) {
-    const patched = source
-      .replace(
-        '<RCTMenuViewViewProtocol>',
-        '<RCTMenuViewViewProtocol, UIContextMenuInteractionDelegate>',
-      )
-      .replace(
-        ' * _view;',
-        ' * _view;\n    UIContextMenuInteraction *_rowContextMenuInteraction;',
-      )
-      .replace(
-        '    [super updateProps:props oldProps:oldProps];',
-        `    if (@available(iOS 14.0, *)) {
-        [self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];
-    }
-    [super updateProps:props oldProps:oldProps];`,
-      )
-      .replace(
-        '\n@end\n#endif',
-        `
-// Fabric renders React children beside the UIButton. Attach the long-press
-// interaction to their parent so UIKit lifts the actual row as its preview.
-- (void)updateRowContextMenu:(BOOL)enabled
-{
-    if (enabled && !_rowContextMenuInteraction) {
-        _rowContextMenuInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
-        [self addInteraction:_rowContextMenuInteraction];
-    } else if (!enabled && _rowContextMenuInteraction) {
-        [self removeInteraction:_rowContextMenuInteraction];
-        _rowContextMenuInteraction = nil;
-    }
-    _view.userInteractionEnabled = !enabled;
-    self.overrideUserInterfaceStyle = enabled ? _view.overrideUserInterfaceStyle : UIUserInterfaceStyleUnspecified;
-}
-
-- (void)prepareForRecycle
-{
-    if (_rowContextMenuInteraction) {
-        [self updateRowContextMenu:NO];
-    }
-    [super prepareForRecycle];
-}
-
-- (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
-                      configurationForMenuAtLocation:(CGPoint)location
-{
-    if (@available(iOS 14.0, *)) {
-        UIMenu *menu = ((UIButton *)_view).menu;
-        if (menu.children.count) {
-            return [UIContextMenuConfiguration configurationWithIdentifier:nil
-                                                           previewProvider:nil
-                                                            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
-                return menu;
-            }];
-        }
-    }
-    return nil;
-}
-
-- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
-            willDisplayMenuForConfiguration:(UIContextMenuConfiguration *)configuration
-                                     animator:(id<UIContextMenuInteractionAnimating>)animator
-{
-    [self onOpenMenu];
-}
-
-- (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
-       willEndForConfiguration:(UIContextMenuConfiguration *)configuration
-                       animator:(id<UIContextMenuInteractionAnimating>)animator
-{
-    [self onCloseMenu];
-}
-
-@end
-#endif`,
-      );
-    if (
-      !patched.includes(
-        'UIContextMenuInteraction *_rowContextMenuInteraction;',
-      ) ||
-      !patched.includes(
-        '[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];',
-      ) ||
-      !patched.includes('- (void)updateRowContextMenu:')
-    ) {
-      throw new Error('Unable to patch the Fabric track row menu interaction.');
-    }
-    fs.writeFileSync(fabricMenuFile, patched, 'utf8');
-  }
-
   const nativeSpec = path.join(
     path.dirname(targetFile),
     '..',
@@ -231,69 +130,6 @@ if (fs.existsSync(fabricMenuFile)) {
     [
       'shouldOpenOnLongPress?: boolean;',
       'shouldOpenOnLongPress?: boolean;\n\tpuukDragUrl?: string;',
-    ],
-  ]);
-
-  patchMenuFile(fabricMenuFile, 'itemsForBeginningSession:', [
-    [
-      'UIContextMenuInteractionDelegate>',
-      'UIContextMenuInteractionDelegate, UIDragInteractionDelegate>',
-    ],
-    [
-      'UIContextMenuInteraction *_rowContextMenuInteraction;',
-      `UIContextMenuInteraction *_rowContextMenuInteraction;
-    UIDragInteraction *_rowDragInteraction;
-    NSURL *_rowDragURL;`,
-    ],
-    [
-      '[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];',
-      `[self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];
-        NSString *dragURLString = newViewProps.shouldOpenOnLongPress
-            ? [NSString stringWithUTF8String:newViewProps.puukDragUrl.c_str()]
-            : nil;
-        [self updateRowDragWithURLString:dragURLString];`,
-    ],
-    [
-      '    [super prepareForRecycle];',
-      '    [self updateRowDragWithURLString:nil];\n    [super prepareForRecycle];',
-    ],
-    [
-      '\n@end\n#endif',
-      `
-// UIKit arbitrates the menu and drag gestures when both interactions share a view.
-- (void)updateRowDragWithURLString:(NSString *)urlString
-{
-    _rowDragURL = urlString.length ? [NSURL URLWithString:urlString] : nil;
-    if (_rowDragURL && !_rowDragInteraction) {
-        _rowDragInteraction = [[UIDragInteraction alloc] initWithDelegate:self];
-        _rowDragInteraction.enabled = YES;
-        [self addInteraction:_rowDragInteraction];
-    } else if (!_rowDragURL && _rowDragInteraction) {
-        [self removeInteraction:_rowDragInteraction];
-        _rowDragInteraction = nil;
-    }
-}
-
-- (NSArray<UIDragItem *> *)dragInteraction:(UIDragInteraction *)interaction
-                  itemsForBeginningSession:(id<UIDragSession>)session
-{
-    NSURL *url = _rowDragURL;
-    if (!url) {
-        return @[];
-    }
-    NSItemProvider *provider = [[NSItemProvider alloc] initWithObject:url];
-    [provider registerObject:url.absoluteString visibility:NSItemProviderRepresentationVisibilityAll];
-    return @[[[UIDragItem alloc] initWithItemProvider:provider]];
-}
-
-- (BOOL)dragInteraction:(UIDragInteraction *)interaction
-    sessionAllowsMoveOperation:(id<UIDragSession>)session
-{
-    return NO;
-}
-
-@end
-#endif`,
     ],
   ]);
 
@@ -313,86 +149,50 @@ if (fs.existsSync(fabricMenuFile)) {
     path.join(__dirname, 'PuukMenuPreview.h'),
     path.join(fabricDir, 'PuukMenuPreview.h'),
   );
-  patchMenuFile(fabricMenuFile, 'PuukCreateMenuPreview(', [
-    [
-      '#import "MenuView.h"',
-      '#import "MenuView.h"\n#import "PuukMenuPreview.h"',
-    ],
-    [
-      `        if (menu.children.count) {
-            return [UIContextMenuConfiguration configurationWithIdentifier:nil
-                                                           previewProvider:nil`,
-      `        if (menu.children.count) {
-            const auto &props = *std::static_pointer_cast<MenuViewProps const>(_props);
-            const auto &preview = props.puukPreview;
-            UIContextMenuContentPreviewProvider provider = nil;
-            if (!preview.title.empty()) {
-                NSString *title = [NSString stringWithUTF8String:preview.title.c_str()];
-                NSString *subtitle = [NSString stringWithUTF8String:preview.subtitle.c_str()];
-                NSString *detail = [NSString stringWithUTF8String:preview.detail.c_str()];
-                NSString *symbol = [NSString stringWithUTF8String:preview.symbol.c_str()];
-                UIImage *artwork = PuukFindMenuArtwork(self);
-                ${previewWidth}
-                provider = ^UIViewController *{
-                    return PuukCreateMenuPreview(title, subtitle, detail, symbol, artwork, width);
-                };
-            }
-            return [UIContextMenuConfiguration configurationWithIdentifier:nil
-                                                           previewProvider:provider`,
-    ],
-  ]);
+  // Older installs have the delegate methods inlined at the end of MenuView.mm.
+  // Replace that generated section as a unit so its methods match the current header.
+  const rowMethods = fs.readFileSync(path.join(__dirname, 'PuukRowMenu.inc'), 'utf8');
+  const footer = '\n@end\n#endif';
+  const methodsStart = source.indexOf('// Fabric renders React children');
+  const footerStart = source.lastIndexOf(footer);
+  if (footerStart < 0 || methodsStart > footerStart) {
+    throw new Error('Unable to locate the Fabric menu implementation footer.');
+  }
+  const prefix = source.slice(0, methodsStart < 0 ? footerStart : methodsStart).trimEnd();
+  let patched = prefix + '\n\n' + rowMethods + source.slice(footerStart);
 
-  patchMenuFile(fabricMenuFile, '_rowDragInteraction.allowsSimultaneousRecognitionDuringLift', [
-    [
-      '_rowDragInteraction.enabled = YES;',
-      `// Let UIKit track the menu while the same touch is lifting the drag item.
-        _rowDragInteraction.allowsSimultaneousRecognitionDuringLift = YES;
-        _rowDragInteraction.enabled = YES;`,
-    ],
-  ]);
+  if (!patched.includes('#import "PuukMenuPreview.h"')) {
+    patched = patched.replace('#import "MenuView.h"', '#import "MenuView.h"\n#import "PuukMenuPreview.h"');
+  }
+  patched = patched
+    .replace(/<RCTMenuViewViewProtocol(?:, UIContextMenuInteractionDelegate)?(?:, UIDragInteractionDelegate)?>/,
+      '<RCTMenuViewViewProtocol, UIContextMenuInteractionDelegate, UIDragInteractionDelegate>')
+    .replace(/( \* _view;)(?:\n    (?:UIContextMenuInteraction \*_rowContextMenuInteraction|UIDragInteraction \*_rowDragInteraction|NSURL \*_rowDragURL|__weak UIContextMenuConfiguration \*_liftConfiguration|UIContextMenuConfiguration \*_displayedRowMenu);)*/,
+      `$1
+    UIContextMenuInteraction *_rowContextMenuInteraction;
+    UIDragInteraction *_rowDragInteraction;
+    NSURL *_rowDragURL;
+    UIContextMenuConfiguration *_displayedRowMenu;`);
 
-  patchMenuFile(fabricMenuFile, 'PuukRowMenu(self, location', [
-    [
-      'NSURL *_rowDragURL;',
-      'NSURL *_rowDragURL;\n    __weak UIContextMenuConfiguration *_liftConfiguration;',
-    ],
-    [
-      `return [UIContextMenuConfiguration configurationWithIdentifier:nil
-                                                           previewProvider:provider
-                                                            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
-                return menu;
-            }];`,
-      `UIContextMenuConfiguration *configuration = PuukRowMenu(self, location, _rowDragURL, menu, provider);
-            _liftConfiguration = configuration;
-            return configuration;`,
-    ],
-    [
-      '    [self updateRowDragWithURLString:nil];',
-      '    _liftConfiguration = nil;\n    [self updateRowDragWithURLString:nil];',
-    ],
-    [
-      '\n@end\n#endif',
-      `
-- (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
-                                configuration:(UIContextMenuConfiguration *)configuration
-        highlightPreviewForItemWithIdentifier:(id<NSCopying>)identifier
-{
-    return PuukTrackLift(configuration);
-}
-
-- (UITargetedDragPreview *)dragInteraction:(UIDragInteraction *)interaction
-                     previewForLiftingItem:(UIDragItem *)item session:(id<UIDragSession>)session
-{
-    UIContextMenuConfiguration *configuration = _liftConfiguration;
-    if ([_rowDragURL isEqual:configuration.identifier]) {
-        UITargetedDragPreview *lift = PuukTrackLift(configuration);
-        if (lift) return lift;
+  if (!patched.includes('[self updateRowDragWithURLString:dragURLString]')) {
+    // Installs predating link dragging may already have the context-menu update.
+    patched = patched.replace(`    if (@available(iOS 14.0, *)) {
+        [self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];
     }
-    return self.window ? [[UITargetedDragPreview alloc] initWithView:self] : nil;
-}
-
-@end
-#endif`,
-    ],
-  ]);
+`, '').replace('    [super updateProps:props oldProps:oldProps];',
+      `    if (@available(iOS 14.0, *)) {
+        [self updateRowContextMenu:newViewProps.shouldOpenOnLongPress];
+        NSString *dragURLString = newViewProps.shouldOpenOnLongPress
+            ? [NSString stringWithUTF8String:newViewProps.puukDragUrl.c_str()]
+            : nil;
+        [self updateRowDragWithURLString:dragURLString];
+    }
+    [super updateProps:props oldProps:oldProps];`);
+  }
+  if (!patched.includes('UIContextMenuConfiguration *_displayedRowMenu;') ||
+      !patched.includes('[self updateRowDragWithURLString:dragURLString]') ||
+      !patched.includes('UIDragInteractionDelegate>')) {
+    throw new Error('Unable to patch the Fabric row menu interaction.');
+  }
+  if (patched !== source) fs.writeFileSync(fabricMenuFile, patched, 'utf8');
 }

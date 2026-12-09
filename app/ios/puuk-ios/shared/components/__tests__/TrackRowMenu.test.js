@@ -8,10 +8,8 @@ import Constants from 'expo-constants';
 import { MenuView } from '@react-native-menu/menu';
 import * as shareLinks from '../../../utils/shareLinks';
 import TrackRowMenu, { TrackMenuContext } from '../TrackRowMenu';
-import TrackCard from '../TrackCard';
 
 jest.mock('@react-native-menu/menu', () => ({ MenuView: 'MenuView' }));
-jest.mock('../TrackCardSwipe', () => ({ __esModule: true, default: 'TrackCardSwipe' }));
 jest.mock('expo-constants', () => ({ executionEnvironment: 'bare' }));
 jest.mock('../../../utils/shareLinks', () => ({
   ...jest.requireActual('../../../utils/shareLinks'),
@@ -112,43 +110,28 @@ it('dispatches track, album and artist actions for the held row', async () => {
   await act(async () => renderer.unmount());
 });
 
-it('gives the same track card both menu actions and the drag item', async () => {
+it('passes the canonical link to the native row for shareable tracks in a release build', async () => {
   const releaseEnv = parseEnv(
     readFileSync(path.resolve(__dirname, '../../../.env.production'), 'utf8'),
   );
   shareLinks.SHARE_LINKS_ENABLED = releaseEnv.EXPO_PUBLIC_SHARE_LINKS_ENABLED === 'true';
   const shareId = '12345678-1234-4234-8234-123456789abc';
-  const onOptions = jest.fn();
-  const onPlay = jest.fn();
-  const handlers = { onPlayNext: jest.fn(), onAddToPlaylist: jest.fn() };
-  const card = (item) => (
-    <TrackMenuContext.Provider value={handlers}>
-      <TrackCard track={item} onPress={onPlay} onFavorite={jest.fn()} onPressEllipsis={onOptions} menuTestID="options" />
-    </TrackMenuContext.Provider>
-  );
-  const shareableTrack = { ...track, share_id: shareId };
-  let renderer;
-  await act(async () => { renderer = TestRenderer.create(card(shareableTrack)); });
-
+  const renderer = await renderRow({}, undefined, {
+    ...track,
+    share_id: shareId,
+  });
   const menu = renderer.root.findByType(MenuView);
-  expect(menu.props.shouldOpenOnLongPress).toBe(true);
+
   expect(menu.props.puukDragUrl).toBe(`https://web.puuk.fun/track/${shareId}`);
+  expect(menu.props.shouldOpenOnLongPress).toBe(true);
   expect(menu.props.actions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'share' })]));
-  const swipeEnabled = () => renderer.root.findByType('TrackCardSwipe').props.enabled;
-  expect(swipeEnabled()).toBe(true);
-  act(() => menu.props.onOpenMenu());
-  expect(swipeEnabled()).toBe(false);
-  act(() => menu.props.onPressAction({ nativeEvent: { event: 'play_next' } }));
-  expect(handlers.onPlayNext).toHaveBeenCalledWith(shareableTrack);
-  expect(onPlay).not.toHaveBeenCalled();
-  act(() => menu.props.onCloseMenu());
-  expect(swipeEnabled()).toBe(true);
-  expect(menu.findAllByProps({ testID: 'options' })).toHaveLength(0);
-  renderer.root.findByProps({ testID: 'options' }).props.onPress();
-  expect(onOptions).toHaveBeenCalledWith(shareableTrack);
 
   await act(async () => {
-    renderer.update(card(track));
+    renderer.update(
+      <TrackMenuContext.Provider value={{}}>
+        <TrackRowMenu track={track} />
+      </TrackMenuContext.Provider>,
+    );
   });
   expect(renderer.root.findByType(MenuView).props.puukDragUrl).toBeUndefined();
   await act(async () => renderer.unmount());

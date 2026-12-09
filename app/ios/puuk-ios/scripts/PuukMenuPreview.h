@@ -1,6 +1,5 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
-#import <objc/runtime.h>
 #include <math.h>
 
 // Reuse the image already loaded by CoverImage, including its offline fallback.
@@ -21,35 +20,23 @@ static UILabel *PuukMenuLabel(NSString *text, UIFontTextStyle style,
                               CGFloat size, UIFontWeight weight, UIColor *color, NSInteger lines)
 {
     UILabel *label = [UILabel new];
-    // Tags can contain line breaks. Let the available space determine the wrapping.
-    label.text = [text stringByReplacingOccurrencesOfString:@"\\R+" withString:@" "
-                                                    options:NSRegularExpressionSearch
-                                                      range:NSMakeRange(0, text.length)];
+    label.text = text;
     label.textColor = color;
     label.font = [[UIFontMetrics metricsForTextStyle:style]
         scaledFontForFont:[UIFont systemFontOfSize:size weight:weight]];
     label.adjustsFontForContentSizeCategory = YES;
     label.numberOfLines = lines;
     label.lineBreakMode = NSLineBreakByTruncatingTail;
-    label.lineBreakStrategy = NSLineBreakStrategyNone;
     return label;
-}
-
-static CGFloat PuukMenuPreviewWidth(UIView *source)
-{
-    UIView *container = source.window ?: source;
-    CGRect safe = UIEdgeInsetsInsetRect(container.bounds, container.safeAreaInsets);
-    if (CGRectIsEmpty(safe)) return 360;
-    return MAX(1, floor(CGRectGetWidth(safe) - 32));
 }
 
 static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtitle,
                                                NSString *detail, NSString *symbol,
-                                               UIImage *artwork, CGFloat width)
+                                               UIImage *artwork, CGFloat availableWidth)
 {
     const CGFloat artworkSize = 76;
     const CGFloat padding = 14;
-    const CGFloat spacing = 12;
+    const CGFloat width = MIN(360, availableWidth - 32);
     UIViewController *controller = [UIViewController new];
     controller.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     UIView *card = controller.view;
@@ -91,7 +78,7 @@ static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtit
 
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[cover, labels]];
     row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = spacing;
+    row.spacing = 12;
     row.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:row];
     [NSLayoutConstraint activateConstraints:@[
@@ -102,51 +89,9 @@ static UIViewController *PuukCreateMenuPreview(NSString *title, NSString *subtit
         [row.topAnchor constraintEqualToAnchor:card.topAnchor constant:padding],
         [row.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-padding],
     ]];
-    CGSize contentSize = [card systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
-                             withHorizontalFittingPriority:UILayoutPriorityRequired
-                                   verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    controller.preferredContentSize = CGSizeMake(width, ceil(contentSize.height));
-    card.bounds = (CGRect){CGPointZero, controller.preferredContentSize};
-    [card layoutIfNeeded];
+    CGSize contentSize = [row systemLayoutSizeFittingSize:CGSizeMake(width - 2 * padding, 0)
+                            withHorizontalFittingPriority:UILayoutPriorityRequired
+                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    controller.preferredContentSize = CGSizeMake(width, ceil(contentSize.height) + 2 * padding);
     return controller;
-}
-
-// UIKit owns the configuration for the duration of the hold. Keep the lifted card
-// with that configuration so recycling a React row cannot keep an old preview alive.
-static char PuukTrackLiftKey;
-
-static UITargetedDragPreview *PuukTrackLift(UIContextMenuConfiguration *configuration)
-{
-    return objc_getAssociatedObject(configuration, &PuukTrackLiftKey);
-}
-
-static UIContextMenuConfiguration *PuukRowMenu(UIView *row, CGPoint touch, NSURL *dragURL,
-                                               UIMenu *menu, UIContextMenuContentPreviewProvider provider)
-{
-    // UIKit hosts the menu content controller while it animates the separate lift view.
-    UIContextMenuConfiguration *configuration =
-        [UIContextMenuConfiguration configurationWithIdentifier:dragURL
-            previewProvider:provider
-            actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) { return menu; }];
-    UIWindow *window = row.window;
-    if (dragURL && provider && window) {
-        UIViewController *card = provider();
-        if (!card || CGRectIsEmpty(card.view.bounds)) return configuration;
-
-        // Keep the lifted item under the original touch, including a press near
-        // either end of a wide track row. UIKit positions the actions around it.
-        CGRect safe = UIEdgeInsetsInsetRect(window.bounds, window.safeAreaInsets);
-        CGPoint center = [row convertPoint:touch toView:window];
-        CGFloat halfWidth = CGRectGetWidth(card.view.bounds) / 2;
-        center.x = MAX(CGRectGetMinX(safe) + halfWidth, MIN(center.x, CGRectGetMaxX(safe) - halfWidth));
-        UIDragPreviewTarget *target = [[UIDragPreviewTarget alloc] initWithContainer:window center:center];
-        UIDragPreviewParameters *parameters = [UIDragPreviewParameters new];
-        parameters.backgroundColor = UIColor.clearColor;
-        parameters.visiblePath = [UIBezierPath bezierPathWithRoundedRect:card.view.bounds
-                                                             cornerRadius:card.view.layer.cornerRadius];
-        UITargetedDragPreview *lift = [[UITargetedDragPreview alloc] initWithView:card.view
-                                                                       parameters:parameters target:target];
-        objc_setAssociatedObject(configuration, &PuukTrackLiftKey, lift, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    return configuration;
 }

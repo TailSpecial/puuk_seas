@@ -67,15 +67,12 @@ describe('patch-react-native-menu', () => {
     expect(spec).toContain('puukPreview?: {');
     expect(patched).toContain('#import "PuukMenuPreview.h"');
     expect(patched).toContain('PuukCreateMenuPreview(');
-    expect(patched).toContain('CGFloat width = PuukMenuPreviewWidth(self);');
-    expect(patched).not.toContain('width = MIN(width, CGRectGetWidth(self.bounds));');
-    expect(patched).toContain('PuukRowMenu(self, location, _rowDragURL, menu, provider)');
-    expect(patched).toContain('highlightPreviewForItemWithIdentifier:');
-    expect(patched).toContain('previewForLiftingItem:');
-    const previewHeader = fs.readFileSync(path.join(path.dirname(fabricFile), 'PuukMenuPreview.h'), 'utf8');
-    expect(previewHeader).toBe(fs.readFileSync(path.join(rootDir, 'scripts', 'PuukMenuPreview.h'), 'utf8'));
-    expect(previewHeader).toContain('previewProvider:provider');
-    expect(previewHeader).not.toMatch(/\bprovider\s*=\s*nil\b/);
+    expect(patched).toContain('previewProvider:provider');
+    expect(
+      fs.readFileSync(path.join(path.dirname(fabricFile), 'PuukMenuPreview.h')),
+    ).toEqual(
+      fs.readFileSync(path.join(rootDir, 'scripts', 'PuukMenuPreview.h')),
+    );
     expect(patched).toContain(
       '[self addInteraction:_rowContextMenuInteraction]',
     );
@@ -86,6 +83,11 @@ describe('patch-react-native-menu', () => {
     expect(patched).toContain('willDisplayMenuForConfiguration:');
     expect(patched).toContain('newViewProps.puukDragUrl.c_str()');
     expect(patched).toContain('[self addInteraction:_rowDragInteraction]');
+    const menuLifecycle = patched.slice(patched.indexOf('willDisplayMenuForConfiguration:'),
+      patched.indexOf('- (void)updateRowDragWithURLString:'));
+    expect(menuLifecycle).toMatch(/_rowDragInteraction.enabled = NO;\s*\[self onOpenMenu\]/);
+    expect(menuLifecycle).toMatch(/_rowDragInteraction.enabled = YES;\s*\[self onCloseMenu\]/);
+    expect(patched).toContain('_rowDragInteraction.enabled = (_displayedRowMenu == nil);');
     expect(patched).toContain('_rowDragInteraction.allowsSimultaneousRecognitionDuringLift = YES;');
     expect(patched).toContain('[self updateRowDragWithURLString:nil]');
     expect(patched).toContain('initWithObject:url');

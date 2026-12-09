@@ -21,7 +21,6 @@ export default function EntityPreviewMenu({
   actions,
   onSelect,
   onOpenFallback,
-  onMenuVisibilityChange,
   onPress,
   onPressIn,
   accessibilityActionLabel,
@@ -65,9 +64,7 @@ export default function EntityPreviewMenu({
       }}
       onOpenMenu={() => {
         menuWasShown.current = true;
-        onMenuVisibilityChange?.(true);
       }}
-      onCloseMenu={onMenuVisibilityChange && (() => onMenuVisibilityChange(false))}
       onPressAction={({ nativeEvent: { event } }) => {
         if (event === 'open') onPress?.();
         else onSelect?.(event);
