@@ -11,6 +11,17 @@ export const DEFAULT_COVER_PALETTE = Object.freeze({
   key: 'default',
 });
 
+// Graphite atmosphere for an accent with no hue of its own (white, grey).
+export const NEUTRAL_AMBIENT_PALETTE = Object.freeze({
+  primary: '#3C3C45',
+  highlight: '#787883',
+  deep: '#141418',
+  adjacent: '#2C2C35',
+  baseTop: '#0B0B0E',
+  isDefault: false,
+  key: 'neutral',
+});
+
 const MAX_LUMINANCE = {
   primary: 0.22,
   highlight: 0.36,
@@ -305,4 +316,15 @@ export function deriveCoverPalette(coverColor) {
     isDefault: false,
     key: `${primary}:${adjacent}:${deep}`,
   };
+}
+
+/**
+ * Palette for any colour that drives the Home backdrop: a chromatic cover or
+ * the theme accent. A valid colour without hue (a white or grey accent) gets
+ * graphite instead of the unrelated sunset default; a missing one keeps it.
+ */
+export function deriveAmbientPalette(color) {
+  const parsed = parseHexColor(color);
+  if (parsed && !isChromaticCoverColor(parsed)) return NEUTRAL_AMBIENT_PALETTE;
+  return deriveCoverPalette(color);
 }

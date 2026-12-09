@@ -12,6 +12,8 @@ import HomeScreen from '../HomeScreen';
 import YourMixCard from '../YourMixCard';
 import { useRecentlyListened } from '../useRecentlyListened';
 import { deriveCoverPalette } from '../../../shared/color/coverPalette';
+import { DEFAULT_ACCENT } from '../../../shared/theme';
+import { AMBIENT_REST_DELAY_MS } from '../useAmbientColor';
 import { requestAudioReactivity } from '../../../shared/audio/audioReactivity';
 
 jest.mock('../useRecentlyListened', () => ({
@@ -143,53 +145,65 @@ describe('HomeScreen', () => {
     act(() => renderer.unmount());
   });
 
-  test('mounts full-screen HomeAmbientBackground behind transparent FlatList using current track cover_color', () => {
+  test('mounts full-screen HomeAmbientBackground behind transparent FlatList, in the accent at rest and the cover while playing', () => {
+    jest.useFakeTimers();
     const coloredTrack = {
       ...mockTracks[0],
       cover_color: '#2463EB',
     };
-    const expectedPalette = deriveCoverPalette('#2463EB');
+    const coverPalette = deriveCoverPalette('#2463EB');
+    const accentPalette = deriveCoverPalette(DEFAULT_ACCENT);
+    const render = (isPlaying) => (
+      <HomeScreen
+        tracks={mockTracks}
+        currentTrack={coloredTrack}
+        isPlaying={isPlaying}
+        isVisible
+      />
+    );
 
     let renderer;
     act(() => {
-      renderer = TestRenderer.create(
-        <HomeScreen
-          tracks={mockTracks}
-          currentTrack={coloredTrack}
-          isPlaying={false}
-          isVisible
-        />,
-      );
+      renderer = TestRenderer.create(render(false));
     });
 
     const root = renderer.root;
-    const bg = root.findByProps({ testID: 'home-ambient-background' });
-    expect(bg).toBeTruthy();
-    expect(bg.props.pointerEvents).toBe('none');
+    const bg = () => root.findByProps({ testID: 'home-ambient-background' });
+    expect(bg().props.pointerEvents).toBe('none');
 
     const flatList = root.findByType(FlatList);
     expect(StyleSheet.flatten(flatList.props.style).backgroundColor).toBe(
       'transparent',
     );
 
-    const stopColors = bg.findAllByType(Stop).map((s) => s.props.stopColor);
-    expect(stopColors).toContain(expectedPalette.primary);
+    const stopColors = () =>
+      bg()
+        .findAllByType(Stop)
+        .map((s) => s.props.stopColor);
+    // Paused or idle: the theme accent colours the backdrop.
+    expect(stopColors()).toContain(accentPalette.primary);
+    expect(stopColors()).not.toContain(coverPalette.primary);
 
-    // Toggling isPlaying on the same track must not re-render YourMixCard.
-    const rendersBeforeToggle = YourMixCard.mock.calls.length;
-    act(() => {
-      renderer.update(
-        <HomeScreen
-          tracks={mockTracks}
-          currentTrack={coloredTrack}
-          isPlaying={true}
-          isVisible
-        />,
-      );
-    });
-    expect(YourMixCard).toHaveBeenCalledTimes(rendersBeforeToggle);
+    // Playing: the cover takes over at once.
+    act(() => renderer.update(render(true)));
+    expect(stopColors()).toContain(coverPalette.primary);
+
+    // A short pause (buffering, next track) keeps the cover and does not
+    // re-render YourMixCard.
+    const rendersBeforePause = YourMixCard.mock.calls.length;
+    act(() => renderer.update(render(false)));
+    act(() => jest.advanceTimersByTime(AMBIENT_REST_DELAY_MS - 100));
+    act(() => renderer.update(render(true)));
+    expect(stopColors()).toContain(coverPalette.primary);
+    expect(YourMixCard).toHaveBeenCalledTimes(rendersBeforePause);
+
+    // A real pause settles back to the accent.
+    act(() => renderer.update(render(false)));
+    act(() => jest.advanceTimersByTime(AMBIENT_REST_DELAY_MS));
+    expect(stopColors()).toContain(accentPalette.primary);
 
     act(() => renderer.unmount());
+    jest.useRealTimers();
   });
 
   test('renders YourMixCard and tracks list directly below it', () => {

@@ -32,7 +32,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { deriveCoverPalette, hexToRgba } from '../../shared/color/coverPalette';
+import { deriveAmbientPalette, hexToRgba } from '../../shared/color/coverPalette';
 
 const AnimatedView = Animated.createAnimatedComponent(View);
 const RAY_BREATH_HALF_MS = 3800;
@@ -182,7 +182,7 @@ export default function YourMixCard({
   const W = windowWidth || 390;
   const H = windowHeight || 844;
 
-  const palette = useMemo(() => deriveCoverPalette(coverColor), [coverColor]);
+  const palette = useMemo(() => deriveAmbientPalette(coverColor), [coverColor]);
   const reducedMotion = Boolean(useReducedMotion());
   const [isScrolledAway, setScrolledAway] = useState(false);
 

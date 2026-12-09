@@ -24,7 +24,7 @@ import {
   t,
   updateSetting,
 } from '../../shared/storage/settings';
-import { deriveCoverPalette, hexToRgba } from '../../shared/color/coverPalette';
+import { deriveAmbientPalette, hexToRgba } from '../../shared/color/coverPalette';
 import AccentPalette from './AccentPalette';
 import AmbientDiagnosticsLine from './AmbientDiagnosticsLine';
 
@@ -140,7 +140,7 @@ export default function AppearanceSettings({ lang, onDrag }) {
   const custom = !ACCENT_PRESETS.some(({ hex }) => hex === colors.accent);
   const preview = draft ? deriveAccent(draft) : colors;
   const bgPalette = useMemo(
-    () => deriveCoverPalette(preview.accent),
+    () => deriveAmbientPalette(preview.accent),
     [preview.accent],
   );
   const stacked = fontScale > 1.35 || width < 330;

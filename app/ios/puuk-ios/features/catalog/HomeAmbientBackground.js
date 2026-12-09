@@ -16,7 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { audioEnergy, audioPulse } from '../../shared/audio/audioLevels';
 import { requestAudioReactivity } from '../../shared/audio/audioReactivity';
-import { deriveCoverPalette } from '../../shared/color/coverPalette';
+import { deriveAmbientPalette } from '../../shared/color/coverPalette';
 
 const TWO_PI = Math.PI * 2;
 const AMBIENT_DRIFT_DURATION_MS = 24000;
@@ -275,7 +275,7 @@ function HomeAmbientBackground({
   const animate = Boolean(isVisible) && !reducedMotion;
 
   const nextPalette = useMemo(
-    () => deriveCoverPalette(coverColor),
+    () => deriveAmbientPalette(coverColor),
     [coverColor],
   );
   const nextLayerIdRef = useRef(1);

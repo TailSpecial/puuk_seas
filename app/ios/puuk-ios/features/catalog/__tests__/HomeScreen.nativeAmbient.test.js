@@ -1,6 +1,7 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import { deriveCoverPalette } from '../../../shared/color/coverPalette';
+import { DEFAULT_ACCENT } from '../../../shared/theme';
 
 const mockReactions = [];
 const mockSharedValues = [];
@@ -118,7 +119,9 @@ describe('HomeScreen (native PuukAmbient path)', () => {
   });
 
   test('renders NativeAmbientBackground instead of HomeAmbientBackground and never calls requestAudioReactivity', () => {
-    const expectedPalette = deriveCoverPalette('#2463EB');
+    // Paused: the theme accent colours the backdrop; playing: the cover.
+    const expectedPalette = deriveCoverPalette(DEFAULT_ACCENT);
+    const coverPalette = deriveCoverPalette('#2463EB');
 
     let renderer;
     act(() => {
@@ -160,9 +163,7 @@ describe('HomeScreen (native PuukAmbient path)', () => {
     expect(nativeView().props.baseColor).toBe(expectedPalette.baseTop);
     expect(requestAudioReactivity).not.toHaveBeenCalled();
 
-    // Toggling play/pause updates NativeAmbientBackground without re-rendering YourMixCard.
-    const mixRendersBeforePlay = YourMixCard.mock.calls.length;
-    const paletteBeforePlay = nativeView().props.palette;
+    // Playing switches the backdrop to the cover colour.
     act(() => {
       renderer.update(
         <HomeScreen
@@ -174,8 +175,8 @@ describe('HomeScreen (native PuukAmbient path)', () => {
       );
     });
     expect(nativeView().props.playing).toBe(true);
-    expect(nativeView().props.palette).toBe(paletteBeforePlay);
-    expect(YourMixCard).toHaveBeenCalledTimes(mixRendersBeforePlay);
+    expect(nativeView().props.primaryColor).toBe(coverPalette.primary);
+    expect(nativeView().props.baseColor).toBe(coverPalette.baseTop);
     expect(requestAudioReactivity).not.toHaveBeenCalled();
 
     // Scrolling never pauses the background: it keeps flowing under the list.

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DeviceEventEmitter, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { deriveCoverPalette } from '../../shared/color/coverPalette';
+import { deriveAmbientPalette } from '../../shared/color/coverPalette';
 import { getSettings } from '../../shared/storage/settings';
 import { useTheme } from '../../shared/theme';
 import { palette as themePalette } from '../../shared/theme/tokens';
@@ -82,7 +82,7 @@ function NativeAmbientBackground({
     return () => sub.remove();
   }, []);
 
-  const derived = useMemo(() => deriveCoverPalette(coverColor), [coverColor]);
+  const derived = useMemo(() => deriveAmbientPalette(coverColor), [coverColor]);
   const palette = useMemo(
     () => ({
       primary: derived.primary,

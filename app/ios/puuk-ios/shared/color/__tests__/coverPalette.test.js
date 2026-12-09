@@ -1,5 +1,7 @@
 import {
   DEFAULT_COVER_PALETTE,
+  NEUTRAL_AMBIENT_PALETTE,
+  deriveAmbientPalette,
   deriveCoverPalette,
   getRelativeLuminance,
   hexToRgba,
@@ -106,5 +108,18 @@ describe('coverPalette', () => {
     expect(hexToRgba('#FF8000', 0.5)).toBe('rgba(255, 128, 0, 0.5)');
     expect(hexToRgba('#0f8', 1.5)).toBe('rgba(0, 255, 136, 1)');
     expect(hexToRgba('invalid', 0.4)).toBe('rgba(0, 0, 0, 0.4)');
+  });
+});
+
+describe('deriveAmbientPalette', () => {
+  test('a chromatic colour gives the same palette as a cover', () => {
+    expect(deriveAmbientPalette('#8B7CFF')).toEqual(deriveCoverPalette('#8B7CFF'));
+  });
+
+  test('a white or grey accent gets graphite, a missing colour keeps the sunset', () => {
+    expect(deriveAmbientPalette('#FFFFFF')).toBe(NEUTRAL_AMBIENT_PALETTE);
+    expect(deriveAmbientPalette('#808080')).toBe(NEUTRAL_AMBIENT_PALETTE);
+    expect(deriveAmbientPalette(null)).toBe(DEFAULT_COVER_PALETTE);
+    expect(deriveAmbientPalette('not a colour')).toBe(DEFAULT_COVER_PALETTE);
   });
 });

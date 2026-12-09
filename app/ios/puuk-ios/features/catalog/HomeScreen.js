@@ -27,6 +27,7 @@ import YourMixCard from './YourMixCard';
 import GenreMixesSection from './GenreMixesSection';
 import RecentlyListenedSection from './RecentlyListenedSection';
 import { useRecentlyListened } from './useRecentlyListened';
+import { useAmbientColor } from './useAmbientColor';
 
 const HEADER_SCRIM_FADE_START = 120;
 const HEADER_SCRIM_FADE_END = 240;
@@ -178,7 +179,11 @@ export default function HomeScreen({
   const handleEllipsisTrack = onAddToPlaylist || onPressEllipsis;
   const hasTracks = tracks.length > 0;
   const hasCurrentTrack = Boolean(currentTrack);
-  const coverColor = currentTrack?.cover_color ?? null;
+  const coverColor = useAmbientColor({
+    coverColor: currentTrack?.cover_color,
+    accentColor: colors.accent,
+    isPlaying,
+  });
 
   const waveCard = useMemo(
     () => (

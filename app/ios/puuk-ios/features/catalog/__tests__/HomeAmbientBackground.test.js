@@ -11,6 +11,7 @@ import {
 import HomeAmbientBackground from '../HomeAmbientBackground';
 import {
   DEFAULT_COVER_PALETTE,
+  NEUTRAL_AMBIENT_PALETTE,
   deriveCoverPalette,
 } from '../../../shared/color/coverPalette';
 import { audioEnergy, audioPulse } from '../../../shared/audio/audioLevels';
@@ -95,7 +96,7 @@ describe('HomeAmbientBackground', () => {
     audioPulse.value = 0;
   });
 
-  test('renders warm sunset default palette when coverColor is missing or achromatic', () => {
+  test('renders the sunset default without a colour and graphite for a hueless one', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(<HomeAmbientBackground isVisible />);
@@ -112,7 +113,8 @@ describe('HomeAmbientBackground', () => {
       renderer.update(<HomeAmbientBackground isVisible coverColor="#808080" />);
     });
     const grayStops = renderer.root.findAllByType(Stop).map((s) => s.props.stopColor);
-    expect(grayStops).toContain(DEFAULT_COVER_PALETTE.primary);
+    expect(grayStops).toContain(NEUTRAL_AMBIENT_PALETTE.primary);
+    expect(grayStops).not.toContain(DEFAULT_COVER_PALETTE.primary);
 
     act(() => renderer.unmount());
   });
@@ -406,7 +408,7 @@ describe('HomeAmbientBackground', () => {
     let renderer;
     act(() => {
       renderer = TestRenderer.create(
-        <HomeAmbientBackground isVisible coverColor={null} />,
+        <HomeAmbientBackground isVisible coverColor="#808080" />,
       );
     });
     withTiming.mockClear();
