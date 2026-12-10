@@ -43,6 +43,7 @@ describe('shared/storage/settings - homeBackground normalization', () => {
     [undefined, 'lava'],
     ['lava', 'lava'],
     ['silk', 'silk'],
+    ['waves', 'waves'],
   ])('normalizes persisted homeBackground %p to %p on loadSettings', async (stored, expected) => {
     const payload = { ...DEFAULT_SETTINGS };
     if (stored === undefined) {
@@ -75,6 +76,14 @@ describe('shared/storage/settings - homeBackground normalization', () => {
         homeBackground: 'silk',
       });
 
+      const waves = await updateSetting('homeBackground', 'waves');
+      expect(waves.homeBackground).toBe('waves');
+      expect(events[events.length - 1]).toMatchObject({
+        key: 'homeBackground',
+        value: 'waves',
+        homeBackground: 'waves',
+      });
+
       const normalized = await updateSetting('homeBackground', 'aurora');
       expect(normalized.homeBackground).toBe('lava');
       expect(getSettings().homeBackground).toBe('lava');
@@ -98,6 +107,8 @@ describe('shared/storage/settings - homeBackground normalization', () => {
     expect(t('homeBackgroundLava', 'ru')).toBe('Лава');
     expect(t('homeBackgroundSilk', 'en')).toBe('Silk');
     expect(t('homeBackgroundSilk', 'ru')).toBe('Шёлк');
+    expect(t('homeBackgroundWaves', 'en')).toBe('Waves');
+    expect(t('homeBackgroundWaves', 'ru')).toBe('Волны');
     expect(t('homeBackgroundHint', 'en')).toBe(
       'Moves with the music in the colours of the cover',
     );

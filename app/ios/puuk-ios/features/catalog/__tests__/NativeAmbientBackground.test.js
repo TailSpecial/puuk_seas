@@ -206,6 +206,40 @@ describe('NativeAmbientBackground', () => {
       });
       expect(nativeView().props.mode).toBe('silk');
 
+      // Waves is a native mode too; unknown values are ignored.
+      act(() => {
+        DeviceEventEmitter.emit('PUUK_SETTINGS_CHANGED', {
+          key: 'homeBackground',
+          value: 'waves',
+        });
+      });
+      expect(nativeView().props.mode).toBe('waves');
+      act(() => {
+        DeviceEventEmitter.emit('PUUK_SETTINGS_CHANGED', {
+          homeBackground: 'aurora',
+        });
+      });
+      expect(nativeView().props.mode).toBe('waves');
+
+      act(() => renderer.unmount());
+    });
+
+    test('starts in waves when it is the saved background and falls back to lava for unknown modes', () => {
+      mockGetSettings.mockReturnValue({ homeBackground: 'waves' });
+      let renderer;
+      act(() => {
+        renderer = TestRenderer.create(<NativeAmbientBackground coverColor="#2463EB" />);
+      });
+      const mode = () =>
+        renderer.root.findByProps({ testID: 'native-ambient-view' }).props.mode;
+      expect(mode()).toBe('waves');
+      act(() => renderer.unmount());
+
+      mockGetSettings.mockReturnValue({ homeBackground: 'aurora' });
+      act(() => {
+        renderer = TestRenderer.create(<NativeAmbientBackground coverColor="#2463EB" />);
+      });
+      expect(mode()).toBe('lava');
       act(() => renderer.unmount());
     });
 

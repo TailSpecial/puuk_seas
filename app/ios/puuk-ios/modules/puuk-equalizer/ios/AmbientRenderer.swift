@@ -7,15 +7,17 @@ import UIKit
 enum AmbientMode: String, CaseIterable {
   case lava
   case silk
+  case waves
 
   init(rawOrDefault value: String) {
-    self = value == "silk" ? .silk : .lava
+    self = AmbientMode(rawValue: value) ?? .lava
   }
 
   var fragmentFunctionName: String {
     switch self {
     case .lava: return AmbientShaders.lavaFragmentFunctionName
     case .silk: return AmbientShaders.silkFragmentFunctionName
+    case .waves: return AmbientShaders.wavesFragmentFunctionName
     }
   }
 }
@@ -153,8 +155,9 @@ struct AmbientUniforms {
 }
 
 // Shared Metal device, command queue, and runtime-compiled pipeline cache.
-// Compiles AmbientShaders.source once off the main thread and notifies waiting
-// views on the main queue when pipelines become ready.
+// Compiles every mode's shader source once off the main thread and notifies
+// waiting views on the main queue when pipelines become ready. A mode that
+// fails to compile falls back to another mode's pipeline instead of going dark.
 final class AmbientMetalLibrary {
   static let shared = AmbientMetalLibrary()
 
@@ -245,7 +248,7 @@ final class AmbientMetalLibrary {
     lock.lock()
     defer { lock.unlock() }
     if case .ready(let pipelines) = state {
-      return pipelines[mode]
+      return pipelines[mode] ?? pipelines[.lava] ?? pipelines.values.first
     }
     return nil
   }
@@ -255,31 +258,38 @@ final class AmbientMetalLibrary {
       finishCompilation(pipelines: nil)
       return
     }
-    do {
-      let options = MTLCompileOptions()
-      let library = try device.makeLibrary(source: AmbientShaders.source, options: options)
-      guard let vertexFunction = library.makeFunction(name: AmbientShaders.vertexFunctionName) else {
-        AmbientDiagnostics.shared.set("shaderError", "vertex function missing")
-        finishCompilation(pipelines: nil)
-        return
+    var compiled: [AmbientMode: MTLRenderPipelineState] = [:]
+    for mode in AmbientMode.allCases {
+      do {
+        compiled[mode] = try compilePipeline(for: mode, device: device)
+      } catch {
+        AmbientDiagnostics.shared.set(
+          "shaderError",
+          "\(mode.rawValue): " + String(String(describing: error).prefix(400))
+        )
       }
-      var compiled: [AmbientMode: MTLRenderPipelineState] = [:]
-      for mode in AmbientMode.allCases {
-        guard let fragmentFunction = library.makeFunction(name: mode.fragmentFunctionName) else {
-          AmbientDiagnostics.shared.set("shaderError", "missing \(mode.fragmentFunctionName)")
-          continue
-        }
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = vertexFunction
-        descriptor.fragmentFunction = fragmentFunction
-        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-        compiled[mode] = try device.makeRenderPipelineState(descriptor: descriptor)
-      }
-      finishCompilation(pipelines: compiled.isEmpty ? nil : compiled)
-    } catch {
-      AmbientDiagnostics.shared.set("shaderError", String(String(describing: error).prefix(400)))
-      finishCompilation(pipelines: nil)
     }
+    finishCompilation(pipelines: compiled.isEmpty ? nil : compiled)
+  }
+
+  private struct MissingFunction: Error, CustomStringConvertible {
+    let name: String
+    var description: String { "missing \(name)" }
+  }
+
+  private func compilePipeline(for mode: AmbientMode, device: MTLDevice) throws -> MTLRenderPipelineState {
+    let library = try device.makeLibrary(source: AmbientShaders.source(for: mode), options: MTLCompileOptions())
+    guard let vertexFunction = library.makeFunction(name: AmbientShaders.vertexFunctionName) else {
+      throw MissingFunction(name: AmbientShaders.vertexFunctionName)
+    }
+    guard let fragmentFunction = library.makeFunction(name: mode.fragmentFunctionName) else {
+      throw MissingFunction(name: mode.fragmentFunctionName)
+    }
+    let descriptor = MTLRenderPipelineDescriptor()
+    descriptor.vertexFunction = vertexFunction
+    descriptor.fragmentFunction = fragmentFunction
+    descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+    return try device.makeRenderPipelineState(descriptor: descriptor)
   }
 
   private func finishCompilation(pipelines: [AmbientMode: MTLRenderPipelineState]?) {

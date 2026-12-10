@@ -135,13 +135,16 @@ test('renders Home background options, updates setting on Silk selection, and sh
 
     const lavaRadio = radio('Lava');
     const silkRadio = radio('Silk');
+    const wavesRadio = radio('Waves');
     expect(lavaRadio).toBeDefined();
     expect(silkRadio).toBeDefined();
+    expect(wavesRadio).toBeDefined();
     expect(lavaRadio.props.accessibilityState).toEqual({ selected: true });
     expect(silkRadio.props.accessibilityState).toEqual({ selected: false });
+    expect(wavesRadio.props.accessibilityState).toEqual({ selected: false });
 
-    // Both static 60x40 (radius 10) preview swatches are rendered.
-    for (const mode of ['lava', 'silk']) {
+    // Every static 60x40 (radius 10) preview swatch is rendered.
+    for (const mode of ['lava', 'silk', 'waves']) {
       const swatch = tree.root.findByProps({
         testID: `home-background-preview-${mode}`,
       });
@@ -157,6 +160,12 @@ test('renders Home background options, updates setting on Silk selection, and sh
     expect(getSettings().homeBackground).toBe('silk');
     expect(radio('Silk').props.accessibilityState).toEqual({ selected: true });
     expect(radio('Lava').props.accessibilityState).toEqual({ selected: false });
+
+    await act(async () => radio('Waves').props.onPress());
+    expect(updateSpy).toHaveBeenCalledWith('homeBackground', 'waves');
+    expect(getSettings().homeBackground).toBe('waves');
+    expect(radio('Waves').props.accessibilityState).toEqual({ selected: true });
+    expect(radio('Silk').props.accessibilityState).toEqual({ selected: false });
 
     // Enabling Reduce Motion shows the stillness note.
     await act(async () => notifyReduceMotion(true));

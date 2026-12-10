@@ -3,6 +3,10 @@ import { DeviceEventEmitter, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { deriveAmbientPalette } from '../../shared/color/coverPalette';
 import { getSettings } from '../../shared/storage/settings';
+import {
+  HOME_BACKGROUNDS,
+  normalizeHomeBackground,
+} from '../../shared/storage/homeBackgrounds';
 import { useTheme } from '../../shared/theme';
 import { palette as themePalette } from '../../shared/theme/tokens';
 import {
@@ -47,10 +51,6 @@ const VIGNETTE_LOCATIONS = [0, 0.22, 0.48, 0.72, 0.88, 1];
 const VIGNETTE_START = { x: 0.5, y: 0 };
 const VIGNETTE_END = { x: 0.5, y: 1 };
 
-function normalizeHomeBackground(value) {
-  return value === 'silk' ? 'silk' : 'lava';
-}
-
 function NativeAmbientBackground({
   coverColor = null,
   isVisible = true,
@@ -73,7 +73,7 @@ function NativeAmbientBackground({
         const nextMode =
           next?.homeBackground ??
           (next?.key === 'homeBackground' ? next.value : undefined);
-        if (nextMode === 'lava' || nextMode === 'silk') {
+        if (HOME_BACKGROUNDS.includes(nextMode)) {
           setMode(nextMode);
         }
       },

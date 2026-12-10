@@ -8,7 +8,7 @@ Native iOS ambient background module packaged alongside `PuukEqualizer` inside `
 - **Sync function:** `isSupported() -> boolean` — returns `true` when `MTLCreateSystemDefaultDevice() != nil`.
 - **Native view:** default view of `PuukAmbient` (`PuukAmbientView`, `isUserInteractionEnabled = false`).
 - **Props** (all optional):
-  - `mode`: `"lava" | "silk"` (default `"lava"`; unknown values fall back to `"lava"`).
+  - `mode`: `"lava" | "silk" | "waves"` (default `"lava"`; unknown values fall back to `"lava"`). JS keeps the list in `shared/storage/homeBackgrounds.js`.
   - `palette`: `{ primary, highlight, deep, adjacent, base }` with `#RRGGBB` (or `#RGB`) hex strings. Parsed defensively; missing or malformed keys preserve the previous colour. The first valid palette snaps immediately without fading from grey; subsequent updates crossfade (`1 - exp(-dt / 0.28)`, ~0.8 s). `view.backgroundColor` tracks `palette.base` so there is no white/black flash before the first frame.
   - `playing`: `boolean` (default `false`).
   - `active`: `boolean` (default `true`) — set `false` when Home is unfocused or fully covered by the scroll scrim.
@@ -27,7 +27,8 @@ Native iOS ambient background module packaged alongside `PuukEqualizer` inside `
    - Runs auto-gain ceiling (`max(rms, ceiling * 0.997, 0.02)`), `energy = clamp((rms / ceiling)^1.5, 0, 1)`, bass beat detection (`bassRms > avgBass * 1.32`, ≥ 240 ms gap), smoothed energy (80 ms attack / 450 ms release), pulse decay (τ = 0.3 s, beat min 0.55), and motion clock (`motion += dt * play * (0.55 + 0.9 * energy)`, `play` τ = 0.35 s).
    - If `sequence` does not advance for 0.5 s while playing (tap unavailable or stalled) or `reactive == false`, falls back to gentle synthetic breathing (`0.35 + 0.08 * sin`) with no pulses.
 3. **Shader compilation (`AmbientMetalLibrary`):**
-   - MSL source in `AmbientShaders.swift` is compiled once off the main thread via `device.makeLibrary(source:options:)` and cached per mode for `.bgra8Unorm`. Views wait paused (showing `palette.base`) until compilation completes.
+   - MSL source in `AmbientShaders.swift` is compiled once off the main thread via `device.makeLibrary(source:options:)` and cached per mode for `.bgra8Unorm`. Each mode is its own library (shared prelude + its fragment): if one fails to compile, `shaderError` names the mode and that mode draws with the lava pipeline (or any compiled one). The shader state is `failed` only when no mode compiles. Views wait paused (showing `palette.base`) until compilation completes.
+   - `waves`: three filled sine swells and two glowing crest lines after the approved 390×844 sketch. Lengths are in points scaled by `height / 844`; one period spans the view width. Energy and beat pulses raise the swell height and line glow; `play` brightens the lines from 75% to 100%.
 4. **Metering demand (`AudioMeteringDemand.swift` ↔ `PuukEqualizerModule.swift`):**
    - Main-thread reference count acquired by `PuukAmbientView` only while `active && isAppActive && playing && reactive && !effectiveReduceMotion && window != nil`, and released on exit/deinit.
    - `PuukEqualizerModule` treats metering demand as an active tap reason (`equalizerActive || reverbPercent > 0 || meteringWanted`). Dropping all demand debounces tap removal by 2.5 s to avoid churn across quick pause/play, and never removes the tap while EQ or reverb are active.

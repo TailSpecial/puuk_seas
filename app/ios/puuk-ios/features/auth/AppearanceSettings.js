@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Path } from 'react-native-svg';
 import {
   ACCENT_PRESETS,
   deriveAccent,
@@ -24,6 +25,10 @@ import {
   t,
   updateSetting,
 } from '../../shared/storage/settings';
+import {
+  HOME_BACKGROUNDS,
+  normalizeHomeBackground,
+} from '../../shared/storage/homeBackgrounds';
 import { deriveAmbientPalette, hexToRgba } from '../../shared/color/coverPalette';
 import AccentPalette from './AccentPalette';
 import AmbientDiagnosticsLine from './AmbientDiagnosticsLine';
@@ -36,11 +41,36 @@ const materials = [
 const homeBackgrounds = [
   ['lava', 'homeBackgroundLava'],
   ['silk', 'homeBackgroundSilk'],
+  ['waves', 'homeBackgroundWaves'],
 ];
 // Keep the sample artwork fixed so the cover tint and interface accent can be compared.
 const artwork = ['iris', 'rose', 'amber'].map(
   (id) => ACCENT_PRESETS.find((preset) => preset.id === id).hex,
 );
+
+// Static thumbnail of the waves shader: three swells and a glowing crest line.
+function WavesPreview({ palette }) {
+  return (
+    <>
+      <LinearGradient
+        colors={[
+          palette.baseTop,
+          hexToRgba(palette.primary, 0.3),
+          palette.baseTop,
+        ]}
+        locations={[0, 0.45, 0.9]}
+        style={StyleSheet.absoluteFill}
+      />
+      <Svg width="100%" height="100%" viewBox="0 0 60 40" preserveAspectRatio="none">
+        <Path d="M0 17 Q15 11 30 17 T60 17 V40 H0 Z" fill={palette.primary} fillOpacity={0.3} />
+        <Path d="M0 21 Q15 27 30 21 T60 21 V40 H0 Z" fill={palette.adjacent} fillOpacity={0.34} />
+        <Path d="M0 26 Q15 21 30 26 T60 26 V40 H0 Z" fill={palette.deep} />
+        <Path d="M0 19 Q15 12 30 19 T60 19" fill="none" stroke={palette.highlight} strokeOpacity={0.35} strokeWidth={3.5} />
+        <Path d="M0 19 Q15 12 30 19 T60 19" fill="none" stroke={palette.highlight} strokeWidth={1.2} />
+      </Svg>
+    </>
+  );
+}
 
 function BackgroundPreviewSwatch({
   mode,
@@ -62,7 +92,9 @@ function BackgroundPreviewSwatch({
         selected && [styles.selectedBgSwatch, { borderColor: accentColor }],
       ]}
     >
-      {mode === 'lava' ? (
+      {mode === 'waves' ? (
+        <WavesPreview palette={palette} />
+      ) : mode === 'lava' ? (
         <>
           <LinearGradient
             colors={[palette.baseTop, palette.deep, backgroundColor]}
@@ -124,17 +156,17 @@ export default function AppearanceSettings({ lang, onDrag }) {
   const { width, fontScale } = useWindowDimensions();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draft, setDraft] = useState(null);
-  const [homeBackground, setHomeBackground] = useState(
-    () => getSettings().homeBackground ?? 'lava',
+  const [homeBackground, setHomeBackground] = useState(() =>
+    normalizeHomeBackground(getSettings().homeBackground),
   );
   useEffect(() => {
     const unsub = addSettingsListener((next) => {
       const nextBg =
         next?.homeBackground ??
         (next?.key === 'homeBackground' ? next.value : null);
-      if (nextBg === 'lava' || nextBg === 'silk') setHomeBackground(nextBg);
+      if (HOME_BACKGROUNDS.includes(nextBg)) setHomeBackground(nextBg);
     });
-    setHomeBackground(getSettings().homeBackground ?? 'lava');
+    setHomeBackground(normalizeHomeBackground(getSettings().homeBackground));
     return unsub;
   }, []);
   const custom = !ACCENT_PRESETS.some(({ hex }) => hex === colors.accent);
