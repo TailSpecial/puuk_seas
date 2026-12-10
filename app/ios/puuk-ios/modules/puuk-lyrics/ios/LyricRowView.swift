@@ -236,6 +236,10 @@ final class LyricRowView: UIControl {
     didSet { for view in subviews { view.alpha = isHighlighted ? 0.8 : 1 } }
   }
 
+  func updateWord(_ index: Int, at milliseconds: Double) {
+    words[index].update(at: milliseconds)
+  }
+
   func updateWords(at milliseconds: Double) {
     for word in words { word.update(at: milliseconds) }
   }

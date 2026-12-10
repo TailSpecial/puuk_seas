@@ -87,6 +87,65 @@ struct LyricsTimeline {
   }
 }
 
+// A word changes between two samples exactly when its open timing interval
+// intersects the span between them. This also covers backwards and skipped words.
+struct LyricWordTimeline {
+  private struct Word {
+    let row: Int
+    let index: Int
+    let start: Double
+    let end: Double
+  }
+
+  private let words: [Word]
+  // Each midpoint stores the latest end in its subtree of the start-sorted array.
+  private let latestEnd: [Double]
+
+  init(rows: [LyricRow]) {
+    var sorted: [Word] = []
+    for (rowIndex, row) in rows.enumerated() where row.type != "stanza" {
+      // LyricRowView stores only words, including words without valid timing.
+      var wordIndex = 0
+      for segment in row.segments ?? [] where segment.isWord {
+        if let start = segment.startMs, let end = segment.endMs, start < end {
+          sorted.append(Word(row: rowIndex, index: wordIndex, start: start, end: end))
+        }
+        wordIndex += 1
+      }
+    }
+    sorted.sort { $0.start < $1.start }
+    var ends = Array(repeating: -Double.infinity, count: sorted.count)
+    func indexEnds(_ range: Range<Int>) -> Double {
+      guard !range.isEmpty else { return -.infinity }
+      let mid = range.lowerBound + range.count / 2
+      let left = indexEnds(range.lowerBound..<mid)
+      let right = indexEnds((mid + 1)..<range.upperBound)
+      ends[mid] = max(sorted[mid].end, max(left, right))
+      return ends[mid]
+    }
+    _ = indexEnds(sorted.indices)
+    words = sorted
+    latestEnd = ends
+  }
+
+  func forEachChanged(from previousMs: Double, to currentMs: Double, _ update: (Int, Int) -> Void) {
+    guard previousMs != currentMs else { return }
+    let lower = min(previousMs, currentMs)
+    let upper = max(previousMs, currentMs)
+    func visit(_ range: Range<Int>) {
+      guard !range.isEmpty else { return }
+      let mid = range.lowerBound + range.count / 2
+      guard latestEnd[mid] > lower else { return }
+      visit(range.lowerBound..<mid)
+      let word = words[mid]
+      guard word.start < upper else { return }
+      if word.end > lower { update(word.row, word.index) }
+      visit((mid + 1)..<range.upperBound)
+    }
+    visit(words.indices)
+  }
+}
+
 // Values mirror the animation used by the React Native renderer (lyricDepth.js).
 struct LyricAppearance {
   let scale: CGFloat

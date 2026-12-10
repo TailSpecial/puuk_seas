@@ -1,4 +1,5 @@
 import { useTranslation } from '../shared/localization/useLanguage';
+import { getSettings } from '../shared/storage/settings';
 import { musicLabel } from '../shared/localization/musicLabel';
 import { SHARE_LINKS_ENABLED, presentShareEntity } from '../utils/shareLinks';
 import React, {
@@ -21,7 +22,7 @@ import {
 import { initialWindowMetrics } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import CoverImage, { prefetchCover } from '../shared/media/CoverImage';
+import CoverImage, { playerCoverStyle, prefetchCover } from '../shared/media/CoverImage';
 import { areTrackIdsEqual, getTrackId } from '../shared/domain/trackAdapter';
 import { describeWaveTrace } from '../shared/domain/waveTrace';
 import { authFetch } from '../shared/api/api';
@@ -101,8 +102,14 @@ const FullPlayerModal = ({
   accentColor: propAccentColor,
   onArtistPress,
   onAlbumPress,
+  genreContinuation,
+  onContinueGenreMix,
+  genreError,
+  onRetryGenreMix,
 }) => {
   const translate = useTranslation();
+  const continuationParent = genreContinuation?.parent || genreContinuation;
+  const continuationName = genreContinuation?.name || (getSettings().language === 'ru' ? continuationParent?.name_ru : continuationParent?.name_en) || continuationParent?.name_en || continuationParent?.name_ru;
   const progressPlayer =
     currentPlayback?.error || currentPlayback?.status === 'recovering' ? null : player;
   const trackIsLiked =
@@ -1306,7 +1313,7 @@ const FullPlayerModal = ({
                         >
                           <CoverImage
                             source={activeTrack?.coverArt}
-                            style={{ width: '100%', height: '100%' }}
+                            style={playerCoverStyle}
                           />
                           <Animated.View
                             style={[
@@ -1411,6 +1418,24 @@ const FullPlayerModal = ({
               layout={controlsLayoutTransition}
               style={[{ width: '100%' }, playerControlsAnimatedStyle]}
             >
+              {isPlayerVisible && genreContinuation && onContinueGenreMix && (
+                <TouchableOpacity
+                  style={genreContinuationStyles.button}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate('genreMixContinue', { name: continuationName })}
+                  onPress={() => onContinueGenreMix(genreContinuation.offerId)}
+                >
+                  <Ionicons name="play-circle" size={19} color="#FFF" />
+                  <Text numberOfLines={1} style={genreContinuationStyles.label}>{translate('genreMixContinue', { name: continuationName })}</Text>
+                </TouchableOpacity>
+              )}
+              {isPlayerVisible && genreError?.retryable && onRetryGenreMix && (
+                <TouchableOpacity style={genreContinuationStyles.button} accessibilityRole="button"
+                  accessibilityLabel={translate('genreMixRetry')} onPress={onRetryGenreMix}>
+                  <Ionicons name="refresh" size={19} color="#FFF" />
+                  <Text numberOfLines={1} style={genreContinuationStyles.label}>{translate('genreMixUnavailable')} · {translate('genreMixRetry')}</Text>
+                </TouchableOpacity>
+              )}
               <PlayerControls
                 player={isPlayerVisible ? progressPlayer : null}
                 styles={styles}
@@ -1459,5 +1484,10 @@ const FullPlayerModal = ({
     </Animated.View>
   );
 };
+
+const genreContinuationStyles = StyleSheet.create({
+  button: { minHeight: 40, marginHorizontal: 22, marginBottom: 8, paddingHorizontal: 14, borderRadius: 20, backgroundColor: 'rgba(255,255,255,.16)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,.28)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  label: { color: '#FFF', fontSize: 13, fontWeight: '600', flexShrink: 1 },
+});
 
 export default React.memo(FullPlayerModal);

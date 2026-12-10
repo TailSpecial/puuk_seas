@@ -47,6 +47,7 @@ export function createDownloadScheduler({
   let unavailable = false;
   let mutations = Promise.resolve();
   let pendingMutations = 0;
+  let mutationBatches = 0;
 
   const current = session => !stopped && index.isOfflineSessionCurrent(session);
   const networkAllows = policy => policy?.connected === true &&
@@ -369,7 +370,8 @@ export function createDownloadScheduler({
       return action();
     }).finally(() => {
       pendingMutations -= 1;
-      void wake();
+      dirty = true;
+      if (!mutationBatches) void wake();
     });
     mutations = result.catch(() => {});
     return result;
@@ -377,13 +379,23 @@ export function createDownloadScheduler({
 
   const subscription = transport.addListener?.(() => { void wake(); });
   return {
+    // Reconcile once after a collection edit. Native and network events can still wake the scheduler.
+    async batchMutations(work) {
+      mutationBatches += 1;
+      try {
+        return await work();
+      } finally {
+        mutationBatches -= 1;
+        if (!mutationBatches && dirty) void wake();
+      }
+    },
     enqueue: (session, track, reason) => mutate(async () => {
       const id = getTrackId(track);
       if (!current(session) || id === null || reason === 'foreground-favorites') return null;
       const trackId = String(id);
       const queued = await index.queueDownload(session, trackId, reason, track);
       if (!queued || !current(session)) return null;
-      const saved = (await index.listDownloadJobs(session)).find(job => job.jobId === queued.jobId);
+      const saved = await index.readDownloadJob(session, queued.jobId);
       if (!saved || !current(session)) return null;
       const job = register(session, saved);
       if (typeof track === 'object' && track) job.track = track;
@@ -399,7 +411,7 @@ export function createDownloadScheduler({
     }),
     cancel: (session, jobId) => mutate(async () => {
       if (!current(session)) return false;
-      const saved = (await index.listDownloadJobs(session)).find(job => job.jobId === jobId);
+      const saved = await index.readDownloadJob(session, jobId);
       if (!current(session) || !saved || saved.state === 'ready') return false;
       const job = register(session, saved);
       return job.state === 'cancelled' || update(session, job, 'cancelled');

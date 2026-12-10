@@ -250,6 +250,9 @@ app.include_router(tracks_router)
 from routers.personalized_recommendations import router as personalized_rec_router
 app.include_router(personalized_rec_router)
 
+from routers.genre_mixes import router as genre_mixes_router
+app.include_router(genre_mixes_router)
+
 
 if __name__ == "__main__":
     if len(db.get_all_tracks()) == 0:

@@ -166,6 +166,27 @@ describe('LibraryScreen', () => {
     await act(async () => finish());
   });
 
+  it('sizes cover requests from the width available to both grid columns', async () => {
+    authFetch.mockImplementation(async path => ({
+      ok: true, json: async () => path === '/api/albums/saved'
+        ? [{ id: 'album', title: 'Album', coverArt: '/api/cover/album' }] : [],
+    }));
+    fetchCatalogWithCache.mockImplementation(async (endpoint, { onData }) => {
+      onData(endpoint === '/api/playlists' ? samplePlaylists : endpoint === '/api/favorites' ? sampleFavorites : []);
+    });
+    let renderer;
+    await act(async () => {
+      renderer = renderLibrary(<LibraryScreen navigation={mockNavigation} currentUser={{ id: 1 }} />);
+    });
+    const container = renderer.root.findByType(LibraryTab).findAllByType(View)[0];
+    for (const [width, side] of [[390, 169], [432, 190]]) {
+      act(() => container.props.onLayout({ nativeEvent: { layout: { width } } }));
+      const cards = renderer.root.findAllByType('CoverImage');
+      expect(cards.length).toBeGreaterThanOrEqual(2);
+      for (const card of cards) expect(card.props.previewWidth).toBe(side);
+    }
+  });
+
   it('filters the two-column collection and sorts it by date or name', async () => {
     authFetch.mockImplementation(async (path) => ({
       ok: true,
@@ -375,7 +396,7 @@ describe('LibraryScreen', () => {
     expect(pairs).toEqual([['hist-1', '2'], ['3', '4'], ['5', '6'], ['7', '8']]);
     expect(recentRow(renderer.root, '9')).toBeUndefined();
     const downloadedCard = button('Downloaded, 1 track offline');
-    expect(downloadedCard.findByProps({ source: offlineCover })).toBeDefined();
+    expect(downloadedCard.findByProps({ source: require('../../../assets/downloads-cover.jpg') })).toBeDefined();
     act(() => downloadedCard.props.onPress());
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Downloaded');
     const firstRecent = recentRow(renderer.root, 'hist-1');

@@ -13,6 +13,13 @@ _EMPTY_GENRE_VALUES = {"", "unknown", "?"}
 
 # Таблица алиасов: key (casefold) -> каноническое имя жанра.
 _GENRE_ALIASES = {
+    "rnb/swing": "RnB/Swing",
+    "drum n bass": "Drum & Bass",
+    "drum'n'bass": "Drum & Bass",
+    "drum 'n' bass": "Drum & Bass",
+    "boombap": "Boom Bap",
+    "bossanova": "Bossa Nova",
+    "rusrap": "Rusrap",
     "hip hop": "Hip-Hop",
     "hip-hop": "Hip-Hop",
     "hiphop": "Hip-Hop",
@@ -42,7 +49,7 @@ def normalize_genre(raw_genre: Optional[str]) -> Optional[str]:
     """
     if raw_genre is None:
         return None
-    cleaned = " ".join(str(raw_genre).split())
+    cleaned = " ".join(str(raw_genre).replace("\ufeff", "").split())
     if not cleaned or cleaned.casefold() in _EMPTY_GENRE_VALUES:
         return None
 
@@ -64,6 +71,12 @@ def extract_genres(raw_genre: Optional[str]) -> list[str]:
     """
     if raw_genre is None:
         return []
+
+    # Slash is commonly a compound-tag separator, but also occurs inside a
+    # legitimate style label. Preserve known composite labels as one style.
+    cleaned = " ".join(str(raw_genre).replace("\ufeff", "").split())
+    if cleaned.casefold() == "rnb/swing":
+        return ["RnB/Swing"]
 
     genres: list[str] = []
     seen: set[str] = set()

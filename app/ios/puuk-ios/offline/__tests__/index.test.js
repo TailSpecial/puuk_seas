@@ -9,6 +9,7 @@ import { readOfflineWaveStatus, readWaveQueue, saveWaveQueue, selectLocalWaveTra
 import { listRetentionReasons, reconcileRetention, setRetentionReason } from '../collections';
 import { setLocalRating } from '../outbox/runtime';
 import { offlineDatabase } from '../storage';
+import { localGenreCatalog, localGenrePage, saveGenreProjection } from '../genreMixes';
 import { fetch as downloadFetch } from 'expo/fetch';
 import { mediaDelivery } from '../../shared/api/media';
 import { saveFavoriteOffline } from '../foreground';
@@ -22,6 +23,8 @@ import {
   FAVORITES_COLLECTION,
   getOfflineSession,
   listDownloadJobs,
+  readDownloadJob,
+  cancellableDownloadJobId,
   markMissing,
   publishVerifiedDownload,
   queueDownload,
@@ -332,6 +335,9 @@ test('validates the receipt and reconciles interrupted native work separately fr
       handledOperation: native.operationId,
     }),
   ]);
+  const { readDownloadStates } = require('..');
+  expect(await readDownloadStates(session, [track.id])).toEqual(new Map([[String(track.id), 'retry']]));
+  expect(await readDownloadStates(session, ['unrelated'])).toEqual(new Map());
   expect(await publishVerifiedDownload(session, native)).toBeNull();
   expect(await publishVerifiedDownload(session, foreground)).toBeNull();
 });
@@ -899,18 +905,20 @@ test('aggregate admission serializes two requests for the last bytes and counts 
     const pair = await Promise.all(['race-a', 'race-b'].map(id => reserveSized(session, { id }, 100)));
     expect(pair.filter(Boolean)).toHaveLength(1);
     const reservation = pair.find(Boolean);
-    const admitted = await readStorageBudget(session);
+    const admitted = await readStorageBudget(session, { trackProgress: true });
     expect(admitted.accountedBytes).toBe(before.accountedBytes + 100);
     expect(admitted.reservedBytes - before.reservedBytes).toBe(100);
 
     updateNativeTransferProgress([{ operationId: reservation.operationId, bytesReceived: 40, contentLength: 100 }]);
     const partial = await readStorageBudget(session);
+    expect(admitted.readProgressUsedBytes()).toBe(partial.usedBytes);
     expect(partial.transferBytes - before.transferBytes).toBe(40);
     expect(partial.reservedBytes - before.reservedBytes).toBe(60);
     expect(partial.accountedBytes).toBe(admitted.accountedBytes);
 
     mockFiles.set(reservation.stagingUri, 40);
     const staged = await readStorageBudget(session);
+    expect(admitted.readProgressUsedBytes()).toBe(staged.usedBytes);
     expect(staged.transferBytes).toBe(partial.transferBytes);
     expect(staged.accountedBytes).toBe(admitted.accountedBytes);
     updateNativeTransferProgress([]);
@@ -933,8 +941,10 @@ test('physical space and in-process preload reservations constrain admission ind
   try {
     cached = await reserveCacheTransfer(session, session.owner, 'dedup', version, 75, () => true);
     expect(cached).toBeTruthy();
+    const baseline = await readStorageBudget(session, { trackProgress: true });
     cached.recordProgress(20);
     const partial = await readStorageBudget(session);
+    expect(baseline.readProgressUsedBytes()).toBe(partial.usedBytes);
     expect(partial.transferBytes - before.transferBytes).toBe(20);
     expect(partial.reservedBytes - before.reservedBytes).toBe(55);
     const file = new (require('expo-file-system').File)('file:///ordinary/cache-test.part');
@@ -945,6 +955,7 @@ test('physical space and in-process preload reservations constrain admission ind
     expect(await reserveSized(session, { id: 'dedup' }, 75)).toEqual({ waitingForTransfer: true });
     expect(await reserveSized(session, { id: 'new-track' }, 50)).toBeNull();
     cached.release();
+    expect(baseline.readProgressUsedBytes()).toBeNull();
     const admitted = await reserveSized(session, { id: 'new-track' }, 50);
     expect(admitted).toBeTruthy();
     await resetTransfer(session, admitted.jobId, admitted.operationId);
@@ -1223,4 +1234,80 @@ test('local openings rotate after process restart without playback history', asy
   }
   expect(new Set(heads.slice(0, 3)).size).toBe(3);
   expect(heads[3]).toBe(heads[0]);
+});
+
+test('single job lookups respect activation, transport and cancellation eligibility', async () => {
+  const session = await login('job-lookup', { ...owner, userId: 'lookup' });
+  const foreground = await queueDownload(session, track.id, 'foreground-favorites');
+  const background = await queueDownload(session, track.id, 'playlist:road', track);
+  expect(await readDownloadJob(session, foreground.jobId)).toBeNull();
+  expect(await readDownloadJob(session, background.jobId)).toEqual((await listDownloadJobs(session))[0]);
+  expect(await cancellableDownloadJobId(session, track.id)).toBe(background.jobId);
+  const db = await offlineDatabase();
+  db.runSync("UPDATE job SET schedule_state='ready' WHERE id=?", background.jobId);
+  expect(await cancellableDownloadJobId(session, track.id)).toBeNull();
+  const next = await login('job-lookup-next', session.owner);
+  expect(await readDownloadJob(next, background.jobId)).toBeNull();
+  expect(await cancellableDownloadJobId(next, track.id)).toBeNull();
+  expect(await readDownloadJob(session, background.jobId)).toBeNull();
+});
+
+const genreProjection = {
+  version: 'genre-rev-1',
+  families: [
+    { kind: 'family', id: 'electronic', name_ru: 'Электроника', name_en: 'Electronic', aliases: [], track_count: 2, parent_id: null },
+    { kind: 'family', id: 'hip-hop', name_ru: 'Хип-хоп', name_en: 'Hip-hop', aliases: [], track_count: 1, parent_id: null },
+  ],
+  styles: [
+    { kind: 'style', id: 'jungle', name_ru: 'Джангл', name_en: 'Jungle', aliases: ['Jungle'], track_count: 2, parent_id: 'electronic' },
+    { kind: 'style', id: 'trap', name_ru: 'Трэп', name_en: 'Trap', aliases: [], track_count: 1, parent_id: 'hip-hop' },
+  ],
+  memberships: { A: ['jungle'], B: ['jungle'], D: ['trap'] },
+};
+
+test('genre offline catalog and pages intersect persisted memberships with playable A/D downloads', async () => {
+  const session = await login('genre-offline-ad', { origin: 'https://genre.test', userId: 'genre-user' });
+  await publishTrack(session, { id: 'A', title: 'Jungle A' });
+  await publishTrack(session, { id: 'D', title: 'Trap D' });
+  await saveGenreProjection(genreProjection, session, () => {}, () => true);
+
+  const catalog = await localGenreCatalog(session, () => {});
+  expect(catalog.styles.map(({ id, track_count }) => [id, track_count])).toEqual([['jungle', 1], ['trap', 1]]);
+  expect(catalog.families.map(({ id, track_count }) => [id, track_count])).toEqual([['electronic', 1], ['hip-hop', 1]]);
+  await expect(localGenrePage({ kind: 'style', id: 'jungle', limit: 10, run_id: 'offline-jungle' }, session, () => {}))
+    .resolves.toMatchObject({ tracks: [expect.objectContaining({ id: 'A' })], exhausted: true, next_cursor: null });
+  await expect(localGenrePage({ kind: 'style', id: 'jungle', limit: 10, run_id: 'offline-jungle', exclude_ids: ['A'] }, session, () => {}))
+    .resolves.toMatchObject({ tracks: [], exhausted: true, next_cursor: null });
+  await expect(localGenrePage({ kind: 'style', id: 'trap', limit: 10, run_id: 'offline-trap' }, session, () => {}))
+    .resolves.toMatchObject({ tracks: [expect.objectContaining({ id: 'D' })], exhausted: true });
+});
+
+test('genre page cursors become stale when an eligible download is deleted', async () => {
+  const session = await login('genre-stale', { origin: 'https://genre-stale.test', userId: 'genre-user' });
+  await publishTrack(session, { id: 'A' });
+  await publishTrack(session, { id: 'B' });
+  await saveGenreProjection(genreProjection, session, () => {}, () => true);
+  const first = await localGenrePage({ kind: 'style', id: 'jungle', limit: 1, run_id: 'delete-run' }, session, () => {});
+  expect(first).toMatchObject({ exhausted: false, next_cursor: expect.any(String) });
+
+  removeDownloadedTrack(session, 'B');
+  await expect(localGenrePage({ kind: 'style', id: 'jungle', limit: 1, run_id: 'delete-run', cursor: first.next_cursor }, session, () => {}))
+    .rejects.toMatchObject({ status: 409 });
+});
+
+test('genre projection survives database reopen and remains isolated by account', async () => {
+  const ownerA = { origin: 'https://genre-owner.test', userId: 'A' };
+  const sessionA = await login('genre-owner-A', ownerA);
+  await publishTrack(sessionA, { id: 'A' });
+  await saveGenreProjection(genreProjection, sessionA, () => {}, () => true);
+
+  closeOfflineSession();
+  mockReopenDatabase();
+  await persistOfflineActivation(sessionA);
+  expect(await openOfflineSession(sessionA, Date.now() + 60_000, () => true, jest.fn())).toBe(true);
+  const restored = getOfflineSession();
+  expect((await localGenreCatalog(restored, () => {})).styles).toHaveLength(1);
+
+  const sessionB = await login('genre-owner-B', { ...ownerA, userId: 'B' });
+  expect(await localGenreCatalog(sessionB, () => {})).toMatchObject({ version: '', families: [], styles: [], memberships: {} });
 });

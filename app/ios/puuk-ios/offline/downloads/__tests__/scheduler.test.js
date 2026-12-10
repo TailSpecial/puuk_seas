@@ -22,6 +22,7 @@ function setup({ initialTransfers = [], policy = wifi } = {}) {
       if (!rows.has(jobId)) rows.set(jobId, { jobId, trackId, state: 'queued' });
       return { jobId };
     }),
+    readDownloadJob: jest.fn(async (_, jobId) => rows.get(jobId)),
     listDownloadJobs: jest.fn(async () => [...rows.values()]),
     saveDownloadSchedule: jest.fn(async (_, job) => rows.set(job.jobId, { ...rows.get(job.jobId), ...job })),
     reserveTransfer: jest.fn(async (_, jobId) => {
@@ -393,4 +394,32 @@ test('releases a pinned copy before ordinary eviction and native admission when 
     expect(promotion.stage).not.toHaveBeenCalled();
     expect(f.transport.start).toHaveBeenCalledTimes(1);
   } finally { scheduler.stop(); }
+});
+
+test.each([100, 1000])('reconciles the queue once after %i sequential collection mutations', async count => {
+  const f = setup({ policy: { ...wifi, connected: false } });
+  const scheduler = createDownloadScheduler(f.dependencies);
+  try {
+    await scheduler.batchMutations(async () => {
+      for (let i = 0; i < count; i++) {
+        await scheduler.enqueue(activation, String(i), 'playlist:test');
+      }
+      await scheduler.cancel(activation, 'job-0');
+      expect(f.index.listDownloadJobs).not.toHaveBeenCalled();
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(f.index.readDownloadJob).toHaveBeenCalledTimes(count + 1);
+    expect(f.index.listDownloadJobs).toHaveBeenCalledTimes(1);
+    expect(f.rows.get('job-0').state).toBe('cancelled');
+
+    await scheduler.batchMutations(async () => {
+      for (let i = 1; i < count; i++) await scheduler.cancel(activation, 'job-' + i);
+      expect(f.index.listDownloadJobs).toHaveBeenCalledTimes(1);
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(f.index.listDownloadJobs).toHaveBeenCalledTimes(2);
+    expect([...f.rows.values()].every(job => job.state === 'cancelled')).toBe(true);
+  } finally {
+    scheduler.stop();
+  }
 });

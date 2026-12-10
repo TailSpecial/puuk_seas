@@ -8,13 +8,15 @@ import {
   readCollection,
   readMediaKey,
   readPlayableIds,
-  listDownloadJobs,
+  readDownloadStates,
+  cancellableDownloadJobId,
   cleanupUnretainedMedia,
   retryMediaCleanup,
 } from '..';
 import { ownerKey, notifyOfflineIndex } from '../session';
 import { offlineDatabase } from '../storage';
 import {
+  batchBackgroundDownloads,
   enqueueBackgroundDownload,
   cancelBackgroundDownload,
 } from '../downloads/runtime';
@@ -53,7 +55,11 @@ const idOf = (track) => {
   return id == null ? null : String(id);
 };
 
-async function reconcile(session, db, owner, ids) {
+function reconcile(session, db, owner, ids) {
+  return batchBackgroundDownloads(() => reconcileTracks(session, db, owner, ids));
+}
+
+async function reconcileTracks(session, db, owner, ids) {
   // Most operations below resume as microtasks around synchronous SQLite/file reads.
   // Give queued touches a turn while restoring a large library.
   const excluded = await excludedDownloads(session);
@@ -79,12 +85,9 @@ async function reconcile(session, db, owner, ids) {
         );
       }
     } else {
-      const jobs = await listDownloadJobs(session);
-      const job = jobs.find(
-        (item) => String(item.trackId) === id && item.state !== 'ready',
-      );
-      if (job && isOfflineSessionCurrent(session))
-        await cancelBackgroundDownload(session, job.jobId);
+      const jobId = await cancellableDownloadJobId(session, id);
+      if (jobId && isOfflineSessionCurrent(session))
+        await cancelBackgroundDownload(session, jobId);
       if (isOfflineSessionCurrent(session))
         await cleanupUnretainedMedia(session, id);
     }
@@ -333,12 +336,9 @@ export async function isCollectionSaved(session, key) {
 }
 export async function collectionProgress(session, tracks) {
   const ids = tracks.map(idOf);
-  const [jobs, ready] = await Promise.all([listDownloadJobs(session), readPlayableIds(session, ids)]);
-  const jobStates = new Map();
-  for (const job of jobs) {
-    const id = String(job.trackId);
-    if (!jobStates.has(id)) jobStates.set(id, job.state);
-  }
+  const [jobStates, ready] = await Promise.all([
+    readDownloadStates(session, ids), readPlayableIds(session, ids),
+  ]);
   const states = ids.map(trackId => ({
     trackId,
     state: ready.has(trackId) ? 'ready' : jobStates.get(trackId) || 'queued',

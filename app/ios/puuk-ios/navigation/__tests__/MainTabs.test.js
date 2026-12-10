@@ -166,4 +166,32 @@ describe('MainTabsScreen on the system tab bar', () => {
     expect(Haptics.selectionAsync).not.toHaveBeenCalled();
     await act(async () => renderer.unmount());
   });
+  test('passes genre catalog, offline state, retry and navigation context to SearchScreen', async () => {
+    const catalog = { families: [{ id: 'electronic' }], styles: [] };
+    const onRetryGenreCatalog = jest.fn();
+    const onPlayGenre = jest.fn();
+    const { renderer, root } = await renderTabs(
+      <MainTabsScreen
+        {...PROPS}
+        genreCatalog={catalog}
+        genreCatalogLoading
+        onRetryGenreCatalog={onRetryGenreCatalog}
+        genreCatalogError={false}
+        genreOffline
+        onPlayGenre={onPlayGenre}
+      />,
+    );
+    const search = root.findByType('SearchScreen');
+    expect(search.props).toMatchObject({
+      genreCatalog: catalog,
+      genreCatalogLoading: true,
+      genreCatalogError: false,
+      genreOffline: true,
+      onRetryGenreCatalog,
+      onPlayGenre,
+      isFocused: false,
+    });
+    expect(search.props.onOpenGenre).toEqual(expect.any(Function));
+    await act(async () => renderer.unmount());
+  });
 });

@@ -1,3 +1,4 @@
+import { useCollectionCover } from '../../shared/media/collectionCover';
 import { markTabTrace } from '../../shared/diagnostics/tabTrace';
 import { useLanguage, useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
@@ -71,6 +72,8 @@ const libraryFilters = [
   { value: 'playlist', label: 'playlists', emptyLabel: 'libraryNoPlaylists' },
   { value: 'artist', label: 'artists', emptyLabel: 'libraryNoArtists' },
 ];
+const gridInset = 20;
+const gridGap = 12;
 const librarySortLabels = ['librarySortByDate', 'librarySortByName'];
 const secondaryControlLabel = Platform.OS === 'ios' ? PlatformColor('secondaryLabel') : libraryColors.secondaryText;
 
@@ -110,6 +113,8 @@ function LibraryCollectionCard({
   title,
   detail,
   cover,
+  coverWidth,
+  framed,
   symbol,
   fallback,
   accentColor,
@@ -124,9 +129,9 @@ function LibraryCollectionCard({
       activeOpacity={0.7}
       onPress={onPress}
     >
-      <View style={styles.playlistCardCover}>
+      <View style={[styles.playlistCardCover, framed && styles.artistCoverFrame]}>
         {cover ? (
-          <CoverImage source={cover} style={styles.playlistCardImage} />
+          <CoverImage source={cover} style={styles.playlistCardImage} previewWidth={coverWidth} />
         ) : (
           <LibrarySymbol name={symbol} fallback={fallback} size={32} color={accentColor} />
         )}
@@ -167,8 +172,15 @@ export default function LibraryScreen({
   const language = useLanguage();
   const styles = useThemedStyles(createStyles);
   const actionColor = useLibraryAccent();
+  const favoritesCover = useCollectionCover('favorites');
+  const downloadsCover = useCollectionCover('downloads');
   const { favorites, setFavorites, history, setHistory } = useLibraryListening();
   const { width, fontScale } = useWindowDimensions();
+  const [layoutWidth, setLayoutWidth] = useState(width);
+  const onLibraryLayout = useCallback(({ nativeEvent: { layout } }) => {
+    if (layout.width > 0) setLayoutWidth(layout.width);
+  }, []);
+  const coverWidth = (layoutWidth - 2 * gridInset - gridGap) / 2;
   const recentColumns = useMemo(() => chunkTracksIntoColumns(history.slice(0, 8)), [history]);
   const columnWidth = recentColumns.length > 1 ? Math.round((width - 40) * 0.90) : width - 40;
   const [playlists, setPlaylists] = useState([]);
@@ -192,16 +204,14 @@ export default function LibraryScreen({
   const offline = useMemo(() => {
     if (!downloads) return null;
     const ready = new Map();
-    let cover;
     for (const { progress, tracks } of downloads.collections) {
       progress.tracks.forEach(({ trackId, state }, index) => {
         if (state !== 'ready') return;
         const track = tracks?.[index];
         if (!ready.has(trackId) || track) ready.set(trackId, track);
-        cover ||= track?.coverArt;
       });
     }
-    return { count: ready.size, cover, tracks: [...ready.values()].filter(Boolean) };
+    return { count: ready.size, tracks: [...ready.values()].filter(Boolean) };
   }, [downloads]);
 
   const collections = useMemo(() => {
@@ -573,7 +583,7 @@ export default function LibraryScreen({
       onPress={() => navigation.navigate('Album', { albumId: album.id })}
     >
       <View style={styles.playlistCardCover}>
-        <CoverImage source={album.coverArt} style={styles.playlistCardImage} />
+        <CoverImage source={album.coverArt} style={styles.playlistCardImage} previewWidth={coverWidth} />
       </View>
       <Text style={styles.playlistCardTitle} numberOfLines={2}>{musicLabel(album.title, translate)}</Text>
       <Text style={styles.playlistCardSubtitle} numberOfLines={1}>{musicLabel(album.album_artist || album.artist, translate)}</Text>
@@ -602,7 +612,7 @@ export default function LibraryScreen({
     >
       <View style={styles.playlistCardCover}>
         {playlist.coverArt ? (
-          <CoverImage source={playlist.coverArt} style={styles.playlistCardImage} />
+          <CoverImage source={playlist.coverArt} style={styles.playlistCardImage} previewWidth={coverWidth} />
         ) : (
           <LibrarySymbol name="music.note.list" fallback="musical-notes-outline" size={32} />
         )}
@@ -648,7 +658,7 @@ export default function LibraryScreen({
       key: 'favorites',
       title: favoritesTitle,
       detail: translate('trackCount', { count: favorites.length }),
-      cover: favorites.find((track) => track.coverArt)?.coverArt,
+      cover: favoritesCover,
       symbol: 'heart.fill',
       fallback: 'heart',
       onPress: () => navigation.navigate('Playlist', { playlistId: 'favorites', playlistName: favoritesTitle }),
@@ -657,7 +667,7 @@ export default function LibraryScreen({
       key: 'downloaded',
       title: translate('downloaded'),
       detail: offline ? translate('libraryOfflineCount', { count: translate('trackCount', { count: offline.count }) }) : null,
-      cover: offline?.cover,
+      cover: downloadsCover,
       symbol: 'arrow.down.circle',
       fallback: 'arrow-down-circle-outline',
       onPress: () => navigation.navigate('Downloaded'),
@@ -668,6 +678,8 @@ export default function LibraryScreen({
     if (item.type === 'artist') {
       return (
         <LibraryCollectionCard
+          coverWidth={coverWidth}
+          framed
           title={item.title}
           detail={translate('artist')}
           cover={item.entity.artwork_url}
@@ -681,7 +693,7 @@ export default function LibraryScreen({
     if (item.type === 'album') return renderAlbumCard(item.entity);
     if (item.type === 'playlist') return renderPlaylistCard(item.entity);
     const { key, ...card } = item;
-    return <LibraryCollectionCard {...card} accentColor={actionColor} />;
+    return <LibraryCollectionCard {...card} coverWidth={coverWidth} accentColor={actionColor} />;
   };
   const renderCollectionPair = (pair) => (
     <View style={[styles.gridRow, styles.featuredRow]}>
@@ -755,7 +767,7 @@ export default function LibraryScreen({
   );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onLibraryLayout}>
       {!!currentUser && (
         <View style={[styles.groupedSurface, styles.searchField]}>
           <LibrarySymbol name="magnifyingglass" fallback="search" size={18} />
@@ -908,7 +920,7 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       color: colors.textPrimary,
     },
     scrollContent: {
-      paddingHorizontal: spacing.gutter,
+      paddingHorizontal: gridInset,
       paddingTop: spacing.xs,
     },
     sectionHeader: {
@@ -1027,7 +1039,7 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       fontWeight: '600',
     },
     gridRow: {
-      marginHorizontal: -6,
+      marginHorizontal: -gridGap / 2,
       justifyContent: 'center',
     },
     featuredRow: {
@@ -1035,7 +1047,7 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     },
     gridCell: {
       width: '50%',
-      paddingHorizontal: 6,
+      paddingHorizontal: gridGap / 2,
       paddingBottom: spacing.lg,
     },
     playlistCardCover: {
@@ -1053,6 +1065,12 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
     playlistCardImage: {
       width: '100%',
       height: '100%',
+    },
+    artistCoverFrame: {
+      borderRadius: '50%',
+      borderCurve: 'circular',
+      borderWidth: 1,
+      borderColor: colors.surfaceRaised,
     },
     playlistCardTitle: {
       ...typography.callout,

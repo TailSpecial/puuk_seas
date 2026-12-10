@@ -142,7 +142,7 @@ static void prepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames,
   s->applied = UINT64_MAX;
   s->fade = 0;
   s->reverbSeen = false;
-  s->curve = (PUEQCurve){.flat = true, .preamp = 1};
+  s->curve = (PUEQCurve){.preamp = 1};
   s->previous = s->curve;
   PUAudioLevelMeterInit(&s->meter, s->rate);
 }
@@ -199,7 +199,7 @@ static void process(MTAudioProcessingTapRef tap, CMItemCount requested,
     PUEQCurve nextCurve = PUEQMakeCurve(gains, s->rate);
     s->previous = s->curve;
     s->curve = nextCurve;
-    if (s->previous.flat && s->curve.flat) {
+    if (s->previous.activeCount == 0 && s->curve.activeCount == 0) {
       s->fade = 0;
     } else {
       memcpy(s->previousDelays, s->delays, s->channels * PU_EQ_BANDS * sizeof(PUEQDelay));
@@ -211,7 +211,7 @@ static void process(MTAudioProcessingTapRef tap, CMItemCount requested,
 
   unsigned reverbPercent = atomic_load_explicit(s->reverbPercent, memory_order_relaxed);
   if (reverbPercent > 0) s->reverbSeen = true;
-  const bool eqActive = !s->curve.flat || s->fade > 0;
+  const bool eqActive = s->curve.activeCount > 0 || s->fade > 0;
   const bool reverbActive = (s->reverbs != NULL) && (reverbPercent > 0 || s->reverbSeen);
 
   if (eqActive || reverbActive) {

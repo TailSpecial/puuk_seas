@@ -1159,7 +1159,7 @@ export class PlaybackCoordinator {
         this._loadedAttemptId = event.sourceAttemptId;
         void this._applyPendingUserSeek(player);
       }
-      return { accepted: true, didStart: false, didFinish: false };
+      return this._acceptedStatus();
     }
 
     // Native system resume: strictly newer play revision required
@@ -1206,7 +1206,7 @@ export class PlaybackCoordinator {
         }
         this._cancelRetry('user_seekIntent');
       }
-      return { accepted: true, didStart: false, didFinish: false };
+      return this._acceptedStatus();
     }
 
     if (event.nativeEvent === 'loaded') {
@@ -1216,7 +1216,7 @@ export class PlaybackCoordinator {
         this._loadedCompletionCallback = null;
       }
       void this._applyPendingUserSeek(player);
-      return { accepted: true, didStart: false, didFinish: false };
+      return this._acceptedStatus();
     }
 
     if (event.nativeEvent === 'seek') {
@@ -1240,14 +1240,14 @@ export class PlaybackCoordinator {
         this._hasStableProof = false;
         this._notifyState();
       }
-      return { accepted: true, didStart: false, didFinish: false };
+      return this._acceptedStatus();
     }
 
     if (!sourceError && event.isLoaded === true) {
       this._loadedAttemptId = event.sourceAttemptId;
       if (this._pendingUserSeek != null) {
         void this._applyPendingUserSeek(player);
-        if (event.nativeEvent === 'progress') return { accepted: true, didStart: false, didFinish: false };
+        if (event.nativeEvent === 'progress') return this._acceptedStatus();
       }
     }
 
@@ -1391,7 +1391,12 @@ export class PlaybackCoordinator {
       }
     }
 
-    return { accepted: true, didStart, didFinish };
+    return this._acceptedStatus(didStart, didFinish);
+  }
+
+  _acceptedStatus(didStart = false, didFinish = false) {
+    const { requestId, intent } = this.current;
+    return { accepted: true, didStart, didFinish, requestId, intent };
   }
 
   destroy() {

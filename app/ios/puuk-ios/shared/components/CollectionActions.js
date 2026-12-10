@@ -17,6 +17,36 @@ function IconSurface({ filled, children }) {
   );
 }
 
+export function CollectionPlayButton({
+  label,
+  accessibilityLabel = label,
+  onPress,
+  disabled = false,
+  playing = false,
+  style,
+}) {
+  const { colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[
+        styles.playButton,
+        styles.filledAction,
+        disabled && styles.actionDisabled,
+        style,
+      ]}
+    >
+      <Ionicons name={playing ? 'pause' : 'play'} size={17} color={colors.onAccent} />
+      <Text style={styles.playLabel}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
 export default function CollectionActions({
   trackCount,
   onPlay,
@@ -81,23 +111,11 @@ export default function CollectionActions({
           <ShuffleIcon size={20} color={colors.textPrimary} />
         </IconSurface>
       </TouchableOpacity>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={translate('playPlaylist')}
-        accessibilityState={{ disabled: trackCount === 0 }}
+      <CollectionPlayButton
+        label={translate('playPlaylist')}
         disabled={trackCount === 0}
         onPress={onPlay}
-        style={[
-          styles.playButton,
-          styles.filledAction,
-          trackCount === 0 && styles.actionDisabled,
-        ]}
-      >
-        <Ionicons name="play" size={17} color={colors.onAccent} />
-        <Text style={styles.playLabel}>
-          {translate('playPlaylist')}
-        </Text>
-      </TouchableOpacity>
+      />
       {libraryAction}
     </View>
   );

@@ -396,6 +396,8 @@ def generate_genre_playlist(
     exclude_ids: Optional[set[str]] = None,
     base_url: str = "",
     catalog: Optional[list[dict]] = None,
+    target_genres: Optional[set[str]] = None,
+    preserve_full_coverage: bool = False,
 ) -> list[dict]:
     """Персональная пачка треков одного жанра.
 
@@ -406,10 +408,12 @@ def generate_genre_playlist(
     альтернатив (>= MIN_SECTION_TRACKS), иначе возвращаются в пачку.
     catalog позволяет переиспользовать одну выгрузку каталога на запрос.
     """
-    target = normalize_genre(genre)
-    if limit <= 0 or not target:
+    target = normalize_genre(genre) if genre else None
+    target_keys = {normalize_genre(item).casefold() for item in (target_genres or set()) if normalize_genre(item)}
+    if target:
+        target_keys.add(target.casefold())
+    if limit <= 0 or not target_keys:
         return []
-    target_key = target.casefold()
 
     dislike_ids = db.get_user_dislike_ids(user_id)
     exclude = set(exclude_ids or set())
@@ -420,9 +424,15 @@ def generate_genre_playlist(
     resolver = _ArtistResolver()
     recent_artist_counts = resolver.recent_counts(user_id)
 
-    candidates = _genre_candidates(target_key, dislike_ids, exclude, catalog=catalog)
-    # Guard жанра: последняя линия защиты от треков с чужим/пустым genre.
-    candidates = [t for t in candidates if _track_in_genre(t, target_key)]
+    candidates = []
+    seen_candidate_ids = set()
+    for track in (catalog if catalog is not None else db.get_catalog_tracks()):
+        track_id = str(track["id"])
+        if track_id in seen_candidate_ids or track_id in dislike_ids or track_id in exclude:
+            continue
+        if any(name.casefold() in target_keys for name, _ in get_effective_genres(track)):
+            candidates.append(track)
+            seen_candidate_ids.add(track_id)
     if not candidates:
         return []
     candidate_by_id = {str(t["id"]): t for t in candidates}
@@ -430,7 +440,7 @@ def generate_genre_playlist(
 
     # Свежие прослушивания исключаются, если без них хватает альтернатив.
     non_fresh = [t for t in candidates if str(t["id"]) not in fresh_ids]
-    if len(non_fresh) >= MIN_SECTION_TRACKS:
+    if not preserve_full_coverage and len(non_fresh) >= MIN_SECTION_TRACKS:
         candidates = non_fresh
         candidate_by_id = {str(t["id"]): t for t in candidates}
 

@@ -75,7 +75,7 @@ async function directoryBytes(uri) {
   return info.exists ? info.size : 0;
 }
 
-async function inventory(db, session, operation) {
+async function inventory(db, session, operation, trackProgress = false) {
   const root = getOfflineRootUri();
   const mediaUri = new Directory(root, 'media').uri;
   const coversUri = new Directory(root, 'covers').uri;
@@ -87,17 +87,20 @@ async function inventory(db, session, operation) {
     // reading the current transfer rows so the published file is still charged.
     if (revision !== mediaRevision) continue;
     if (!isOfflineSessionCurrent(session)) break;
-    return measureTabTraceSync(operation, () => accountStorage(db, root, mediaBytes, coverBytes));
+    return measureTabTraceSync(operation, () => accountStorage(db, root, mediaBytes, coverBytes, trackProgress));
   }
   return null;
 }
 
-function accountStorage(db, root, mediaBytes, coverBytes) {
+function accountStorage(db, root, mediaBytes, coverBytes, trackProgress) {
   const staging = measureTabTraceSync('budget.staging-files', () => fileSizes(new Directory(root, 'staging')));
   const lyricsBytes = measureTabTraceSync('budget.lyrics-bytes', () => db.getFirstSync(
     'SELECT coalesce(sum(length(CAST(result AS BLOB))), 0) AS bytes FROM lyrics',
   ).bytes);
   const ordinary = measureTabTraceSync('budget.audio-cache-files', () => cache?.files() || new Map());
+  // Only the downloads screen needs a live byte count between inventories.
+  const live = trackProgress ? [] : null;
+  const knownOperations = live && new Set();
   let transferBytes = sum(staging.values()) + nativeBytes;
   let cacheBytes = sum(ordinary.values());
   let reservedBytes = 0;
@@ -114,6 +117,11 @@ function accountStorage(db, root, mediaBytes, coverBytes) {
       mediaBytes -= finalBytes;
       transferBytes += finalBytes;
     }
+    if (live) {
+      knownOperations.add(row.operation_id);
+      const baseline = stagedBytes + finalBytes || progress;
+      live.push(() => (sizeOf(stage) + sizeOf(final) || nativeProgress.get(row.operation_id) || 0) - baseline);
+    }
     const written = Math.max(stagedBytes, finalBytes) || progress;
     reservedBytes += Math.max(0, row.expected_bytes - written);
   }
@@ -126,6 +134,9 @@ function accountStorage(db, root, mediaBytes, coverBytes) {
       written += bytes;
     }
     const observed = written || reservation.progress;
+    if (live) {
+      live.push(() => (sum(reservation.files.map(sizeOf)) || reservation.progress) - observed);
+    }
     transferBytes += observed;
     reservedBytes += Math.max(0, reservation.bytes - observed);
   }
@@ -146,6 +157,7 @@ function accountStorage(db, root, mediaBytes, coverBytes) {
     availableDiskBytes - reservedBytes - OFFLINE_DISK_MARGIN_BYTES,
   );
   return {
+    ...(live && { readProgressUsedBytes: progressReader(usedBytes, live, knownOperations) }),
     limitBytes,
     usedBytes,
     accountedBytes,
@@ -163,11 +175,25 @@ function accountStorage(db, root, mediaBytes, coverBytes) {
   };
 }
 
-export async function readStorageBudget(session = getOfflineSession()) {
+// The transfer deltas are valid only against the inventory that captured them.
+// A changed reservation or an unaccounted native task requires a fresh inventory.
+function progressReader(usedBytes, deltas, operations) {
+  const revision = mediaRevision;
+  const activeReservations = [...reservations.entries()];
+  const knownTransfers = () => [...nativeProgress.keys()].every(id => operations.has(id));
+  if (!knownTransfers()) return () => null;
+  return () => {
+    if (revision !== mediaRevision || !knownTransfers() || reservations.size !== activeReservations.length ||
+        activeReservations.some(([key, item]) => reservations.get(key) !== item)) return null;
+    return usedBytes + sum(deltas.map(delta => delta()));
+  };
+}
+
+export async function readStorageBudget(session = getOfflineSession(), { trackProgress = false } = {}) {
   if (!isOfflineSessionCurrent(session)) return null;
   const db = await offlineDatabase();
   if (!isOfflineSessionCurrent(session)) return null;
-  const budget = await inventory(db, session, 'budget.read');
+  const budget = await inventory(db, session, 'budget.read', trackProgress);
   if (!budget || !isOfflineSessionCurrent(session)) return null;
   const waiting = db.getAllSync(
     "SELECT schedule_state FROM job WHERE owner=? AND activation_id=? AND schedule_state IN ('space','network')",

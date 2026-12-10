@@ -319,12 +319,16 @@ export class AudioCache {
           const reservation = this._publication.catch(() => {}).then(() => {
             check();
             let total = Object.values(this.manifest).reduce((n, e) => n + e.size, 0) + this.reservedBytes + d.contentLength;
-            for (const [key, e] of Object.entries(this.manifest).sort((a,b) => a[1].lastAccessed - b[1].lastAccessed)) {
-              if (total <= this.maxSizeBytes) break;
-              if (this.pinned.has(e.uri) || e.trackId === this.activeTrackId || this.protectedTrackIds.has(e.trackId)) continue;
-              safeDelete(new File(e.uri)); delete this.manifest[key]; total -= e.size;
+            if (total > this.maxSizeBytes) {
+              for (const [key, e] of Object.entries(this.manifest).sort((a, b) => a[1].lastAccessed - b[1].lastAccessed)) {
+                if (this.pinned.has(e.uri) || e.trackId === this.activeTrackId || this.protectedTrackIds.has(e.trackId)) continue;
+                safeDelete(new File(e.uri));
+                delete this.manifest[key];
+                total -= e.size;
+                if (total <= this.maxSizeBytes) break;
+              }
+              if (total > this.maxSizeBytes) throw new MediaDeliveryError('space');
             }
-            if (total > this.maxSizeBytes) throw new MediaDeliveryError('space');
             this.reservedBytes += d.contentLength; reserved = d.contentLength;
           });
           this._publication = reservation;
@@ -386,20 +390,25 @@ export class AudioCache {
       const next = { ...this.manifest, [key]: entry };
       let total = Object.values(next).reduce((n, e) => n + e.size, 0);
       const evict = [];
-      for (const [k, e] of Object.entries(next).sort((a, b) => a[1].lastAccessed - b[1].lastAccessed)) {
-        if (total <= this.maxSizeBytes) break;
-        if (k === key || this.pinned.has(e.uri) || e.trackId === this.activeTrackId || this.protectedTrackIds.has(e.trackId)) continue;
-        delete next[k]; total -= e.size; evict.push(e.uri);
+      if (total > this.maxSizeBytes) {
+        for (const [k, e] of Object.entries(next).sort((a, b) => a[1].lastAccessed - b[1].lastAccessed)) {
+          if (k === key || this.pinned.has(e.uri) || e.trackId === this.activeTrackId || this.protectedTrackIds.has(e.trackId)) continue;
+          delete next[k];
+          total -= e.size;
+          evict.push(e.uri);
+          if (total <= this.maxSizeBytes) break;
+        }
+        if (total > this.maxSizeBytes) throw new MediaDeliveryError('space');
       }
-      if (total > this.maxSizeBytes) throw new MediaDeliveryError('space');
       if (Object.keys(next).length > 4096) throw new MediaDeliveryError('space');
       const data = JSON.stringify(next);
+      const expectedChecksum = checksum(data);
       const pending = new File(this.tempDir, `index-${this._nonce}-${++this._counter}.part`);
       const name = `index-${++this._sequence}-${this._nonce}-${this._counter}.json`;
       try {
-        pending.write(JSON.stringify({ format: 1, data, checksum: checksum(data), end: 'complete' }));
+        pending.write(JSON.stringify({ format: 1, data, checksum: expectedChecksum, end: 'complete' }));
         const readback = JSON.parse(await pending.text());
-        if (readback.data !== data || readback.checksum !== checksum(data)) throw new MediaDeliveryError('manifest');
+        if (readback.data !== data || readback.checksum !== expectedChecksum) throw new MediaDeliveryError('manifest');
         guard();
         // SDK rename is synchronous, refuses existing destination, same directory.
         // Stage in cacheDir via async move; only the final rename is the commit.

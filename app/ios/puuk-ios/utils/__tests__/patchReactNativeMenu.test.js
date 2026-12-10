@@ -83,6 +83,12 @@ describe('patch-react-native-menu', () => {
     expect(patched).toContain('willDisplayMenuForConfiguration:');
     expect(patched).toContain('newViewProps.puukDragUrl.c_str()');
     expect(patched).toContain('[self addInteraction:_rowDragInteraction]');
+    const menuLifecycle = patched.slice(patched.indexOf('willDisplayMenuForConfiguration:'),
+      patched.indexOf('- (void)updateRowDragWithURLString:'));
+    expect(menuLifecycle).toMatch(/_rowDragInteraction.enabled = NO;\s*\[self onOpenMenu\]/);
+    expect(menuLifecycle).toMatch(/_rowDragInteraction.enabled = YES;\s*\[self onCloseMenu\]/);
+    expect(patched).toContain('_rowDragInteraction.enabled = (_displayedRowMenu == nil);');
+    expect(patched).toContain('_rowDragInteraction.allowsSimultaneousRecognitionDuringLift = YES;');
     expect(patched).toContain('[self updateRowDragWithURLString:nil]');
     expect(patched).toContain('initWithObject:url');
     expect(patched).toContain('registerObject:url.absoluteString');

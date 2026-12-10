@@ -330,7 +330,7 @@ export async function readOfflineWaveStatus(session = getOfflineSession(), stora
 export function subscribeOfflineAvailability(listener) {
   const unsubscribe = subscribeOfflineIndex(listener);
   const settings = addSettingsListener(listener);
-  const bridge = subscribeBackgroundDownloadStatus(listener);
+  const bridge = subscribeBackgroundDownloadStatus(() => listener({ type: 'download-status' }));
   return () => {
     unsubscribe();
     settings();

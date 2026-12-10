@@ -551,12 +551,9 @@ export default function ArtistScreen({
   const renderTrack = (track, preview = false) => {
     const trackId = getTrackId(track);
     const playCount = track.play_count;
-    const meta = [
-      musicLabel(track.album, translate),
-      typeof playCount === 'number' && playCount > 0
-        ? translate('playCount', { count: playCount })
-        : null,
-    ].filter(Boolean).join(' · ');
+    const meta = typeof playCount === 'number' && playCount > 0
+      ? translate('playCount', { count: playCount })
+      : null;
     return (
       <TrackCard
         key={String(trackId)}

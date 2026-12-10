@@ -1,6 +1,6 @@
 import { useTranslation } from '../../shared/localization/useLanguage';
 import { musicLabel } from '../../shared/localization/musicLabel';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -26,10 +26,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { authFetch, SERVER_URL } from '../../shared/api/api';
 import { GlassSurface, useTheme, useThemedStyles } from '../../shared/theme';
+import { getSettings } from '../../shared/storage/settings';
 import {
   getTrackId,
   normalizeTrack,
 } from '../../shared/domain/trackAdapter';
+import { GenreMixSearchSection } from './GenreMixScreens';
+import { searchGenreStyles } from '../../shared/api/genreMixes';
 
 const emptyResults = { tracks: [], albums: [], artists: [], bestMatch: null };
 const previewTrackCount = 3;
@@ -48,7 +51,7 @@ function ArtistCard({ artist, onPress, index, accentColor, translate }) {
     activeOpacity={0.7}
     onPress={() => onPress(artist)}
     accessibilityRole="button"
-    accessibilityLabel={translate('artistCard', { name: musicLabel(artist.name, translate), tracks: translate('trackCount', { count: artist.track_count ?? 0 }) })}
+    accessibilityLabel={translate('artistCard', { name: musicLabel(artist.name, translate) })}
     testID={`artist-card-${artist.artist_id || artist.id}`}
   >
     <View style={styles.artistAvatar}>
@@ -62,9 +65,6 @@ function ArtistCard({ artist, onPress, index, accentColor, translate }) {
     </View>
     <Text style={styles.artistName} numberOfLines={1} ellipsizeMode="tail">
       {musicLabel(artist.name, translate)}
-    </Text>
-    <Text style={styles.artistSub} numberOfLines={1} ellipsizeMode="tail">
-      {translate('trackCount', { count: artist.track_count ?? 0 })}
     </Text>
   </AnimatedTouchable>
   );
@@ -106,13 +106,11 @@ function SearchEntity({ type, item, featured, onPress, translate }) {
   const styles = useThemedStyles(createStyles);
   const isAlbum = type === 'album';
   const title = musicLabel(isAlbum ? item.title : item.name, translate);
-  const detail = isAlbum
-    ? musicLabel(item.album_artist || item.artist, translate)
-    : translate('trackCount', { count: item.track_count ?? 0 });
+  const detail = isAlbum ? musicLabel(item.album_artist || item.artist, translate) : null;
   const image = item.artwork_url || item.coverArt;
   const accessibilityLabel = isAlbum
     ? translate('albumCard', { title, artist: detail })
-    : translate('artistCard', { name: title, tracks: detail });
+    : translate('artistCard', { name: title });
   const pressProps = { onPress: () => onPress(item), activeOpacity: 0.7, accessibilityRole: 'button', accessibilityLabel };
   const contents = featured ? (
     <>
@@ -167,6 +165,14 @@ export default function SearchScreen({
   onPressEllipsis,
   currentTrack,
   isPlaying,
+  onOpenGenre,
+  returningGenreId,
+  genreCatalog = null,
+  genreCatalogLoading = false,
+  genreCatalogError = false,
+  genreOffline = false,
+  isFocused = true,
+  onRetryGenreCatalog,
 }) {
   const translate = useTranslation();
   const { colors, radii } = useTheme();
@@ -174,18 +180,21 @@ export default function SearchScreen({
   const accentColor = colors.accent;
   const [searchQuery, setSearchQuery] = useState('');
   const [inputFocused, setInputFocused] = useState(false);
+  const [searchVisible, setSearchVisible] = useState(isFocused);
   const [results, setResults] = useState(emptyResults);
   const { history, isRestoring, save, clear } = useSearchHistory();
   const [clearError, setClearError] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState(null);
+  const [scrollOffset, setScrollOffset] = useState(0);
 
   const searchTimerRef = useRef(null);
   const searchInputRef = useRef(null);
   const scrollViewRef = useRef(null);
   const abortControllerRef = useRef(null);
   const latestRequestIdRef = useRef(0);
+  const matchedGenreStyles = useMemo(() => searchGenreStyles(genreCatalog, searchQuery), [genreCatalog, searchQuery]);
 
   useEffect(() => {
     const unsubscribePress = navigation.addListener('tabPress', () => {
@@ -196,15 +205,19 @@ export default function SearchScreen({
       scrollViewRef.current?.scrollTo({ y: 0, animated: true });
       searchInputRef.current?.focus();
     });
+    setSearchVisible(navigation.isFocused?.() ?? isFocused);
+    const unsubscribeFocus = navigation.addListener('focus', () => setSearchVisible(true));
     const unsubscribeBlur = navigation.addListener('blur', () => {
+      setSearchVisible(false);
       searchInputRef.current?.blur();
       setInputFocused(false);
     });
     return () => {
       unsubscribePress();
+      unsubscribeFocus();
       unsubscribeBlur();
     };
-  }, [navigation]);
+  }, [navigation, isFocused]);
 
   useEffect(() => {
     const subscription = Keyboard.addListener('keyboardDidHide', () => {
@@ -342,7 +355,7 @@ export default function SearchScreen({
   const heading = (label) => <Text accessibilityRole="header" style={styles.sectionTitle}>{translate(label)}</Text>;
   const hasHistory = history.queries.length > 0 || history.findings.length > 0;
   const showStart = !searchQuery.trim();
-  const showHistory = showStart && inputFocused;
+  const showHistory = Boolean(searchQuery.trim()) && inputFocused;
   const historyHeader = (title, label, section) => (
     <View style={styles.historyHeader}>
       <Text accessibilityRole="header" style={[styles.sectionTitle, styles.historyTitle]}>
@@ -411,6 +424,8 @@ export default function SearchScreen({
           { paddingBottom: showHistory ? 16 : currentTrack ? 100 : 70 },
         ]}
         showsVerticalScrollIndicator={false}
+        onScroll={(event) => setScrollOffset(event.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         alwaysBounceVertical
@@ -462,13 +477,18 @@ export default function SearchScreen({
             )}
           </>
         )}
-        {showStart && (!inputFocused || (!isRestoring && !hasHistory)) && (
-          <View style={styles.initialState}>
-            <View style={styles.initialIconContainer}>
-              <Ionicons name="search" size={44} color={colors.textTertiary} />
-            </View>
-            <Text style={styles.initialTitle}>{translate('findMusic')}</Text>
-            <Text style={styles.initialHint}>{translate('searchInstructions')}</Text>
+        {showStart && <GenreMixSearchSection catalog={genreCatalog} loading={genreCatalogLoading} error={genreCatalogError} offline={genreOffline} onRetry={onRetryGenreCatalog} onOpen={onOpenGenre} returningGenreId={returningGenreId} scrollOffset={scrollOffset} isActive={searchVisible} />}
+        {!!searchQuery.trim() && matchedGenreStyles.length > 0 && (
+          <View style={styles.sectionBlock} testID="genre-style-results">
+            <Text accessibilityRole="header" style={styles.sectionTitle}>{translate('genreMixStyles')}</Text>
+            {matchedGenreStyles.map((style) => {
+              const label = (getSettings().language === 'ru' ? style.name_ru : style.name_en) || style.name_en || style.name_ru;
+              return <TouchableOpacity key={style.id} style={styles.queryRow} accessibilityRole="button" accessibilityLabel={label} onPress={() => onOpenGenre?.(style)}>
+                <Ionicons name="musical-note" size={19} color={accentColor} />
+                <Text numberOfLines={1} style={[styles.entityTitle, styles.entityText]}>{label}</Text>
+                <Ionicons name="chevron-forward" size={17} color={colors.textSecondary} />
+              </TouchableOpacity>;
+            })}
           </View>
         )}
 
@@ -710,13 +730,6 @@ const createStyles = ({ colors, radii, spacing, typography }) => StyleSheet.crea
     fontWeight: '600',
     textAlign: 'center',
     width: '100%',
-    marginBottom: 2,
-  },
-  artistSub: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    textAlign: 'center',
-    width: '100%',
   },
 
   // ── Album Card ──
@@ -749,34 +762,6 @@ const createStyles = ({ colors, radii, spacing, typography }) => StyleSheet.crea
     color: colors.textSecondary,
     fontSize: 11,
     width: '100%',
-  },
-
-  // ── Initial State ──
-  initialState: {
-    alignItems: 'center',
-    paddingTop: 80,
-    gap: 12,
-  },
-  initialIconContainer: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-  },
-  initialTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  initialHint: {
-    fontSize: 14,
-    color: colors.textTertiary,
-    textAlign: 'center',
   },
 
   // ── Loading ──

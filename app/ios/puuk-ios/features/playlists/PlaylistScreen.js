@@ -1,3 +1,4 @@
+import { useCollectionCover } from '../../shared/media/collectionCover';
 import { formatMixTitle } from '../../shared/localization/formatMixTitle';
 import { musicLabel } from '../../shared/localization/musicLabel';
 import { useTranslation } from '../../shared/localization/useLanguage';
@@ -150,10 +151,6 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       alignItems: 'center',
       backgroundColor: colors.surface,
     },
-    favoritesCoverPlaceholder: {
-      backgroundColor: colors.accentSoft,
-      borderColor: colors.accentGlow,
-    },
     playlistTitleText: {
       ...typography.title1,
       color: colors.textPrimary,
@@ -249,6 +246,7 @@ export default function PlaylistScreen({
     isReadOnly,
   } = route?.params || {};
   const isFavorites = playlistId === 'favorites';
+  const favoritesCover = useCollectionCover('favorites');
   const hasInitialTracks =
     Array.isArray(initialTracks) && initialTracks.length > 0;
   const isCustomOrReadOnly = Boolean(isReadOnly || hasInitialTracks);
@@ -261,13 +259,14 @@ export default function PlaylistScreen({
   const [tracks, setTracks] = useState(hasInitialTracks ? initialTracks : []);
   const [isLoading, setIsLoading] = useState(!hasInitialTracks);
   const coverTrack = tracks[0];
-  const coverSource = customCoverArt || ((isFavorites || isRegularPlaylist || hasInitialTracks) && coverTrack?.coverArt);
+  const coverSource = isFavorites
+    ? favoritesCover
+    : customCoverArt || ((isRegularPlaylist || hasInitialTracks) && coverTrack?.coverArt);
   const [coverColor] = useTrackCoverColors(
     isRegularPlaylist && coverSource && coverSource === coverTrack?.coverArt ? coverTrack : null,
     null,
     isRegularPlaylist && !isLoading,
   );
-  const accentColor = colors.accent;
 
   const [downloadRequest, setDownloadRequest] = useState(null);
   const pendingDownload = useRef(null);
@@ -684,18 +683,8 @@ export default function PlaylistScreen({
   const cover = coverSource ? (
     <CoverImage source={coverSource} version={coverSource === coverTrack?.coverArt ? coverTrack.cover_version : undefined} style={coverStyle} />
   ) : (
-    <View
-      style={[
-        coverStyle,
-        styles.coverPlaceholder,
-        isFavorites && styles.favoritesCoverPlaceholder,
-      ]}
-    >
-      <Ionicons
-        name={isFavorites ? 'heart' : 'list'}
-        size={isFavorites ? 30 : 52}
-        color={isFavorites ? accentColor : colors.textTertiary}
-      />
+    <View style={[coverStyle, styles.coverPlaceholder]}>
+      <Ionicons name="list" size={52} color={colors.textTertiary} />
     </View>
   );
   const trackCount = (

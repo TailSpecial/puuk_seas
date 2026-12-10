@@ -383,7 +383,8 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
 
     const covers = () => renderer.root.findAllByType('CoverImage');
     const compactCover = covers().find(({ props }) => props.style.width === 82);
-    expect(compactCover?.props.source).toBe('https://puuk.app/api/cover/0');
+    const favoritesCover = require('../../../assets/favorites-cover.jpg');
+    expect(compactCover?.props.source).toBe(favoritesCover);
     const titles = renderer.root.findAllByType('Text').filter(
       (node) => node.children.includes('Favorites'),
     );
@@ -427,8 +428,7 @@ describe('PlaylistScreen - Stage 8 Slice 5 track normalization & removal', () =>
 
     const flatListAfter = renderer.root.findByType(FlatList);
     expect(flatListAfter.props.data).toHaveLength(0);
-    expect(covers()).toHaveLength(0);
-    expect(renderer.root.findAllByType(Ionicons).some(({ props }) => props.name === 'heart')).toBe(true);
+    expect(covers().find(({ props }) => props.style.width === 82)?.props.source).toBe(favoritesCover);
   });
 
   test('поддерживает переданные готовые треки без запроса к API и без пункта удаления', async () => {

@@ -34,6 +34,46 @@ precondition(LyricSpring(row: 0, active: 2, manual: false).delay == 0.10)
 precondition(LyricSpring(row: 5, active: 2, manual: true).delay == 0)
 print("Passed lyrics timing, overlap, seek and motion checks.")
 
+// Compare the indexed callbacks with repainting every word (including VoiceOver's
+// fully mounted document). Word indices exclude punctuation but retain untimed words.
+func word(_ start: Double?, _ end: Double?) -> LyricSegment {
+  LyricSegment(text: "word", isWord: true, startMs: start, endMs: end)
+}
+let wordRows = [
+  LyricRow(type: nil, text: nil, time: 2, segments: [
+    word(2000, 3100), LyricSegment(text: ", ", isWord: false, startMs: nil, endMs: nil),
+    word(nil, nil), word(0, 9000), word(2600, 2600), word(3100, 3200)
+  ]),
+  LyricRow(type: nil, text: nil, time: 1, segments: [word(1800, 2300), word(2000, 3100)]),
+]
+let wordTimeline = LyricWordTimeline(rows: wordRows)
+let wordsByRow = wordRows.map { $0.segments!.filter(\.isWord) }
+let times: [Double] = [-1, 0, 50, 1800, 2000, 2000.1, 2300, 2600, 3100, 3200, 4100, 9000, 9500]
+for from in times {
+  for to in times {
+    var observed = wordsByRow.map { $0.map { _ in 0 } }
+    wordTimeline.forEachChanged(from: from, to: to) { observed[$0][$1] += 1 }
+    for (row, words) in wordsByRow.enumerated() {
+      for (i, segment) in words.enumerated() {
+        let changed = segment.progress(at: from) != segment.progress(at: to)
+        precondition(observed[row][i] == (changed ? 1 : 0))
+      }
+    }
+  }
+}
+let longSong: [LyricRow] = (0..<1000).map { i in
+  let start = Double(i) * 1000
+  return LyricRow(type: nil, text: nil, time: Double(i), segments: [word(start, start + 750)])
+}
+let longTimeline = LyricWordTimeline(rows: longSong)
+var changedWords = 0
+longTimeline.forEachChanged(from: 500100, to: 500116) { row, index in
+  precondition(row == 500 && index == 0)
+  changedWords += 1
+}
+precondition(changedWords == 1)
+print("Passed indexed word updates for overlaps, boundaries, gaps, seeks and 1000 mounted rows.")
+
 let bounds = LyricScrollBounds(anchor: 100, contentHeight: 1800, viewport: 800)
 precondition(bounds.top == -60 && bounds.bottom == 1600)
 precondition(bounds.drag(450) == 450)

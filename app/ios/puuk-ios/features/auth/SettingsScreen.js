@@ -135,6 +135,18 @@ export default function SettingsScreen({ navigation, currentUser }) {
           />
         </View>
         <View style={styles.rowDivider} />
+        <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+          <Text style={{ color: colors.textPrimary, fontSize: 15, fontWeight: '600', marginBottom: 8 }}>{t('genreMixEndTitle', lang)}</Text>
+          {['suggest', 'parent', 'stop'].map((mode) => (
+            <TouchableOpacity key={mode} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+              accessibilityRole="radio" accessibilityLabel={t(`genreMixEnd${mode}`, lang)} accessibilityState={{ selected: (settings.genreMixEndMode || 'suggest') === mode }}
+              onPress={() => updateSetting('genreMixEndMode', mode)}>
+              <Text style={{ color: colors.textSecondary, flex: 1 }}>{t(`genreMixEnd${mode}`, lang)}</Text>
+              {(settings.genreMixEndMode || 'suggest') === mode && <Ionicons name="checkmark" size={19} color={colors.accent} />}
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.rowDivider} />
         <TouchableOpacity
           accessibilityRole="button"
           style={styles.rowItem}

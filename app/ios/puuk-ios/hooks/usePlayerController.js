@@ -58,6 +58,8 @@ import {
 } from '../utils/queueIdentity';
 import { subscribeArtistCreditsUpdated } from '../shared/domain/artistCreditEvents';
 import defaultPlaybackCoordinator from '../utils/playbackCoordinator';
+import { getGenrePage } from '../shared/api/genreMixes';
+import { createGenrePass, readGenreBatch } from '../utils/genreMixPass';
 import { normalizeReverbMix } from '../utils/reverb';
 import { normalizePlaybackRate } from '../utils/playbackSpeed';
 import {
@@ -158,6 +160,18 @@ function capIds(ids, limit = MAX_EXCLUDE_IDS) {
   const valid = (ids || []).map(getTrackId).filter((id) => id !== null);
   const unique = [...new Set(valid.map((id) => String(id).trim()))];
   return unique.length > limit ? unique.slice(unique.length - limit) : unique;
+}
+
+async function playableOfflineEntries(tracks, session) {
+  if (!session) return [];
+  const rows = await Promise.all((tracks || []).map(async track => {
+    try {
+      return await readMediaKey(session, getTrackId(track)) ? track : null;
+    } catch {
+      return null;
+    }
+  }));
+  return rows.filter(Boolean);
 }
 
 /** URL /api/wave/queue с повторяющимися query-параметрами исключений. */
@@ -360,6 +374,22 @@ export default function usePlayerController({ setTracks }) {
     getCurrentNetworkPolicy()?.isConnected !== false &&
     !reconnectPendingRef.current && (ignoreBackoff || Date.now() >= waveRetryAtRef.current), []);
   const autoplayAfterQueueRef = useRef(false);
+  // Genre mixes have a cursor-backed source independent of the general wave.
+  // The queue contains the already fetched page plus any manual occurrences.
+  const genrePassRef = useRef(null);
+  const pendingGenrePassRef = useRef(null);
+  const genreRequestInFlightRef = useRef(null);
+  const [genreContinuation, setGenreContinuationState] = useState(null);
+  const genreContinuationRef = useRef(null);
+  const setGenreContinuation = useCallback((value) => {
+    genreContinuationRef.current = value;
+    setGenreContinuationState(value);
+  }, []);
+  const [genreError, setGenreError] = useState(null);
+  const pendingGenreStartRef = useRef(null);
+  useEffect(() => addSettingsListener((settings) => {
+    if (settings?.genreMixEndMode !== 'suggest') setGenreContinuation(null);
+  }), [setGenreContinuation]);
   const collectionTracksRef = useRef([]);
   const removedQueueIdsRef = useRef(new Set());
   const queueRequestRef = useRef(null);
@@ -385,6 +415,7 @@ export default function usePlayerController({ setTracks }) {
       const before = queueRef.current;
       const cycle = cycleTracksRef.current;
       invalidateQueueRequest();
+      if (genreContinuationRef.current) setGenreContinuation(null);
       setUpNextQueue(next);
       const upcoming = new Set(next);
       const previous = new Set(before);
@@ -407,7 +438,7 @@ export default function usePlayerController({ setTracks }) {
         setQueueUndo(undo);
       }
     },
-    [invalidateQueueRequest, setUpNextQueue],
+    [invalidateQueueRequest, setUpNextQueue, setGenreContinuation],
   );
 
   useEffect(() => {
@@ -453,6 +484,17 @@ export default function usePlayerController({ setTracks }) {
   );
 
   const clearQueue = useCallback(() => {
+    const clearingGenre = Boolean(genrePassRef.current);
+    genrePassRef.current = null;
+    pendingGenrePassRef.current = null;
+    pendingGenreStartRef.current = null;
+    genreRequestInFlightRef.current = null;
+    setGenreContinuation(null);
+    setGenreError(null);
+    if (clearingGenre) {
+      autoplayAfterQueueRef.current = false;
+      setAutoplayEnabled(false);
+    }
     if (queueRef.current.length) {
       const removed = queueRef.current;
       editQueue([], 'queueCleared');
@@ -461,8 +503,8 @@ export default function usePlayerController({ setTracks }) {
       cycleTracksRef.current = currentTrackRef.current
         ? [currentTrackRef.current]
         : [];
-    }
-  }, [editQueue]);
+    } else invalidateQueueRequest();
+  }, [editQueue, invalidateQueueRequest, setGenreContinuation, setGenreError]);
 
   const moveQueueTrack = useCallback(
     (key, targetKey) => {
@@ -544,14 +586,15 @@ export default function usePlayerController({ setTracks }) {
         ...queueRef.current.filter((track) => !members.has(track)),
       ];
     }
-    invalidateQueueRequest();
+    if (!genrePassRef.current && !genreRequestInFlightRef.current) invalidateQueueRequest();
   }, [invalidateQueueRequest]);
 
   const toggleAutoplay = useCallback(() => {
     autoplayAfterQueueRef.current = !autoplayAfterQueueRef.current;
     setAutoplayEnabled(autoplayAfterQueueRef.current);
-    invalidateQueueRequest();
-  }, [invalidateQueueRequest]);
+    if (!autoplayAfterQueueRef.current) setGenreContinuation(null);
+    if (!genrePassRef.current && !genreRequestInFlightRef.current) invalidateQueueRequest();
+  }, [invalidateQueueRequest, setGenreContinuation]);
 
   const playbackEpisodeRef = useRef(null);
   const confirmedStartRef = useRef(new Set());
@@ -598,6 +641,13 @@ export default function usePlayerController({ setTracks }) {
       playbackRequestRef.current += 1;
       authEpochRef.current += 1;
       queueEpochRef.current += 1;
+      isAdvancingRef.current = false;
+      genrePassRef.current = null;
+      pendingGenrePassRef.current = null;
+      pendingGenreStartRef.current = null;
+      genreRequestInFlightRef.current = null;
+      setGenreContinuation(null);
+      setGenreError(null);
       intentRef.current = 'pause';
       durableWaveRef.current = false;
       isWaveSessionRef.current = false;
@@ -1470,6 +1520,175 @@ export default function usePlayerController({ setTracks }) {
     }
   }, [loadAndPlay, setCurrentTrack]);
 
+  const requestGenreBatch = useCallback(async (pass, valid) => {
+    const result = await readGenreBatch(
+      pass,
+      getGenrePage,
+      {},
+      valid,
+      () => Boolean(getOfflineSession() && getCurrentNetworkPolicy()?.isConnected === false),
+    );
+    if (!result || !valid()) return null;
+    return { pass: result.pass, tracks: result.tracks.flatMap(track => {
+      const normalized = normalizeTrackDto(track);
+      return normalized ? [{ ...normalized, queueOrigin: 'genre' }] : [];
+    }) };
+  }, []);
+
+  const startGenreMix = useCallback(async (scope, { retry = false } = {}) => {
+    if (!mountedRef.current || !scope?.kind || !scope?.id) return false;
+    const epoch = ++queueEpochRef.current;
+    queueRequestRef.current?.controller.abort();
+    const transition = transitionEpochRef.current;
+    const previous = currentTrackRef.current;
+    const session = getOfflineSession();
+    const valid = () => mountedRef.current && epoch === queueEpochRef.current &&
+      transition === transitionEpochRef.current && (!session || isOfflineSessionCurrent(session));
+    const pass = createGenrePass(scope, []);
+    const previousContext = playbackEpisodeRef.current?.context || 'manual';
+    if (!retry) pendingGenreStartRef.current = null;
+    const manualQueue = retry && pendingGenreStartRef.current?.scope === scope
+      ? pendingGenreStartRef.current.manualQueue
+      : queueRef.current.filter(track => track.queueOrigin === 'manual');
+    setGenreError(null);
+    setGenreContinuation(null);
+    const requestToken = {};
+    genreRequestInFlightRef.current = requestToken;
+    isAdvancingRef.current = true;
+    setIsLoading(true);
+    try {
+      let batch = await requestGenreBatch(pass, valid);
+      if (!valid() || !batch) return false;
+      if (session && getCurrentNetworkPolicy()?.isConnected === false && !batch.pass.offline) {
+        batch = await requestGenreBatch(createGenrePass(scope, []), valid);
+        if (!valid() || !batch) return false;
+      }
+      let tracks = batch.tracks;
+      let manual = manualQueue;
+      const offlineOnly = Boolean(session && getCurrentNetworkPolicy()?.isConnected === false);
+      if (offlineOnly) {
+        [tracks, manual] = await Promise.all([
+          playableOfflineEntries(tracks, session),
+          playableOfflineEntries(manual, session),
+        ]);
+        if (!valid()) return false;
+      }
+      const first = tracks.shift();
+      if (!first) {
+        setGenreError({ code: 'empty', retryable: false });
+        return false;
+      }
+      const newSession = `genre_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const currentSessionId = sessionIdRef.current;
+      sessionIdRef.current = newSession;
+      setPlaybackSessionId(newSession);
+      const upcoming = [...manual, ...tracks];
+      setCurrentTrack(first);
+      const result = await loadAndPlay(first, 'genre', { offlineOnly });
+      if (!valid() || result?.error || result?.superseded) {
+        if (valid()) {
+          setCurrentTrack(previous);
+          sessionIdRef.current = currentSessionId;
+          setPlaybackSessionId(currentSessionId);
+          if (previous) void loadAndPlay(previous, previousContext);
+          pendingGenreStartRef.current = { scope, manualQueue };
+          setGenreError({ code: 'playback', retryable: true });
+        }
+        return false;
+      }
+      durableWaveRef.current = false;
+      setWaveMode('idle');
+      awaitingRecommendationsRef.current = false;
+      isWaveSessionRef.current = false;
+      collectionTracksRef.current = [];
+      removedQueueIdsRef.current.clear();
+      cycleTracksRef.current = [first, ...upcoming];
+      recommendationsRef.current = new Set(tracks.map(queueKey));
+      unshuffledRef.current = null;
+      setShuffleEnabled(false);
+      genrePassRef.current = batch.pass;
+      pendingGenrePassRef.current = null;
+      pendingGenreStartRef.current = null;
+      setHistory(previous ? [...historyRef.current, previous].slice(-MAX_HISTORY) : historyRef.current);
+      setUpNextQueue(upcoming);
+      setGenreError(null);
+      return true;
+    } catch (error) {
+      if (valid()) {
+        pendingGenreStartRef.current = { scope, manualQueue };
+        setGenreError({ code: 'transport', retryable: true });
+      }
+      return false;
+    } finally {
+      if (genreRequestInFlightRef.current === requestToken) genreRequestInFlightRef.current = null;
+      if (epoch === queueEpochRef.current) {
+        isAdvancingRef.current = false;
+        setIsLoading(false);
+      }
+    }
+  }, [requestGenreBatch, loadAndPlay, setCurrentTrack, setHistory, setUpNextQueue, setWaveMode, setGenreContinuation]);
+
+  const continueGenreMix = useCallback(async (offerId) => {
+    const continuation = genreContinuationRef.current;
+    if (!continuation || !mountedRef.current) return false;
+    if (offerId !== continuation.offerId) return false;
+    if (!autoplayAfterQueueRef.current || getSettings()?.genreMixEndMode !== 'suggest') {
+      setGenreContinuation(null);
+      return false;
+    }
+    setGenreContinuation(null);
+    setGenreError(null);
+    const session = getOfflineSession();
+    const offlineOnly = Boolean(session && getCurrentNetworkPolicy()?.isConnected === false);
+    const parentPass = offlineOnly
+      ? createGenrePass(continuation.parent, [...(genrePassRef.current?.accepted ?? [])])
+      : continuation.pass;
+    const epoch = ++queueEpochRef.current;
+    const transition = transitionEpochRef.current;
+    const valid = () => mountedRef.current && epoch === queueEpochRef.current &&
+      transition === transitionEpochRef.current && (!session || isOfflineSessionCurrent(session));
+    isAdvancingRef.current = true;
+    setIsLoading(true);
+    try {
+      let tracks = offlineOnly
+        ? (await requestGenreBatch(parentPass, valid))?.tracks
+        : continuation.tracks || (await requestGenreBatch(parentPass, valid))?.tracks;
+      if (offlineOnly) tracks = await playableOfflineEntries(tracks, session);
+      if (!valid() || !tracks?.length || !autoplayAfterQueueRef.current ||
+          getSettings()?.genreMixEndMode !== 'suggest') return false;
+      const [first, ...future] = tracks;
+      const previousTrack = currentTrackRef.current;
+      setCurrentTrack(first);
+      const result = await loadAndPlay(first, 'genre', { offlineOnly });
+      if (!valid() || result?.error || result?.superseded) {
+        if (valid()) {
+          setCurrentTrack(previousTrack);
+          if (previousTrack) void loadAndPlay(previousTrack, 'genre');
+          setGenreError({ code: 'playback', retryable: true });
+        }
+        return false;
+      }
+      genrePassRef.current = parentPass;
+      pendingGenrePassRef.current = null;
+      setHistory(previousTrack
+        ? [...historyRef.current, previousTrack].slice(-MAX_HISTORY)
+        : historyRef.current);
+      setUpNextQueue(future);
+      cycleTracksRef.current = [...cycleTracksRef.current, first, ...future];
+      recommendationsRef.current = new Set(future.map(queueKey));
+      setGenreError(null);
+      return true;
+    } catch (error) {
+      if (valid()) setGenreError({ code: 'transport', retryable: true });
+      return false;
+    } finally {
+      if (epoch === queueEpochRef.current) {
+        isAdvancingRef.current = false;
+        setIsLoading(false);
+      }
+    }
+  }, [requestGenreBatch, loadAndPlay, setCurrentTrack, setHistory, setUpNextQueue, setGenreContinuation, setGenreError]);
+
   const advanceLocalWave = useCallback(async ({
     session, valid, current, future = [], previous, exclude = [], restart = false, readyReserve, startingRequest,
   }) => {
@@ -1517,7 +1736,7 @@ export default function usePlayerController({ setTracks }) {
   }, [beginWaveSession, tryWaveTrack, saveCurrentWave, setCurrentTrack, setUpNextQueue, setHistory, setWaveMode]);
 
   const fetchNextTrack = useCallback(
-    async ({ finished = false, forceLocal = false } = {}) => {
+    async ({ finished = false, forceLocal = false, retryGenre = false } = {}) => {
       const currentTrack = currentTrackRef.current;
       const upNextQueue = queueRef.current;
       const history = historyRef.current;
@@ -1534,7 +1753,8 @@ export default function usePlayerController({ setTracks }) {
       const transition = transitionEpochRef.current;
       const session = getOfflineSession();
       const valid = ({ allowIntentChange = false } = {}) => epoch === queueEpochRef.current &&
-        (allowIntentChange || transition === transitionEpochRef.current) && isOfflineSessionCurrent(session);
+        (allowIntentChange || transition === transitionEpochRef.current) &&
+        (!session || isOfflineSessionCurrent(session));
       const advanceLocal = (exclude = []) => advanceLocalWave({
         session, valid, current: currentTrack, future: queueRef.current, previous: history, exclude,
       });
@@ -1549,14 +1769,40 @@ export default function usePlayerController({ setTracks }) {
           defaultPlaybackCoordinator.setIntent(player, { type: 'pause', requestId: currentRequestIdRef.current });
           return;
         }
-        if (finished && repeatModeRef.current === 'one' &&
+        if (finished && !retryGenre && repeatModeRef.current === 'one' &&
           (!isWaveSessionRef.current || !dislikeIdsRef.current.has(String(getTrackId(currentTrack))))) {
           await loadAndPlay(currentTrack, playbackEpisodeRef.current?.context);
           return;
         }
         let candidates = upNextQueue;
+        let genrePassToCommit = null;
 
-        if (candidates.length === 0 && repeatModeRef.current === 'all') {
+        // A network to offline transition can leave an online page in the
+        // queue. Keep only occurrences whose files still belong to this user.
+        if (genrePassRef.current && session && getCurrentNetworkPolicy()?.isConnected === false && upNextQueue.length) {
+          const availability = await Promise.all(upNextQueue.map(async track => {
+            try {
+              return { track, available: Boolean(await readMediaKey(session, getTrackId(track))) };
+            } catch {
+              return { track, available: false };
+            }
+          }));
+          if (!valid()) return;
+          candidates = availability.filter(row => row.available).map(row => row.track);
+          if (candidates.length !== upNextQueue.length) {
+            const before = new Set(upNextQueue.map(queueKey));
+            const after = new Set(candidates.map(queueKey));
+            cycleTracksRef.current = cycleTracksRef.current.filter(track =>
+              !before.has(queueKey(track)) || after.has(queueKey(track)) || track === currentTrack,
+            );
+            setUpNextQueue(candidates);
+          }
+        }
+
+        if (genrePassRef.current)
+          genrePassRef.current.accepted.add(String(getTrackId(currentTrack)));
+
+        if (candidates.length === 0 && repeatModeRef.current === 'all' && !genrePassRef.current) {
           const cycle = cycleTracksRef.current.length
             ? cycleTracksRef.current
             : [currentTrack];
@@ -1565,9 +1811,109 @@ export default function usePlayerController({ setTracks }) {
             candidates = candidates.filter((track) => !dislikeIdsRef.current.has(String(getTrackId(track))));
         }
 
+        // A genre source owns its continuation. Page boundaries are invisible
+        // to repeat and never fall through to the global similar-track queue.
+        if (candidates.length === 0 && genrePassRef.current) {
+          const pass = genrePassRef.current;
+          if (!pass.exhausted) {
+            try {
+              const batch = await requestGenreBatch(pass, valid);
+              if (!batch) return;
+              if (finished && !retryGenre && repeatModeRef.current === 'one') {
+                await loadAndPlay(currentTrack, playbackEpisodeRef.current?.context);
+                return;
+              }
+              candidates = batch.tracks;
+              genrePassToCommit = batch.pass;
+            } catch (error) {
+              if (!valid()) return;
+              console.warn('Failed to continue genre mix:', error.message);
+              setGenreError({ code: 'transport', retryable: true });
+              intentRef.current = 'pause';
+              defaultPlaybackCoordinator.setIntent(player, { type: 'pause', requestId: currentRequestIdRef.current });
+              return;
+            }
+            if (!valid()) return;
+            if (candidates?.length) {
+              cycleTracksRef.current = [...cycleTracksRef.current, ...candidates];
+            } else if (genrePassToCommit) {
+              genrePassRef.current = genrePassToCommit;
+              genrePassToCommit = null;
+            }
+          }
+          if (!candidates?.length && genrePassRef.current?.exhausted) {
+            const setting = getSettings()?.genreMixEndMode;
+            const parent = pass.scope?.kind === 'style' && pass.scope?.parent_id
+              ? {
+                ...(pass.scope.parent || {}),
+                kind: 'family', id: pass.scope.parent_id,
+                name_ru: pass.scope.parent?.name_ru || pass.scope.parent_name_ru,
+                name_en: pass.scope.parent?.name_en || pass.scope.parent_name_en,
+              } : pass.scope?.parent;
+            const mayContinue = parent?.kind === 'family' && parent.id;
+            if (genrePassToCommit) {
+              genrePassRef.current = genrePassToCommit;
+              genrePassToCommit = null;
+            }
+            if (repeatModeRef.current === 'all' && cycleTracksRef.current.length) {
+              candidates = unshuffledRef.current ? shuffledTracks(cycleTracksRef.current) : [...cycleTracksRef.current];
+            } else if (autoplayAfterQueueRef.current && mayContinue && setting === 'parent') {
+              const parentPass = createGenrePass(parent, [...genrePassRef.current.accepted]);
+              try {
+                const batch = await requestGenreBatch(parentPass, valid);
+                if (!valid()) return;
+                if (finished && !retryGenre && repeatModeRef.current === 'one') {
+                  await loadAndPlay(currentTrack, playbackEpisodeRef.current?.context);
+                  return;
+                }
+                const currentMode = getSettings()?.genreMixEndMode;
+                if (!autoplayAfterQueueRef.current || currentMode !== 'parent') {
+                  if (autoplayAfterQueueRef.current && currentMode === 'suggest' && batch?.tracks.length) {
+                    setGenreContinuation({ offerId: batch.pass.runId, parent, pass: batch.pass, tracks: batch.tracks });
+                  }
+                  intentRef.current = 'pause';
+                  defaultPlaybackCoordinator.setIntent(player, { type: 'pause', requestId: currentRequestIdRef.current });
+                  return;
+                }
+                candidates = batch?.tracks ?? [];
+                if (candidates.length) {
+                  genrePassToCommit = batch.pass;
+                  cycleTracksRef.current = [...cycleTracksRef.current, ...candidates];
+                }
+                else if (batch?.pass) genrePassRef.current = batch.pass;
+              } catch (error) {
+                if (!valid()) return;
+                console.warn('Failed to continue parent genre mix:', error.message);
+                intentRef.current = 'pause';
+                defaultPlaybackCoordinator.setIntent(player, { type: 'pause', requestId: currentRequestIdRef.current });
+                return;
+              }
+            } else if (autoplayAfterQueueRef.current && mayContinue && setting !== 'stop') {
+              const parentPass = createGenrePass(parent, [...genrePassRef.current.accepted]);
+              try {
+                const batch = await requestGenreBatch(parentPass, valid);
+                if (!valid()) return;
+                if (finished && !retryGenre && repeatModeRef.current === 'one') {
+                  await loadAndPlay(currentTrack, playbackEpisodeRef.current?.context);
+                  return;
+                }
+                if (autoplayAfterQueueRef.current && getSettings()?.genreMixEndMode === 'suggest' && batch?.tracks.length) {
+                  setGenreContinuation({ offerId: batch.pass.runId, parent, pass: batch.pass, tracks: batch.tracks });
+                }
+              } catch (error) {
+                if (valid()) setGenreError({ code: 'transport', retryable: true });
+              }
+              intentRef.current = 'pause';
+              defaultPlaybackCoordinator.setIntent(player, { type: 'pause', requestId: currentRequestIdRef.current });
+              return;
+            }
+          }
+        }
+
         // A collection remains ordered until its final track has finished.
         if (
           candidates.length === 0 &&
+          !genrePassRef.current &&
           autoplayAfterQueueRef.current &&
           repeatModeRef.current === 'off'
         ) {
@@ -1587,6 +1933,7 @@ export default function usePlayerController({ setTracks }) {
 
         const nextTrack = candidates[0];
         if (nextTrack) {
+          if (genrePassToCommit) pendingGenrePassRef.current = genrePassToCommit;
           const newQueue = candidates.slice(1);
           // Slicing the active queue preserves every remaining occurrence and rating.
           if (candidates === queueRef.current) commitPreparedQueue(newQueue);
@@ -1598,7 +1945,13 @@ export default function usePlayerController({ setTracks }) {
           currentTrackRef.current = nextTrack;
           setCurrentTrack(nextTrack);
           if (durableWaveRef.current) setWaveMode('online');
-          const playPromise = loadAndPlay(nextTrack);
+          const genreOfflineOnly = Boolean(genrePassRef.current && session &&
+            getCurrentNetworkPolicy()?.isConnected === false);
+          const playPromise = loadAndPlay(
+            nextTrack,
+            genrePassRef.current ? 'genre' : undefined,
+            { offlineOnly: genreOfflineOnly },
+          );
 
           if (
             isWaveSessionRef.current &&
@@ -1616,6 +1969,15 @@ export default function usePlayerController({ setTracks }) {
           }
 
           const result = await playPromise;
+          if (valid() && !result?.superseded) {
+            if (result?.error && genrePassRef.current) {
+              setGenreError({ code: 'playback', retryable: true });
+            } else if (pendingGenrePassRef.current) {
+              genrePassRef.current = pendingGenrePassRef.current;
+              pendingGenrePassRef.current = null;
+              setGenreError(null);
+            }
+          }
           if (durableWaveRef.current && valid() && !result?.superseded && result?.error) {
             waveRetryAtRef.current = Date.now() + WAVE_RETRY_DELAY;
             awaitingRecommendationsRef.current = true;
@@ -1652,13 +2014,33 @@ export default function usePlayerController({ setTracks }) {
 
   const retryCurrent = useCallback((automatic = false) => {
     if (!mountedRef.current || !currentRequestIdRef.current) return Promise.resolve();
-    return defaultPlaybackCoordinator.retryCurrent(player, {
+    const requestId = currentRequestIdRef.current;
+    const queueEpoch = queueEpochRef.current;
+    const retryPromise = defaultPlaybackCoordinator.retryCurrent(player, {
       requestId: currentRequestIdRef.current,
       authEpoch: authEpochRef.current,
       getHeaders: getAuthHeaders,
       automatic,
     });
+    void retryPromise.then((result) => {
+      if (requestId === currentRequestIdRef.current && queueEpoch === queueEpochRef.current &&
+          !result?.error && pendingGenrePassRef.current) {
+        genrePassRef.current = pendingGenrePassRef.current;
+        pendingGenrePassRef.current = null;
+        setGenreError(null);
+      }
+    }).catch(() => {});
+    return retryPromise;
   }, [player]);
+
+  const retryGenreMix = useCallback(() => {
+    const pendingStart = pendingGenreStartRef.current;
+    if (pendingStart)
+      return startGenreMix(pendingStart.scope, { retry: true });
+    if (genreError?.code === 'playback') return retryCurrent();
+    if (!genrePassRef.current || queueRef.current.length || !currentTrackRef.current) return false;
+    return fetchNextTrackRef.current({ finished: true, retryGenre: true });
+  }, [genreError, retryCurrent, startGenreMix]);
 
   useEffect(() => {
     const state = networkUX.current;
@@ -1697,14 +2079,13 @@ export default function usePlayerController({ setTracks }) {
         event,
       );
       if (!result.accepted || requestId !== currentRequestIdRef.current) return;
-      const state = defaultPlaybackCoordinator.getState().current;
       if (
-        state?.intent === 'pause' ||
+        result.intent === 'pause' ||
         (event.nativeEvent === 'seekIntent' && event.seekOrigin === 'user')
       ) {
         transitionEpochRef.current += 1;
       }
-      intentRef.current = state?.intent || intentRef.current;
+      intentRef.current = result.intent || intentRef.current;
       if (Number.isFinite(event.currentTime))
         currentTimeRef.current = event.currentTime;
       if (result.didStart && !confirmedStartRef.current.has(requestId)) {
@@ -1714,8 +2095,8 @@ export default function usePlayerController({ setTracks }) {
           recordPlayStart(trackId, { retry: 1 }).catch(() => {});
       }
       const episode = playbackEpisodeRef.current;
-      if (episode?.requestId === requestId && state?.requestId === requestId) {
-        observePlayback(episode, event, state.intent);
+      if (episode?.requestId === requestId && result.requestId === requestId) {
+        observePlayback(episode, event, result.intent);
         if (result.didFinish) {
           episode.finishRevision = event.intentRevision;
           completePlayback(episode, 'finish');
@@ -1867,6 +2248,12 @@ export default function usePlayerController({ setTracks }) {
       }
       currentTrackRef.current = track;
       if (source !== 'queue') {
+        genrePassRef.current = null;
+        pendingGenrePassRef.current = null;
+        pendingGenreStartRef.current = null;
+        genreRequestInFlightRef.current = null;
+        setGenreError(null);
+        setGenreContinuation(null);
         durableWaveRef.current = false;
         setWaveMode('idle');
         awaitingRecommendationsRef.current = false;
@@ -1931,6 +2318,12 @@ export default function usePlayerController({ setTracks }) {
       setPlaybackSessionId(newSession);
       currentTrackRef.current = track;
       durableWaveRef.current = false;
+      genrePassRef.current = null;
+      pendingGenrePassRef.current = null;
+      pendingGenreStartRef.current = null;
+      genreRequestInFlightRef.current = null;
+      setGenreError(null);
+      setGenreContinuation(null);
       setWaveMode('idle');
       awaitingRecommendationsRef.current = false;
       isWaveSessionRef.current = false;
@@ -2166,6 +2559,12 @@ export default function usePlayerController({ setTracks }) {
 
   const startWave = useCallback(async () => {
     if (!mountedRef.current) return;
+    genrePassRef.current = null;
+    pendingGenrePassRef.current = null;
+    pendingGenreStartRef.current = null;
+    genreRequestInFlightRef.current = null;
+    setGenreError(null);
+    setGenreContinuation(null);
     const epoch = ++queueEpochRef.current;
     queueRequestRef.current?.controller.abort();
     const transition = transitionEpochRef.current;
@@ -2300,6 +2699,12 @@ export default function usePlayerController({ setTracks }) {
       applyTrackNormalization(player, null, false);
     } catch (e) {}
     durableWaveRef.current = false;
+    genrePassRef.current = null;
+    pendingGenrePassRef.current = null;
+    pendingGenreStartRef.current = null;
+    genreRequestInFlightRef.current = null;
+    setGenreError(null);
+    setGenreContinuation(null);
     setWaveMode('idle');
     isWaveSessionRef.current = false;
     autoplayAfterQueueRef.current = false;
@@ -2397,6 +2802,12 @@ export default function usePlayerController({ setTracks }) {
     dislikeIds,
     dislikePending,
     startWave,
+    activeGenreScope: playbackEpisodeRef.current?.finished === 'finish' ? null : genrePassRef.current?.scope,
+    startGenreMix,
+    continueGenreMix,
+    retryGenreMix,
+    genreContinuation,
+    genreError,
     restoreSavedWave,
     dismissPlayer,
     soundCheck,

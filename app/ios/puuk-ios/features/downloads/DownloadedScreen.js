@@ -1,3 +1,4 @@
+import { useCollectionCover } from '../../shared/media/collectionCover';
 import React, { useContext, useMemo, useState } from 'react';
 import {
   Alert,
@@ -12,6 +13,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import TrackCard, { TrackCardContext } from '../../shared/components/TrackCard';
 import EntityPreviewMenu from '../../shared/components/EntityPreviewMenu';
+import CoverImage from '../../shared/media/CoverImage';
 import { getOfflineCoverUri } from '../../offline/artwork';
 import { removeOfflineCollection } from '../../offline/collections';
 import { isOfflineSessionCurrent, removeDownloadedTrack } from '../../offline';
@@ -40,11 +42,24 @@ const createStyles = ({ colors, radii, spacing, typography }) =>
       marginLeft: -spacing.xs,
       paddingLeft: spacing.xs,
     },
-    heading: {
-      ...typography.title1,
-      color: colors.textPrimary,
+    overview: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
       marginTop: spacing.xxs,
       marginBottom: spacing.md,
+    },
+    cover: {
+      width: 82,
+      height: 82,
+      borderRadius: radii.sm,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+    },
+    heading: {
+      ...typography.title1,
+      flex: 1,
+      color: colors.textPrimary,
     },
     summaryCard: {
       backgroundColor: colors.surface,
@@ -201,6 +216,8 @@ export default function DownloadedScreen({
   isCovered = false,
 }) {
   const player = useContext(TrackCardContext);
+  const favoritesCover = useCollectionCover('favorites');
+  const downloadsCover = useCollectionCover('downloads');
   const focused = useIsFocused();
   const data = useDownloaded(focused && !isCovered);
   const [busy, setBusy] = useState(null);
@@ -256,9 +273,12 @@ export default function DownloadedScreen({
       >
         <Ionicons name="chevron-back" size={26} color={colors.textPrimary} />
       </TouchableOpacity>
-      <Text accessibilityRole="header" style={s.heading}>
-        {text('Downloaded', 'Скачанное')}
-      </Text>
+      <View style={s.overview}>
+        <CoverImage source={downloadsCover} style={s.cover} accessible={false} />
+        <Text accessibilityRole="header" style={s.heading}>
+          {text('Downloaded', 'Скачанное')}
+        </Text>
+      </View>
       {!data ? (
         <View style={s.stateCard}>
           <View style={s.stateIconCircle}>
@@ -284,7 +304,7 @@ export default function DownloadedScreen({
             {data.budget && (
               <Text style={s.note}>
                 {text('On this device', 'На устройстве')}:{' '}
-                {formatBytes(data.budget.usedBytes, ru)} /{' '}
+                {formatBytes(data.usedBytes ?? data.budget.usedBytes, ru)} /{' '}
                 {formatBytes(data.budget.limitBytes, ru)}
               </Text>
             )}
@@ -392,9 +412,9 @@ export default function DownloadedScreen({
                       ? 'heart.fill'
                       : 'music.note.list',
                 }}
-                previewArtwork={getOfflineCoverUri(
-                  collection.tracks[0]?.coverArt,
-                )}
+                previewArtwork={isFavorites
+                  ? favoritesCover
+                  : getOfflineCoverUri(collection.tracks[0]?.coverArt)}
               >
                 <Text style={s.sectionTitle}>{title}</Text>
                 <Text style={s.note}>

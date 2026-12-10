@@ -64,6 +64,7 @@ import {
   verifySession,
   logout,
   addAuthListener,
+  addSessionListener,
   getAuthSessionGeneration,
   getCachedUser,
   SERVER_URL,
@@ -80,6 +81,7 @@ import { getTrackId, areTrackIdsEqual } from './shared/domain/trackAdapter';
 import defaultAudioCache from './utils/audioCache';
 import {
   getOfflineSession, isOfflineSessionCurrent, LAST_PLAYED_COLLECTION, readCollection, saveCollection,
+  subscribeOfflineIndex,
 } from './offline';
 import { startLyricsSync } from './offline/lyrics';
 import { finishBackgroundDownloadRestore, startBackgroundDownloads } from './offline/downloads/runtime';
@@ -89,6 +91,8 @@ import { startOfflineArtwork } from './offline/artwork';
 import { createWaveJobOrder, startOfflineWave } from './offline/wave';
 import { saveRatingWithFeedback } from './features/downloads/ratingFeedback';
 import useSavedCreditsSync from './hooks/useSavedCreditsSync';
+import { getGenreCatalog } from './shared/api/genreMixes';
+import { getCurrentNetworkPolicy, subscribeNetworkPolicy } from './utils/networkPolicy';
 
 const { width, height } = Dimensions.get('window');
 
@@ -162,11 +166,93 @@ function AppContent() {
     dislikeIds,
     dislikePending,
     startWave,
+    startGenreMix,
+    activeGenreScope,
+    continueGenreMix,
+    retryGenreMix,
+    genreContinuation,
+    genreError,
     restoreSavedWave,
     dismissPlayer,
     seekTo,
     currentPlayback,
   } = usePlayerController({ setTracks: setTracksWrapper });
+
+  const [genreCatalog, setGenreCatalog] = useState(null);
+  const [genreCatalogLoading, setGenreCatalogLoading] = useState(false);
+  const [genreCatalogError, setGenreCatalogError] = useState(false);
+  const [genreOffline, setGenreOffline] = useState(getCurrentNetworkPolicy()?.isConnected === false);
+  const [genreCatalogRetry, setGenreCatalogRetry] = useState(0);
+  const [genreAuthGeneration, setGenreAuthGeneration] = useState(getAuthSessionGeneration());
+  const genreCatalogOwnerRef = useRef(null);
+
+  useEffect(() => subscribeNetworkPolicy((policy) => {
+    setGenreOffline(policy?.isConnected === false);
+  }), []);
+
+  useEffect(() => addSessionListener(() => setGenreAuthGeneration(getAuthSessionGeneration())), []);
+
+  useEffect(() => subscribeOfflineIndex((event) => {
+    if (getCurrentNetworkPolicy()?.isConnected !== false || !isOfflineSessionCurrent(event?.session)) return;
+    if (['download-excluded', 'download-restored', 'published', 'missing', 'cache-cleared'].includes(event.type))
+      setGenreCatalogRetry((value) => value + 1);
+  }), []);
+
+  useEffect(() => {
+    if (!currentUser) {
+      genreCatalogOwnerRef.current = null;
+      setGenreCatalog(null);
+      setGenreCatalogLoading(false);
+      setGenreCatalogError(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    let active = true;
+    const ownerKey = `${SERVER_URL}:${currentUser.id}`;
+    if (genreCatalogOwnerRef.current !== ownerKey) {
+      genreCatalogOwnerRef.current = ownerKey;
+      setGenreCatalog(null);
+    }
+    const offline = getCurrentNetworkPolicy()?.isConnected === false;
+    setGenreOffline(offline);
+    setGenreCatalogLoading(true);
+    setGenreCatalogError(false);
+    const offlineSession = getOfflineSession();
+    const verifiedOfflineOwner = offlineSession && isOfflineSessionCurrent(offlineSession)
+      && String(offlineSession.owner?.userId) === String(currentUser.id)
+      && offlineSession.owner?.origin === SERVER_URL;
+    const request = offline && !verifiedOfflineOwner
+      ? Promise.reject(new Error('No verified offline genre owner'))
+      : getGenreCatalog({ offline, session: verifiedOfflineOwner ? offlineSession : null, signal: controller.signal });
+    request
+      .then((catalog) => { if (active) setGenreCatalog(catalog); })
+      .catch((error) => {
+        if (active && error?.name !== 'AbortError') setGenreCatalogError(true);
+      })
+      .finally(() => { if (active) setGenreCatalogLoading(false); });
+    return () => { active = false; controller.abort(); };
+  }, [currentUser?.id, genreOffline, genreCatalogRetry, genreAuthGeneration]);
+
+  const retryGenreCatalog = useCallback(() => setGenreCatalogRetry((value) => value + 1), []);
+
+  const handlePlayGenre = useCallback(async (scope) => {
+    if (activeGenreScope?.id === scope.id && activeGenreScope.kind === scope.kind) {
+      return togglePlayPause();
+    }
+    const started = await startGenreMix(scope);
+    if (!started) {
+      Alert.alert(translate('genreMixUnavailable'));
+    }
+    return started;
+  }, [activeGenreScope, startGenreMix, togglePlayPause, translate]);
+  const handleContinueGenre = useCallback(async (offerId) => {
+    const continued = await continueGenreMix(offerId);
+    if (!continued) Alert.alert(translate('genreMixUnavailable'));
+  }, [continueGenreMix, translate]);
+  const handleRetryGenre = useCallback(async () => {
+    const retried = await retryGenreMix();
+    if (!retried) Alert.alert(translate('genreMixUnavailable'));
+  }, [retryGenreMix, translate]);
 
   const {
     tracks,
@@ -945,6 +1031,10 @@ function AppContent() {
         accentColor={accentColor}
         onArtistPress={handleArtistPress}
         onAlbumPress={handleAlbumPress}
+        genreContinuation={genreContinuation}
+        onContinueGenreMix={handleContinueGenre}
+        genreError={genreError}
+        onRetryGenreMix={handleRetryGenre}
       />
 
       {/* СЛОЙ 1 (ПЕРЕДНИЙ ПЛАН): Карточка приложения, поднимающаяся вверх при открытии плеера */}
@@ -985,6 +1075,13 @@ function AppContent() {
               hasMoreTracks={hasMoreTracks}
               isLoadingMoreTracks={isLoadingMoreTracks}
               onRefreshTracks={refreshTracks}
+              genreCatalog={genreCatalog}
+              genreCatalogLoading={genreCatalogLoading}
+              genreCatalogError={genreCatalogError}
+              genreOffline={genreOffline}
+              onRetryGenreCatalog={retryGenreCatalog}
+              playingGenre={isPlaying ? activeGenreScope : null}
+              onPlayGenre={handlePlayGenre}
               onRetry={handleRetrySync}
             />
           </NavigationContainer>

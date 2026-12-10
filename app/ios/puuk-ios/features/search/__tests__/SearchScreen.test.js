@@ -86,12 +86,53 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
       expect(renderer.root.findAllByType(TextInput)).toHaveLength(1);
       expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(0);
       act(() => renderer.root.findByType(TextInput).props.onFocus());
+      act(() => renderer.root.findByType(TextInput).props.onChangeText('j'));
       expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(1);
       await act(async () => reject(new Error('Read failed')));
       expect(renderer.root.findAllByType(TabContentPlaceholder)).toHaveLength(0);
     } finally {
       act(() => renderer.unmount());
     }
+  });
+
+  test('does not show search history or recent findings for an empty query', async () => {
+    Storage.getItemAsync.mockResolvedValueOnce(JSON.stringify({ queries: ['Jungle'], findings: [
+      { type: 'artist', item: { id: 8, name: 'Portishead' } },
+    ] }));
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <SearchHistoryProvider userId={1} serverUrl="https://puuk.app">
+          <SearchScreen navigation={mockNavigation} />
+        </SearchHistoryProvider>,
+      );
+    });
+    act(() => renderer.root.findByType(TextInput).props.onFocus());
+    expect(renderer.root.findAllByProps({ children: 'searchHistory' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ children: 'searchRecentFindings' })).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+
+  test('uses the supplied shared genre catalog for direct style matches without fetching it', async () => {
+    const style = { kind: 'style', id: 'jungle', name_ru: 'Джангл', name_en: 'Jungle', aliases: ['джангл'], parent_id: 'electronic', track_count: 2 };
+    const onOpenGenre = jest.fn();
+    let renderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <SearchHistoryProvider userId={1} serverUrl="https://puuk.app">
+          <SearchScreen navigation={mockNavigation} onOpenGenre={onOpenGenre}
+            genreCatalog={{ version: 'v1', families: [], styles: [style], memberships: {} }} />
+        </SearchHistoryProvider>,
+      );
+    });
+    const input = renderer.root.findByType(TextInput);
+    act(() => input.props.onChangeText('джангл'));
+    const result = renderer.root.findByProps({ accessibilityLabel: 'Jungle' });
+    expect(result.findAllByProps({ children: style.track_count })).toHaveLength(0);
+    act(() => result.props.onPress());
+    expect(onOpenGenre).toHaveBeenCalledWith(style);
+    expect(authFetch).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
   });
 
   test('replays a saved query and previews three tracks before the albums without promoting a tied result', async () => {
@@ -121,6 +162,7 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
     try {
       expect(button('Search again for Portishead')).toBeUndefined();
       act(() => input.props.onFocus());
+      act(() => input.props.onChangeText('p'));
       await act(async () => button('Search again for Portishead').props.onPress());
       expect(hideKeyboard).toHaveBeenCalled();
       expect(input.props.value).toBe('Portishead');
@@ -138,6 +180,8 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
 
       await act(async () => renderer.root.findByProps({ testID: 'album-card-1' }).props.onPress());
       await act(async () => button('Clear search').props.onPress());
+      expect(renderer.root.findAllByProps({ children: 'Recent finds' })).toHaveLength(0);
+      act(() => input.props.onChangeText('z'));
       expect(renderer.root.findAllByProps({ children: 'Recent finds' }).length).toBeGreaterThan(0);
       const [storageKey, stored] = Storage.setItemAsync.mock.calls.at(-1);
       expect(storageKey).toContain('user_1');
@@ -615,7 +659,7 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
 
     // Результаты очищены, стартовый экран отображается
     expect(renderer.root.findAllByProps({ children: 'Slow Artist' })).toHaveLength(0);
-    expect(renderer.root.findAllByProps({ children: 'Find your music' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findAllByProps({ children: 'Genre Mixes' }).length).toBeGreaterThan(0);
   });
 
   test('чётко разделяет пустое состояние и состояние ошибки с возможностью повтора', async () => {
@@ -728,7 +772,8 @@ describe('SearchScreen - Stage 8 Slice 4 track normalization & identity', () => 
     const artistCard = renderer.root.findByProps({ testID: 'artist-card-art_long' });
     expect(artistCard.props.accessibilityRole).toBe('button');
     expect(artistCard.props.accessibilityLabel).toContain('A Very Long Artist Name');
-    expect(artistCard.props.accessibilityLabel).toContain('10 tracks');
+    expect(artistCard.findAllByProps({ children: '10 tracks' })).toHaveLength(0);
+    expect(artistCard.props.accessibilityLabel).not.toContain('10 tracks');
 
     const artistNameText = renderer.root.findByProps({
       children: 'A Very Long Artist Name That Should Ellipsize Cleanly Without Overlapping Layout',

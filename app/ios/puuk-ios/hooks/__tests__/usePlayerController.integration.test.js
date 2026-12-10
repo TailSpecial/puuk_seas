@@ -12,13 +12,17 @@ import { recordPlayStart } from '../../shared/api/artists';
 import { resolveLockScreenCover } from '../../shared/media/CoverImage';
 import { recordOutcome, recordStarted } from '../../offline/outbox/runtime';
 import { createOfflineId } from '../../offline/session';
+import { updateSetting } from '../../shared/storage/settings';
 
 const mockSession = { owner: { userId: 1, origin: 'https://puuk.app' }, activationId: 'a', generation: 1 };
 let mockActiveSession;
 const mockAcquirePlayable = jest.fn();
+const mockReadMediaKey = jest.fn();
+let mockCurrentNetworkPolicy;
 jest.mock('../../offline', () => ({
   ...jest.requireActual('../../offline'),
   acquirePlayable: (...args) => mockAcquirePlayable(...args),
+  readMediaKey: (...args) => mockReadMediaKey(...args),
 }));
 jest.mock('../../offline/session', () => ({
   getOfflineSession: () => mockActiveSession,
@@ -67,6 +71,10 @@ jest.mock('../../utils/playbackCoordinator', () => {
     ),
   };
 });
+jest.mock('../../utils/networkPolicy', () => ({
+  getCurrentNetworkPolicy: () => mockCurrentNetworkPolicy,
+  subscribeNetworkPolicy: () => () => {},
+}));
 jest.mock('expo-audio', () => ({
   useAudioPlayer: () => mockPlayer,
   setAudioModeAsync: jest.fn().mockResolvedValue(),
@@ -242,6 +250,7 @@ describe('usePlayerController with accepted real coordinator', () => {
   beforeEach(async () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    mockCurrentNetworkPolicy = { isConnected: true };
     mockAuthListeners.clear();
     mockActiveSession = mockSession;
     mockAcquirePlayable.mockResolvedValue(null);
@@ -250,6 +259,8 @@ describe('usePlayerController with accepted real coordinator', () => {
     getAuthHeaders.mockResolvedValue({ Authorization: 'Bearer synthetic' });
     getCachedAuthHeaders.mockReturnValue({ Authorization: 'Bearer synthetic' });
     authFetch.mockReset().mockResolvedValue({ ok: true, json: async () => [] });
+    mockReadMediaKey.mockReset().mockResolvedValue('local://fixture');
+    await updateSetting('genreMixEndMode', 'suggest');
     mockStatus = {
       playing: false,
       currentTime: 0,
@@ -724,8 +735,10 @@ describe('usePlayerController with accepted real coordinator', () => {
     await select();
     await progress(8);
     const currentPlayback = controller.currentPlayback;
+    const snapshot = jest.spyOn(mockCoordinator, 'getState');
     await progress(8.1);
     await progress(8.2);
+    expect(snapshot).not.toHaveBeenCalled();
     expect(controller.currentPlayback).toBe(currentPlayback);
     expect(mockCoordinator.getState().current.positionSeconds).toBe(8.2);
   });
@@ -1188,5 +1201,253 @@ describe('usePlayerController with accepted real coordinator', () => {
     expect(mockPlayer.seekForAttempt).not.toHaveBeenCalled();
     expect(recordPlayStart).not.toHaveBeenCalled();
     expect(recordStarted).not.toHaveBeenCalled();
+  });
+
+  it('continues a genre mix by cursor after manual queue entries and does not request the general wave', async () => {
+    const pages = [
+      { tracks: [track('A'), track('B')], exhausted: false, next_cursor: 'cursor-1' },
+      { tracks: [track('C')], exhausted: true, next_cursor: null },
+    ];
+    authFetch.mockImplementation(async (path, options = {}) => ({
+      ok: true,
+      json: async () => path === '/api/genre-mixes/page' ? pages.shift() : [],
+    }));
+    await act(async () => {
+      await controller.startGenreMix({ kind: 'style', id: 'jungle', parent_id: 'electronic' });
+      await flush();
+    });
+    expect(controller.currentTrack.id).toBe('A');
+    await act(async () => { controller.queueControls.enqueue(track('D'), 'last'); await flush(); });
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('B');
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('D');
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('C');
+    const genreCalls = authFetch.mock.calls.filter(([path]) => path === '/api/genre-mixes/page');
+    expect(genreCalls).toHaveLength(2);
+    expect(genreCalls[0][1].body).toEqual(expect.objectContaining({ run_id: expect.any(String), cursor: null }));
+    expect(genreCalls[1][1].body).toEqual(expect.objectContaining({
+      run_id: genreCalls[0][1].body.run_id, cursor: 'cursor-1',
+    }));
+    expect(authFetch.mock.calls.some(([path]) => String(path).startsWith('/api/wave/queue'))).toBe(false);
+  });
+
+  it('starts clean, preserves preexisting manual order before genre remainder, and leaves infinity unchanged', async () => {
+    authFetch.mockImplementation(async () => ({ ok: true, json: async () => ({
+      tracks: [track('A'), track('B')], exhausted: true, next_cursor: null,
+    }) }));
+    await select('OLD');
+    await act(async () => { controller.queueControls.enqueue(track('D'), 'last'); await flush(); });
+    await act(async () => { await controller.startGenreMix({ kind: 'style', id: 'jungle' }); await flush(); });
+    expect(controller.currentTrack.id).toBe('A');
+    expect(controller.queueControls.autoplayEnabled).toBe(false);
+    expect(authFetch.mock.calls[0][1].body.exclude_ids).toEqual([]);
+    const observed = [controller.currentTrack.id];
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    observed.push(controller.currentTrack.id);
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    observed.push(controller.currentTrack.id);
+    expect(observed).toEqual(['A', 'D', 'B']);
+  });
+
+  it('keeps parent cursor across a failed page retry and excludes played manual IDs', async () => {
+    await act(async () => { await updateSetting('genreMixEndMode', 'parent'); });
+    const responses = [
+      { ok: true, data: { tracks: [track('A'), track('B')], exhausted: false, next_cursor: 'style-cursor' } },
+      { ok: true, data: { tracks: [], exhausted: true, next_cursor: null } },
+      { ok: true, data: { tracks: [track('C')], exhausted: false, next_cursor: 'parent-cursor' } },
+      { ok: false, status: 503 },
+      { ok: true, data: { tracks: [track('E')], exhausted: true, next_cursor: null } },
+    ];
+    authFetch.mockImplementation(async () => {
+      const response = responses.shift();
+      return { ok: response.ok, status: response.status, json: async () => response.data };
+    });
+    await act(async () => { controller.playTrack(track('OLD')); await flush(); });
+    await act(async () => { controller.queueControls.toggleAutoplay(); await flush(); });
+    await act(async () => { controller.queueControls.enqueue(track('D')); await flush(); });
+    await act(async () => { await controller.startGenreMix({
+      kind: 'style', id: 'jungle', parent_id: 'electronic',
+      parent: { kind: 'family', id: 'electronic', name_ru: 'Электроника', name_en: 'Electronic' },
+    }); await flush(); });
+    const observed = [controller.currentTrack.id];
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    observed.push(controller.currentTrack.id);
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    observed.push(controller.currentTrack.id);
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    observed.push(controller.currentTrack.id);
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.genreError).toEqual({ code: 'transport', retryable: true });
+    await act(async () => { await controller.retryGenreMix(); await flush(); });
+    observed.push(controller.currentTrack.id);
+    expect(observed).toEqual(['A', 'D', 'B', 'C', 'E']);
+    const calls = authFetch.mock.calls.map(([, options]) => options.body);
+    expect(calls[2].exclude_ids).toEqual(expect.arrayContaining(['A', 'B', 'D']));
+    expect(calls[4]).toEqual(expect.objectContaining({ run_id: calls[3].run_id, cursor: 'parent-cursor' }));
+    expect(controller.genreError).toBe(null);
+  });
+
+  it('repeats one at a page boundary and repeats the whole selected cycle after the last page', async () => {
+    const pages = [
+      { tracks: [track('A')], exhausted: false, next_cursor: 'next' },
+      { tracks: [track('A')], exhausted: false, next_cursor: 'next' },
+      { tracks: [track('B')], exhausted: true, next_cursor: null },
+    ];
+    authFetch.mockImplementation(async () => ({ ok: true, json: async () => pages.shift() }));
+    await act(async () => { await controller.startGenreMix({ kind: 'family', id: 'electronic' }); await flush(); });
+    await act(async () => { controller.queueControls.cycleRepeatMode(); controller.queueControls.cycleRepeatMode(); });
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('A');
+    expect(authFetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => { await controller.startGenreMix({ kind: 'family', id: 'electronic' }); await flush(); });
+    await act(async () => { controller.queueControls.cycleRepeatMode(); controller.queueControls.cycleRepeatMode(); });
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('B');
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('A');
+    expect(authFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('suggests a localized parent only with infinity enabled and dismisses stale offers', async () => {
+    await act(async () => { await updateSetting('genreMixEndMode', 'suggest'); });
+    const pages = [
+      { tracks: [track('A')], exhausted: true, next_cursor: null },
+      { tracks: [track('C')], exhausted: false, next_cursor: 'parent-cursor' },
+      { tracks: [track('E')], exhausted: true, next_cursor: null },
+      { tracks: [track('F')], exhausted: true, next_cursor: null },
+      { tracks: [track('G')], exhausted: true, next_cursor: null },
+    ];
+    authFetch.mockImplementation(async () => ({ ok: true, json: async () => pages.shift() }));
+    await act(async () => { controller.queueControls.toggleAutoplay(); await flush(); });
+    await act(async () => { await controller.startGenreMix({
+      kind: 'style', id: 'jungle', parent_id: 'electronic',
+      parent: { kind: 'family', id: 'electronic', name_ru: 'Электроника', name_en: 'Electronic' },
+    }); await flush(); });
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    const offer = controller.genreContinuation;
+    expect(offer.parent).toEqual(expect.objectContaining({ name_ru: 'Электроника', name_en: 'Electronic' }));
+    expect(await controller.continueGenreMix('stale-offer')).toBe(false);
+    expect(await controller.continueGenreMix()).toBe(false);
+    expect(controller.genreContinuation.offerId).toBe(offer.offerId);
+    await act(async () => { await controller.continueGenreMix(offer.offerId); await flush(); });
+    expect(controller.currentTrack.id).toBe('C');
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('E');
+
+    await act(async () => { await controller.startGenreMix({
+      kind: 'style', id: 'jungle', parent_id: 'electronic',
+      parent: { kind: 'family', id: 'electronic', name_ru: 'Электроника', name_en: 'Electronic' },
+    }); await flush(); });
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    const staleOffer = controller.genreContinuation;
+    await act(async () => { controller.queueControls.toggleAutoplay(); });
+    expect(controller.genreContinuation).toBe(null);
+    expect(await controller.continueGenreMix(staleOffer.offerId)).toBe(false);
+  });
+
+  it('does not request a parent when infinity is off or completion is stop', async () => {
+    await act(async () => { await updateSetting('genreMixEndMode', 'suggest'); });
+    const pages = [
+      { tracks: [track('A')], exhausted: true, next_cursor: null },
+      { tracks: [track('B')], exhausted: true, next_cursor: null },
+    ];
+    authFetch.mockImplementation(async () => ({ ok: true, json: async () => pages.shift() }));
+    await act(async () => { await controller.startGenreMix({ kind: 'style', id: 'jungle', parent_id: 'electronic' }); await flush(); });
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(authFetch).toHaveBeenCalledTimes(1);
+    expect(controller.genreContinuation).toBe(null);
+    expect(controller.currentTrack.id).toBe('A');
+
+    await act(async () => { await updateSetting('genreMixEndMode', 'stop'); });
+    await act(async () => { controller.queueControls.toggleAutoplay(); await flush(); });
+    await act(async () => { await controller.startGenreMix({ kind: 'style', id: 'jungle', parent_id: 'electronic' }); await flush(); });
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(authFetch).toHaveBeenCalledTimes(2);
+    expect(controller.genreContinuation).toBe(null);
+  });
+
+  it('honors turning infinity off while an automatic parent page is still loading', async () => {
+    await act(async () => { await updateSetting('genreMixEndMode', 'parent'); });
+    let resolveParent;
+    authFetch.mockImplementation(async (path) => {
+      if (authFetch.mock.calls.length === 1) return { ok: true, json: async () => ({
+        tracks: [track('A')], exhausted: true, next_cursor: null,
+      }) };
+      return new Promise(resolve => { resolveParent = resolve; });
+    });
+    await act(async () => { controller.queueControls.toggleAutoplay(); await flush(); });
+    await act(async () => { await controller.startGenreMix({
+      kind: 'style', id: 'jungle', parent_id: 'electronic',
+      parent: { kind: 'family', id: 'electronic', name_ru: 'Электроника', name_en: 'Electronic' },
+    }); await flush(); });
+    let advance;
+    await act(async () => { advance = controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(authFetch).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      controller.queueControls.toggleAutoplay();
+      resolveParent({ ok: true, json: async () => ({ tracks: [track('C')], exhausted: true, next_cursor: null }) });
+      await advance;
+      await flush();
+    });
+    expect(controller.currentTrack.id).toBe('A');
+    expect(controller.genreContinuation).toBe(null);
+    expect(controller.queueControls.autoplayEnabled).toBe(false);
+  });
+
+  it('filters unavailable queued IDs after going offline and keeps available local occurrences', async () => {
+    authFetch.mockImplementation(async () => ({ ok: true, json: async () => ({
+      tracks: [track('A'), track('B')], exhausted: true, next_cursor: null,
+    }) }));
+    await act(async () => { controller.playTrack(track('OLD')); await flush(); });
+    await act(async () => { controller.queueControls.enqueue(track('D')); await flush(); });
+    await act(async () => { await controller.startGenreMix({ kind: 'style', id: 'jungle' }); await flush(); });
+    mockReadMediaKey.mockImplementation(async (_, id) => id === 'B' ? 'local://B' : null);
+    mockAcquirePlayable.mockImplementation(async (_, id) => id === 'B' ? { uri: 'file:///B', release() {} } : null);
+    mockCurrentNetworkPolicy = { isConnected: false };
+    await act(async () => { await controller.fetchNextTrack({ finished: true }); await flush(); });
+    expect(controller.currentTrack.id).toBe('B');
+    expect(mockReadMediaKey).toHaveBeenCalledWith(mockSession, 'D');
+    expect(mockReadMediaKey).toHaveBeenCalledWith(mockSession, 'B');
+    expect(mockCoordinator.getState().current.source).toBe('local');
+  });
+
+  it('clears loading and rejects a late initial page after queue clear or source replacement', async () => {
+    let resolvePage;
+    authFetch.mockImplementation(() => new Promise(resolve => { resolvePage = resolve; }));
+    await select('OLD');
+    let starting;
+    await act(async () => { starting = controller.startGenreMix({ kind: 'family', id: 'electronic' }); await flush(); });
+    await act(async () => { controller.queueControls.clear(); await flush(); });
+    await act(async () => { resolvePage({ ok: true, json: async () => ({ tracks: [track('A')], exhausted: true, next_cursor: null }) }); await starting; await flush(); });
+    expect(controller.currentTrack.id).toBe('OLD');
+    expect(controller.isLoading).toBe(false);
+
+    let resolveSecond;
+    authFetch.mockImplementation(() => new Promise(resolve => { resolveSecond = resolve; }));
+    await act(async () => { starting = controller.startGenreMix({ kind: 'family', id: 'electronic' }); await flush(); });
+    await act(async () => { controller.playTrack(track('SOURCE')); await flush(); });
+    await act(async () => { resolveSecond({ ok: true, json: async () => ({ tracks: [track('STALE')], exhausted: true, next_cursor: null }) }); await starting; await flush(); });
+    expect(controller.currentTrack.id).toBe('SOURCE');
+    expect(controller.isLoading).toBe(false);
+  });
+
+  it('reports an empty result and retries initial transport errors without installing the pass', async () => {
+    await select('OLD');
+    await act(async () => { controller.queueControls.enqueue(track('D')); await flush(); });
+    authFetch.mockResolvedValueOnce({ ok: false, status: 503 });
+    await act(async () => { await controller.startGenreMix({ kind: 'family', id: 'electronic' }); await flush(); });
+    expect(controller.currentTrack.id).toBe('OLD');
+    expect(controller.genreError).toEqual({ code: 'transport', retryable: true });
+    authFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ tracks: [track('A')], exhausted: true, next_cursor: null }) });
+    await act(async () => { await controller.retryGenreMix(); await flush(); });
+    expect(controller.currentTrack.id).toBe('A');
+    expect(controller.upNextQueue.map(item => item.id)).toEqual(['D']);
+    authFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ tracks: [], exhausted: true, next_cursor: null }) });
+    await act(async () => { await controller.startGenreMix({ kind: 'family', id: 'empty' }); await flush(); });
+    expect(controller.genreError).toEqual({ code: 'empty', retryable: false });
+    expect(controller.upNextQueue.map(item => item.id)).toEqual(['D']);
   });
 });
